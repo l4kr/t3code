@@ -6456,7 +6456,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const activeTurn = yield* Ref.make<ActiveClaudeTurnContext | null>(null);
         const taskOutputTails = new Map<
           string,
-          { readonly fiber: Fiber.Fiber<void>; readonly stop: Deferred.Deferred<void> }
+          {
+            readonly fiber: Fiber.Fiber<void>;
+            readonly stop: Deferred.Deferred<void>;
+            detached: boolean;
+          }
         >();
         // Waits for the tail's last read so its output lands before the call settles.
         const stopTaskOutputTail = (toolUseId: string) =>
@@ -6621,6 +6625,33 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const pendingBackgroundTasksByNativeThread = yield* Ref.make(
           new Map<string, Map<string, OrchestrationV2PendingBackgroundTask>>(),
         );
+        const backgroundToolUseIds = Ref.get(pendingBackgroundTasksByNativeThread).pipe(
+          Effect.map(
+            (rosters) =>
+              new Set(
+                [...rosters.values()].flatMap((roster) =>
+                  [...roster.values()].flatMap((task) =>
+                    task.nativeItemId === undefined ? [] : [task.nativeItemId],
+                  ),
+                ),
+              ),
+          ),
+        );
+        const settleTaskOutputTail = Effect.fnUntraced(function* (toolUseId: string) {
+          const tail = taskOutputTails.get(toolUseId);
+          if (tail === undefined) return;
+          if ((yield* backgroundToolUseIds).has(toolUseId)) {
+            tail.detached = true;
+            return;
+          }
+          yield* stopTaskOutputTail(toolUseId);
+        });
+        const stopEndedBackgroundTaskOutputTails = Effect.fnUntraced(function* () {
+          const running = yield* backgroundToolUseIds;
+          for (const [toolUseId, tail] of taskOutputTails) {
+            if (tail.detached && !running.has(toolUseId)) yield* stopTaskOutputTail(toolUseId);
+          }
+        });
         // Survives roster REPLACE levels, which rebuild every entry without the agent's mark.
         const awaitedBackgroundTasksByNativeThread = yield* Ref.make(
           new Map<string, Set<string>>(),
@@ -7440,6 +7471,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : {}),
             updatedAt: now,
           };
+          yield* stopEndedBackgroundTaskOutputTails();
           yield* rememberProviderThread(providerThread);
           yield* emitProviderEvent({
             type: "provider_thread.updated",
@@ -9570,7 +9602,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             (toolNonExecutionKind === "user-rejected" &&
               input.context !== null &&
               (yield* Ref.get(interruptedTurns)).has(input.context.providerTurnId));
-          yield* stopTaskOutputTail(toolCall.nativeItemId);
+          yield* settleTaskOutputTail(toolCall.nativeItemId);
           yield* emitToolCallArtifacts(
             buildToolCallArtifacts({
               context: input.context,
@@ -12293,8 +12325,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               if (
                 liveQuery.taskOutputRoot !== undefined &&
                 message.task_type === "local_bash" &&
-                // Older Claude Code builds omit the flag on foreground calls.
-                message.is_backgrounded !== true &&
                 tailedCall?.classification.itemType === "command_execution" &&
                 !taskOutputTails.has(tailedCall.nativeItemId)
               ) {
@@ -12321,7 +12351,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   Effect.provideService(Path.Path, path),
                   Effect.forkIn(sessionScope),
                 );
-                taskOutputTails.set(tailedCall.nativeItemId, { fiber, stop });
+                taskOutputTails.set(tailedCall.nativeItemId, { fiber, stop, detached: false });
               }
               context.ignoredTaskIds.add(message.task_id);
               yield* applyBackgroundTaskRosterMessage({
