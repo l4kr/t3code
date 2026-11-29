@@ -31,7 +31,9 @@ here must appear there. In detail:
   of that machine T3 Code is using: CPU as a share of the whole machine and memory, for the
   server's process tree (agents, terminals and what they start) plus every booted simulator and
   emulator. Clicking it lists the busiest processes by name and each simulator or emulator with
-  its own CPU and memory and _Stop_. `MachineActivity` samples the tree through
+  its own CPU and memory and _Stop_; clicking a device opens it in its own window, on the
+  thread already using it, else the open thread on that machine, else that machine's latest
+  thread. `MachineActivity` samples the tree through
   `ResourceTelemetry` and finds devices itself (`launchd_sim` per UDID, `qemu-system-*` per AVD);
   _Stop_ only acts on a device it finds running.
 - **No telemetry**. Nothing is sent to `ingest.t3.codes`: `AnalyticsService.layer` records nothing,
