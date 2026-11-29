@@ -7044,6 +7044,49 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           return Queue.offer(events, event).pipe(Effect.asVoid);
         };
 
+        const startTaskOutputTail = Effect.fnUntraced(function* (input: {
+          readonly root: string | undefined;
+          readonly message: Extract<
+            SDKMessage,
+            { readonly type: "system"; readonly subtype: "task_started" }
+          >;
+          readonly toolCall: ActiveClaudeToolCall | undefined;
+        }) {
+          const { root, message, toolCall } = input;
+          if (
+            root === undefined ||
+            message.task_type !== "local_bash" ||
+            toolCall?.classification.itemType !== "command_execution" ||
+            taskOutputTails.has(toolCall.nativeItemId)
+          ) {
+            return;
+          }
+          const itemId = idAllocator.derive.turnItemFromProviderItem({
+            driver: CLAUDE_PROVIDER,
+            nativeItemId: toolCall.nativeItemId,
+          });
+          const stop = yield* Deferred.make<void>();
+          const fiber = yield* tailClaudeTaskOutput({
+            root,
+            sessionId: message.session_id,
+            taskId: message.task_id,
+            stop,
+            onChunk: (chunk) =>
+              emitProviderEvent({
+                type: "command_output.delta",
+                driver: CLAUDE_PROVIDER,
+                threadId: toolCall.threadId,
+                itemId,
+                chunk,
+              }),
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+            Effect.forkIn(sessionScope),
+          );
+          taskOutputTails.set(toolCall.nativeItemId, { fiber, stop, detached: false });
+        });
+
         let reportedStartupPhase: string | undefined;
         const reportStartupPhase = Effect.fn("ClaudeAdapterV2.reportStartupPhase")(function* (
           phase: string | undefined,
@@ -7637,6 +7680,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             });
             yield* clearNativeThreadTaskIdSet(awaitedBackgroundTasksByNativeThread, nativeThreadId);
             yield* endClaudeMonitorTasks((_taskId, task) => task.nativeThreadId === nativeThreadId);
+            yield* stopEndedBackgroundTaskOutputTails();
           });
 
         const forgetAbsorbedWake = (nativeThreadId: string) =>
@@ -11663,6 +11707,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 });
               }
             } else {
+              if (
+                message.type === "system" &&
+                message.subtype === "task_started" &&
+                message.tool_use_id !== undefined
+              ) {
+                yield* startTaskOutputTail({
+                  root: liveQuery.taskOutputRoot,
+                  message,
+                  toolCall: subagentToolCalls.get(message.tool_use_id),
+                });
+              }
               yield* applyBackgroundTaskRosterMessage({
                 nativeThreadId: liveQuery.nativeThreadId,
                 message,
@@ -12318,41 +12373,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
           if (message.type === "system" && message.subtype === "task_started") {
             if (isClaudeNonSubagentTask(message)) {
-              const tailedCall =
-                message.tool_use_id === undefined
-                  ? undefined
-                  : findToolCall(context, message.tool_use_id);
-              if (
-                liveQuery.taskOutputRoot !== undefined &&
-                message.task_type === "local_bash" &&
-                tailedCall?.classification.itemType === "command_execution" &&
-                !taskOutputTails.has(tailedCall.nativeItemId)
-              ) {
-                const itemId = idAllocator.derive.turnItemFromProviderItem({
-                  driver: CLAUDE_PROVIDER,
-                  nativeItemId: tailedCall.nativeItemId,
-                });
-                const stop = yield* Deferred.make<void>();
-                const fiber = yield* tailClaudeTaskOutput({
-                  root: liveQuery.taskOutputRoot,
-                  sessionId: message.session_id,
-                  taskId: message.task_id,
-                  stop,
-                  onChunk: (chunk) =>
-                    emitProviderEvent({
-                      type: "command_output.delta",
-                      driver: CLAUDE_PROVIDER,
-                      threadId: tailedCall.threadId,
-                      itemId,
-                      chunk,
-                    }),
-                }).pipe(
-                  Effect.provideService(FileSystem.FileSystem, fileSystem),
-                  Effect.provideService(Path.Path, path),
-                  Effect.forkIn(sessionScope),
-                );
-                taskOutputTails.set(tailedCall.nativeItemId, { fiber, stop, detached: false });
-              }
+              yield* startTaskOutputTail({
+                root: liveQuery.taskOutputRoot,
+                message,
+                toolCall:
+                  message.tool_use_id === undefined
+                    ? undefined
+                    : findToolCall(context, message.tool_use_id),
+              });
               context.ignoredTaskIds.add(message.task_id);
               yield* applyBackgroundTaskRosterMessage({
                 nativeThreadId: liveQuery.nativeThreadId,
