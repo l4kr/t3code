@@ -1,7 +1,20 @@
-import type { MachineActivity } from "@t3tools/contracts";
+import {
+  LOCAL_DEVICE_HOST_ID,
+  type DeviceSession,
+  type DeviceSummary,
+  type EnvironmentId,
+  type MachineActivity,
+  type ScopedThreadRef,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { machineLoad, machineShare } from "./machineActivity.logic";
+import {
+  deviceWindowThread,
+  listedDevice,
+  machineLoad,
+  machineShare,
+} from "./machineActivity.logic";
 
 const activity: MachineActivity = {
   cpuCount: 8,
@@ -36,5 +49,128 @@ describe("machineLoad", () => {
       memoryBytes: 5 * 1024 ** 3,
       deviceCount: 1,
     });
+  });
+});
+
+describe("listedDevice", () => {
+  const listed = (overrides: Partial<DeviceSummary>): DeviceSummary => ({
+    hostId: LOCAL_DEVICE_HOST_ID as DeviceSummary["hostId"],
+    id: "emulator-5554" as DeviceSummary["id"],
+    platform: "android",
+    name: "Pixel_9" as DeviceSummary["name"],
+    version: "Android 16.0",
+    booted: true,
+    physical: false,
+    ...overrides,
+  });
+
+  it("finds the simulator by its UDID and the emulator by its AVD name, on this machine only", () => {
+    const simulator = listed({
+      id: activity.devices[0]!.id as DeviceSummary["id"],
+      platform: "ios",
+      name: "iPhone 17 Pro" as DeviceSummary["name"],
+    });
+    const emulator = listed({});
+    const elsewhere = listed({ hostId: "mac-mini" as DeviceSummary["hostId"] });
+    const phone = listed({ id: "R5CT" as DeviceSummary["id"], physical: true });
+    const devices = [elsewhere, phone, simulator, emulator];
+    expect(listedDevice(devices, activity.devices[0]!)).toBe(simulator);
+    expect(
+      listedDevice(devices, { ...activity.devices[0]!, platform: "android", id: "Pixel_9" }),
+    ).toBe(emulator);
+    expect(
+      listedDevice([elsewhere, phone], {
+        ...activity.devices[0]!,
+        platform: "android",
+        id: "Pixel_9",
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe("deviceWindowThread", () => {
+  const environmentId = "kirari" as EnvironmentId;
+  const ref = (threadId: string, environment = environmentId): ScopedThreadRef => ({
+    environmentId: environment,
+    threadId: threadId as ThreadId,
+  });
+  const thread = (id: string, updatedAt: string, archivedAt: string | null = null) => ({
+    environmentId,
+    id: id as ThreadId,
+    updatedAt,
+    archivedAt,
+  });
+  const session = (threadId: string, openedAt: string, deviceId = "emulator-5554") => ({
+    threadId: threadId as ThreadId,
+    hostId: LOCAL_DEVICE_HOST_ID as DeviceSession["hostId"],
+    deviceId: deviceId as DeviceSession["deviceId"],
+    platform: "android" as const,
+    openedAt,
+  });
+  const threads = [
+    thread("old", "2026-11-20T00:00:00.000Z"),
+    thread("recent", "2026-11-29T10:00:00.000Z"),
+    thread("archived", "2026-11-29T12:00:00.000Z", "2026-11-29T12:00:00.000Z"),
+    {
+      ...thread("other-machine", "2026-11-29T13:00:00.000Z"),
+      environmentId: "nikador" as EnvironmentId,
+    },
+  ];
+  const device = { hostId: LOCAL_DEVICE_HOST_ID, id: "emulator-5554" };
+
+  it("opens the device with the thread already using it", () => {
+    expect(
+      deviceWindowThread({
+        environmentId,
+        device,
+        activeThreadRef: ref("recent"),
+        sessions: [
+          session("old", "2026-11-29T09:00:00.000Z"),
+          session("recent", "2026-11-29T08:00:00.000Z", "emulator-5556"),
+        ],
+        threads,
+      }),
+    ).toEqual(ref("old"));
+    expect(
+      deviceWindowThread({
+        environmentId,
+        device,
+        activeThreadRef: ref("recent"),
+        sessions: [
+          session("old", "2026-11-29T09:00:00.000Z"),
+          session("recent", "2026-11-29T08:00:00.000Z"),
+        ],
+        threads,
+      }),
+    ).toEqual(ref("recent"));
+  });
+
+  it("otherwise uses the open thread when it runs on that machine", () => {
+    expect(
+      deviceWindowThread({
+        environmentId,
+        device,
+        activeThreadRef: ref("old"),
+        sessions: [],
+        threads,
+      }),
+    ).toEqual(ref("old"));
+  });
+
+  it("otherwise uses the machine's latest thread that is not archived", () => {
+    for (const activeThreadRef of [null, ref("other-machine", "nikador" as EnvironmentId)]) {
+      expect(
+        deviceWindowThread({ environmentId, device, activeThreadRef, sessions: [], threads }),
+      ).toEqual(ref("recent"));
+    }
+    expect(
+      deviceWindowThread({
+        environmentId,
+        device,
+        activeThreadRef: null,
+        sessions: [],
+        threads: [threads[2]!, threads[3]!],
+      }),
+    ).toBeNull();
   });
 });

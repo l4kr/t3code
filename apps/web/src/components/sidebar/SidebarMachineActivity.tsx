@@ -8,8 +8,12 @@ import { Smartphone } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
+import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { formatBytes } from "~/lib/formatBytes";
 import { cn } from "~/lib/utils";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { deviceEnvironment } from "~/state/device";
+import { readThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { machineActivityEnvironment } from "~/state/machineActivity";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query";
@@ -17,7 +21,12 @@ import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { machineLoad, machineShare } from "./machineActivity.logic";
+import {
+  deviceWindowThread,
+  listedDevice,
+  machineLoad,
+  machineShare,
+} from "./machineActivity.logic";
 
 export function SidebarMachineActivity() {
   const { environments } = useEnvironments();
@@ -64,11 +73,12 @@ function MachineActivityRow({
   const query = useEnvironmentQuery(
     machineActivityEnvironment.snapshot({ environmentId, input: {} }),
   );
+  const [open, setOpen] = useState(false);
   const activity = query.data;
   if (activity === null) return null;
   const load = machineLoad(activity);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
           <button
@@ -90,7 +100,11 @@ function MachineActivityRow({
         <span className="shrink-0 tabular-nums">{formatBytes(load.memoryBytes)}</span>
       </PopoverTrigger>
       <PopoverPopup side="top" align="start" padding="compact" width="sm">
-        <MachineActivityDetails environmentId={environmentId} activity={activity} />
+        <MachineActivityDetails
+          environmentId={environmentId}
+          activity={activity}
+          onOpenedDevice={() => setOpen(false)}
+        />
       </PopoverPopup>
     </Popover>
   );
@@ -99,20 +113,78 @@ function MachineActivityRow({
 function MachineActivityDetails({
   environmentId,
   activity,
+  onOpenedDevice,
 }: {
   readonly environmentId: EnvironmentId;
   readonly activity: MachineActivity;
+  readonly onOpenedDevice: () => void;
 }) {
   const gt = useGT();
-  const canStop = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const routeTarget = useThreadRouteTarget();
   const stopDevice = useAtomCommand(machineActivityEnvironment.stopDevice, {
     reportFailure: false,
   });
+  const listDevices = useAtomCommand(deviceEnvironment.list, { reportFailure: false });
+  const openDevice = useAtomCommand(deviceEnvironment.open, { reportFailure: false });
   const [stopping, setStopping] = useState<ReadonlySet<number>>(new Set());
-  const [stopError, setStopError] = useState<string | null>(null);
+  const [opening, setOpening] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const show = async (device: MachineActivityDevice) => {
+    setError(null);
+    setOpening(device.pid);
+    const listed = await listDevices({ environmentId, input: {} });
+    if (listed._tag === "Failure") {
+      setOpening(null);
+      setError(formatEnvironmentQueryError(listed.cause));
+      return;
+    }
+    const target = listedDevice(listed.value.devices, device);
+    const threadRef = target
+      ? deviceWindowThread({
+          environmentId,
+          device: target,
+          activeThreadRef: routeTarget?.kind === "server" ? routeTarget.threadRef : null,
+          sessions: listed.value.sessions,
+          threads: readThreadShells(),
+        })
+      : null;
+    if (!target || !threadRef) {
+      setOpening(null);
+      setError(
+        target
+          ? gt("Start a thread on this machine to open its devices.")
+          : gt("T3 Code cannot open this device."),
+      );
+      return;
+    }
+    const opened = await openDevice({
+      environmentId,
+      input: {
+        threadId: threadRef.threadId,
+        hostId: target.hostId,
+        deviceId: target.id,
+        platform: target.platform,
+        boot: false,
+      },
+    });
+    setOpening(null);
+    if (opened._tag === "Failure") {
+      setError(formatEnvironmentQueryError(opened.cause));
+      return;
+    }
+    useRightPanelStore.getState().openDevice(threadRef, {
+      hostId: opened.value.hostId,
+      deviceId: opened.value.deviceId,
+      platform: target.platform,
+      name: target.name,
+    });
+    onOpenedDevice();
+  };
 
   const stop = async (devices: ReadonlyArray<MachineActivityDevice>) => {
-    setStopError(null);
+    setError(null);
     setStopping((current) => new Set([...current, ...devices.map((device) => device.pid)]));
     const results = await Promise.all(
       devices.map((device) =>
@@ -129,7 +201,7 @@ function MachineActivityDetails({
       ),
     );
     const failure = results.find((result) => result._tag === "Failure");
-    if (failure?._tag === "Failure") setStopError(formatEnvironmentQueryError(failure.cause));
+    if (failure?._tag === "Failure") setError(formatEnvironmentQueryError(failure.cause));
   };
 
   return (
@@ -154,13 +226,25 @@ function MachineActivityDetails({
         >
           {activity.devices.map((device) => (
             <div key={device.pid} className="flex items-center justify-between gap-2">
-              <span className="flex min-w-0 items-center gap-1.5">
-                <Smartphone aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-                <span className="truncate">{device.name}</span>
-              </span>
+              {canOperate ? (
+                <button
+                  type="button"
+                  className="-mx-1 flex min-w-0 cursor-pointer items-center gap-1.5 rounded px-1 outline-hidden ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-default disabled:opacity-60"
+                  disabled={opening !== null || stopping.has(device.pid)}
+                  onClick={() => void show(device)}
+                >
+                  <Smartphone aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+                  <span className="truncate">{device.name}</span>
+                </button>
+              ) : (
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Smartphone aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+                  <span className="truncate">{device.name}</span>
+                </span>
+              )}
               <span className="flex shrink-0 items-center gap-2">
                 <Usage {...device} cpuCount={activity.cpuCount} />
-                {canStop ? (
+                {canOperate ? (
                   <Button
                     size="xs"
                     variant="outline"
@@ -173,7 +257,7 @@ function MachineActivityDetails({
               </span>
             </div>
           ))}
-          {canStop && activity.devices.length > 1 ? (
+          {canOperate && activity.devices.length > 1 ? (
             <div className="flex justify-end">
               <Button
                 size="xs"
@@ -185,9 +269,7 @@ function MachineActivityDetails({
               </Button>
             </div>
           ) : null}
-          {stopError !== null ? (
-            <span className="break-words text-destructive">{stopError}</span>
-          ) : null}
+          {error !== null ? <span className="break-words text-destructive">{error}</span> : null}
         </div>
       ) : null}
     </div>
