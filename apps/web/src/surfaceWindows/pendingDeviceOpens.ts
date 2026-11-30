@@ -4,7 +4,7 @@ import type { DeviceTabTarget } from "~/rightPanelStore";
 
 import { surfaceWindowName } from "./surfaceWindow";
 
-const ANNOUNCEMENT_GRACE_MS = 5_000;
+const ANNOUNCEMENT_GRACE_MS = 1_000;
 
 const pending = new Map<string, number>();
 
