@@ -1,6 +1,7 @@
 import { T } from "gt-react";
 import { ChevronDownIcon, PaperclipIcon } from "lucide-react";
 
+import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 
 export function WorkspaceFileDropOverlay() {
@@ -26,12 +27,16 @@ export function WorkspaceFileDropOverlay() {
  */
 export function ScrollToEndButton(props: {
   readonly bottom: number;
+  readonly hidden?: boolean;
   readonly summary: string | null;
   readonly onScrollToEnd: () => void;
 }) {
   return (
     <div
-      className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5"
+      className={cn(
+        "chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5",
+        props.hidden && "invisible",
+      )}
       style={{ bottom: props.bottom }}
     >
       <Button

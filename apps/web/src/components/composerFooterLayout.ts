@@ -124,6 +124,52 @@ export function resolveRestingComposerControlsLayout(
   return { hiddenCount, ...(input.iconOnlyBlockWidths ? { iconOnlyCount } : {}), visible };
 }
 
+const COMPOSER_EDITOR_MAX_HEIGHT_PROPERTY = "--composer-editor-max-height";
+const DRAFT_HERO_SPACE_ABOVE_PROPERTY = "--draft-hero-space-above";
+const DRAFT_HERO_SPACE_BELOW_PROPERTY = "--draft-hero-space-below";
+const DRAFT_HERO_TOP_GAP_PX = 16;
+const RESERVED_EDITOR_MAX_HEIGHT_PX = 208;
+const SCROLL_TO_END_HEIGHT_PX = 44;
+
+function setPixelProperty(element: HTMLElement, property: string, pixels: number) {
+  const value = `${String(Math.max(0, Math.floor(pixels)))}px`;
+  if (element.style.getPropertyValue(property) !== value) {
+    element.style.setProperty(property, value);
+  }
+}
+
+export function fitComposerEditorToPane(
+  overlay: HTMLElement,
+  stack: HTMLElement | null,
+  isDraftHero: boolean,
+): { reservableEditorHeight: number } {
+  const pane = overlay.parentElement;
+  const editor = overlay.querySelector<HTMLElement>('[data-testid="composer-editor"]');
+  if (!pane || !stack || !editor || editor.offsetHeight === 0) return { reservableEditorHeight: 0 };
+  const headline = stack.querySelector<HTMLElement>("[data-draft-hero-headline]");
+  const notices = stack.querySelector<HTMLElement>("[data-draft-hero-notices]");
+  const spaceAbove = isDraftHero && headline ? headline.offsetHeight + DRAFT_HERO_TOP_GAP_PX : 0;
+  const spaceBelow =
+    isDraftHero && notices
+      ? notices.getBoundingClientRect().bottom - stack.getBoundingClientRect().bottom
+      : 0;
+  setPixelProperty(overlay, DRAFT_HERO_SPACE_ABOVE_PROPERTY, spaceAbove);
+  setPixelProperty(overlay, DRAFT_HERO_SPACE_BELOW_PROPERTY, spaceBelow);
+  const chrome = (isDraftHero ? stack : overlay).offsetHeight - editor.offsetHeight;
+  setPixelProperty(
+    overlay,
+    COMPOSER_EDITOR_MAX_HEIGHT_PROPERTY,
+    pane.clientHeight - chrome - spaceAbove - Math.max(0, spaceBelow),
+  );
+  return {
+    reservableEditorHeight: Math.max(0, editor.offsetHeight - RESERVED_EDITOR_MAX_HEIGHT_PX),
+  };
+}
+
+export function scrollToEndFits(paneHeight: number, clearance: number): boolean {
+  return paneHeight - clearance >= SCROLL_TO_END_HEIGHT_PX;
+}
+
 export function resolveScrollToEndClearance(input: {
   overlayHeight: number;
   mainSurfaceTop: number;

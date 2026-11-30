@@ -40,6 +40,7 @@ This is [l4kr/t3code](https://github.com/l4kr/t3code), a fork that tracks each s
 - **Fewer slow-request warnings.** A request has to wait a minute, not 15 seconds, and the sidebar's activity check never counts.
 - **Environment links don't expire.** A link to another machine stays valid until you forget or revoke it, however long it sits unused.
 - **Browser and device windows.** A browser tab or a simulator opens in its own window instead of the right panel or the floating player.
+- **Full-height message box.** On desktop and web, the message box keeps growing with your text until it fills the window, instead of stopping at about ten lines.
 - **Skills** in thread details. Pin skills as one-click rows, start one in the background, and give it an icon.
 - **`t3 skills rescan`**. The running app rescans skills in every workspace and reloads them in open windows.
 - **Codex accounts.** Extra Codex accounts start with newer Codex CLIs.
