@@ -27,6 +27,8 @@ here must appear there. In detail:
   by merge or close time, once no linked pull request is open, or when the thread needs you. Unread
   finished threads stay in the inbox unless they watch the pull request. The _Working section_ setting
   turns it on and off; mobile only changes if you build it yourself.
+- **Fewer slow-request warnings**: the _Some requests are slow_ toast waits a minute instead of 15 seconds,
+  and the activity row's own background poll never sets it off.
 - **Environment links don't expire**: a link to this machine stays valid until it is forgotten or
   revoked, however long it sits unused. Settings no longer shows an expiry date for one.
 - **Automatic updates**: the desktop app and the background service download a new release as

@@ -3,10 +3,10 @@ import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "./atomRegistry";
 
-const SLOW_RPC_ACK_THRESHOLD_MS = 15_000;
+const SLOW_RPC_ACK_THRESHOLD_MS = 60_000;
 /**
  * Updates wait for package installs; VCS refreshes may wait for background work and network calls.
- * Give these requests longer than the normal 15s warning threshold.
+ * Give these requests longer than the normal warning threshold.
  */
 const LONG_RUNNING_RPC_ACK_THRESHOLD_MS = 120_000;
 const MAX_TRACKED_RPC_ACK_REQUESTS = 256;
@@ -30,6 +30,7 @@ const pendingRpcAckRequests = new Map<string, PendingRpcAckRequest>();
 // about a request the user never made does not say what is wrong. A sign-in wait
 // lasts as long as the user takes on the forge.
 const untrackedRpcAckMethods = new Set<string>([
+  WS_METHODS.serverGetMachineActivity,
   WS_METHODS.serverGetUsageSummary,
   WS_METHODS.serverReportClientActivity,
   WS_METHODS.sourceControlSignInWait,
