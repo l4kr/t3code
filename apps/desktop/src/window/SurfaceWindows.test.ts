@@ -191,6 +191,15 @@ describe("makeSurfaceWindows", () => {
 });
 
 describe("cascadeBounds", () => {
+  it("finds a free position on a small display before stacking", () => {
+    const small = { x: 0, y: 0, width: 1280, height: 720 };
+    const taken: Array<{ x: number; y: number }> = [];
+    for (let index = 0; index < 20; index += 1) {
+      taken.push(cascadeBounds({ x: 0, y: 0, width: 1200, height: 860 }, taken, small));
+    }
+    assert.strictEqual(new Set(taken.map(({ x, y }) => `${x},${y}`)).size, 20);
+  });
+
   it("keeps a window inside the display it opens on", () => {
     assert.deepStrictEqual(
       cascadeBounds({ x: 0, y: 0, width: 480, height: 2000 }, [], {

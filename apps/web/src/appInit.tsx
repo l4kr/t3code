@@ -317,11 +317,16 @@ export function startAppServices(): AppRouter {
   startEnvironmentThemeRepaint();
   startThemeBackground();
   startBrowserChromeThemeSync(router);
-  startDefaultThemeAdoption();
-  startModelPreferencesMigration();
   const inSurfaceWindow = surfaceWindowRole().kind === "surface";
+  if (!inSurfaceWindow) {
+    startDefaultThemeAdoption();
+    startModelPreferencesMigration();
+  }
   startSurfaceWindows(router, {
-    read: () => readWindowThreadRef(router),
+    read: () => ({
+      threadRef: readWindowThreadRef(router),
+      place: router.state.location.href,
+    }),
     subscribe: (listener) => subscribeOpenThread(router, listener),
   });
   if (!inSurfaceWindow) startAgentOpenedPreviews();
@@ -349,9 +354,9 @@ export function startAppServices(): AppRouter {
   });
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
-  startThreadVisitedMigration(appAtomRegistry);
   if (inSurfaceWindow) return router;
 
+  startThreadVisitedMigration(appAtomRegistry);
   startBackgroundThreadAnnouncements(appAtomRegistry, router);
   startSshPasswordPromptQueue();
 

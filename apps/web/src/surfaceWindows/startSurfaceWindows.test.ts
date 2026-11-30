@@ -78,6 +78,15 @@ describe("followOpenedSurfaces", () => {
     expect(usePreviewMiniPlayerStore.getState().byThreadKey).toEqual({});
   });
 
+  it("opens a device an agent put in the panel without taking focus", () => {
+    useRightPanelStore.getState().openDevice(threadRef, phone, true);
+    expect(open).toHaveBeenCalledWith({
+      threadRef,
+      source: { kind: "device", ...phone },
+      background: true,
+    });
+  });
+
   it("opens what another window asks for", () => {
     openRelayedSurface({ threadRef, source: { kind: "browser", tabId: "tab-2" } });
     openRelayedSurface({ threadRef, source: { kind: "device", ...phone }, background: true });

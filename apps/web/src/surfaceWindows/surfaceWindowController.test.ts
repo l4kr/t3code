@@ -22,6 +22,7 @@ function setup(options: { readonly desktop: boolean; readonly blocked?: boolean 
   const opened: { name: string; background: boolean; closed: boolean }[] = [];
   const states: SurfaceWindowState[] = [];
   const ended = new Map<string, () => void>();
+  const live = new Map<string, () => void>();
   const controller = createSurfaceWindowController({
     openWindow: (target, name) => {
       if (options.blocked) return null;
@@ -40,15 +41,18 @@ function setup(options: { readonly desktop: boolean; readonly blocked?: boolean 
     sync: options.desktop ? (state) => states.push(state) : null,
     ownerKey: (threadRef) => scopedThreadKey(ref(threadRef.threadId.replace("child-of-", ""))),
     isListed: (threadRef) => !threadRef.threadId.startsWith("child-of-"),
-    watchSource: (target, onEnded) => {
+    watchSource: (target, on) => {
       const name = surfaceWindowName(target);
-      ended.set(name, onEnded);
+      ended.set(name, on.ended);
+      live.set(name, on.live);
       return () => ended.delete(name);
     },
   });
   const settle = () => vi.runAllTimers();
+  const go = (threadId: string | null, place = `/${threadId}`) =>
+    controller.setActive(threadId === null ? null : ref(threadId), place);
   const visit = (threadId: string | null) => {
-    controller.setActiveThread(threadId === null ? null : ref(threadId));
+    go(threadId);
     settle();
   };
   const shown = () =>
@@ -57,7 +61,7 @@ function setup(options: { readonly desktop: boolean; readonly blocked?: boolean 
       ?.windows.filter((window) => window.visible)
       .map((window) => window.name) ?? [];
   const name = (target: SurfaceWindowTarget) => surfaceWindowName(target);
-  return { controller, opened, states, ended, settle, visit, shown, name };
+  return { controller, opened, states, ended, live, settle, go, visit, shown, name };
 }
 
 describe("surface windows on desktop", () => {
@@ -114,14 +118,45 @@ describe("surface windows on desktop", () => {
     expect(shown()).toEqual([]);
   });
 
-  it("opens at once for a workflow agent shown where no thread is, until one is opened", () => {
-    const { controller, visit, shown, name } = setup({ desktop: true });
-    visit(null);
+  it("opens at once for a workflow agent shown where no thread is, until its page is left", () => {
+    const { controller, settle, go, shown, name } = setup({ desktop: true });
+    go(null, "/workflows?run=1");
+    settle();
     controller.open(phone("child-of-a"));
     expect(shown()).toEqual([name(phone("child-of-a"))]);
-    visit("b");
-    visit(null);
+    go(null, "/settings");
     expect(shown()).toEqual([]);
+    go(null, "/workflows?run=1");
+    settle();
+    expect(shown()).toEqual([]);
+    controller.open(phone("child-of-a"));
+    expect(shown()).toEqual([name(phone("child-of-a"))]);
+  });
+
+  it("stays closed when the device the user stopped waiting for finishes opening", () => {
+    const { controller, opened, live, visit, name } = setup({ desktop: true });
+    visit("a");
+    for (const announcedFirst of [true, false]) {
+      controller.open(phone("a"));
+      const window = opened.at(-1)!;
+      window.closed = true;
+      const before = opened.length;
+      if (announcedFirst) live.get(name(phone("a")))?.();
+      expect(controller.open(phone("a", "iphone", true))).toBe(true);
+      expect(opened).toHaveLength(before);
+    }
+    controller.open(phone("a", "iphone", true));
+    expect(opened).toHaveLength(3);
+  });
+
+  it("opens an agent's device again after the user closed a working window", () => {
+    const { controller, opened, live, visit, name } = setup({ desktop: true });
+    visit("a");
+    controller.open(phone("a"));
+    live.get(name(phone("a")))?.();
+    opened[0]!.closed = true;
+    controller.open(phone("a", "iphone", true));
+    expect(opened).toHaveLength(2);
   });
 
   it("brings an open window forward again, and leaves focus alone for an agent's", () => {
@@ -150,10 +185,10 @@ describe("surface windows on desktop", () => {
   });
 
   it("settles on the last thread when threads are clicked through quickly", () => {
-    const { controller, opened, settle, visit, shown, name } = setup({ desktop: true });
+    const { controller, opened, settle, go, visit, shown, name } = setup({ desktop: true });
     visit("a");
     for (const thread of ["a", "b", "c", "d"]) controller.open(phone(thread));
-    for (const thread of ["b", "c", "a", "c", "b", "d"]) controller.setActiveThread(ref(thread));
+    for (const thread of ["b", "c", "a", "c", "b", "d"]) go(thread);
     expect(shown()).toEqual([]);
     settle();
     expect(shown()).toEqual([name(phone("d"))]);
@@ -161,15 +196,15 @@ describe("surface windows on desktop", () => {
   });
 
   it("hides a thread's windows the moment it is left, however fast the clicking goes on", () => {
-    const { controller, settle, visit, shown, name } = setup({ desktop: true });
+    const { controller, settle, go, visit, shown, name } = setup({ desktop: true });
     visit("a");
     controller.open(phone("a"));
     for (const thread of ["b", "c", "b", "c"]) {
-      controller.setActiveThread(ref(thread));
+      go(thread);
       expect(shown()).toEqual([]);
       vi.advanceTimersByTime(60);
     }
-    controller.setActiveThread(ref("a"));
+    go("a");
     settle();
     expect(shown()).toEqual([name(phone("a"))]);
   });
@@ -182,10 +217,10 @@ describe("surface windows on desktop", () => {
   });
 
   it("opens at once for a thread that was clicked but has not settled", () => {
-    const { controller, opened, shown, visit, name } = setup({ desktop: true });
+    const { controller, opened, shown, go, visit, name } = setup({ desktop: true });
     visit("a");
     controller.open(phone("a"));
-    controller.setActiveThread(ref("b"));
+    go("b");
     controller.open(phone("b"));
     expect(opened).toHaveLength(2);
     expect(shown()).toEqual([name(phone("b"))]);

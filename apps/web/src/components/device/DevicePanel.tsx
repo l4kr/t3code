@@ -158,10 +158,9 @@ export function DevicePanel(props: {
     });
     if (result._tag === "Failure") settleOperation(formatEnvironmentQueryError(result.cause));
     else if (
-      props.onCloseWindow ||
-      (showsWhileOpening &&
-        result.value.hostId === target.hostId &&
-        result.value.deviceId === target.deviceId)
+      (props.onCloseWindow || showsWhileOpening) &&
+      result.value.hostId === target.hostId &&
+      result.value.deviceId === target.deviceId
     )
       settleOperation(null);
     else {
@@ -172,6 +171,7 @@ export function DevicePanel(props: {
         deviceId: result.value.deviceId,
       });
       settleOperation(null);
+      props.onCloseWindow?.();
     }
   };
 

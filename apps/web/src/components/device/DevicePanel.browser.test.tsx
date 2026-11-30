@@ -388,6 +388,21 @@ describe("DevicePanel in its own window", () => {
     expect(mocks.openDevice).not.toHaveBeenCalled();
   });
 
+  it("moves to the device that started when it has another id", async () => {
+    setup();
+    mocks.open.mockResolvedValue({
+      _tag: "Success",
+      value: { hostId: "local", deviceId: "emulator-5554" },
+    });
+    const onCloseWindow = vi.fn();
+    await using _screen = await render(deviceWindow(onCloseWindow), { container });
+    await click(startButton());
+    expect(mocks.openDevice.mock.calls).toEqual([
+      [threadB, { ...phoneTarget, deviceId: "emulator-5554" }],
+    ]);
+    expect(onCloseWindow).toHaveBeenCalledOnce();
+  });
+
   it("offers a refresh when the device is not listed", async () => {
     setup();
     currentState = { ...deviceState, devices: [] };

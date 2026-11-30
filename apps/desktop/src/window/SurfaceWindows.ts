@@ -2,6 +2,7 @@ import * as Electron from "electron";
 
 const SURFACE_PATH = "/surface";
 const CASCADE_STEP = 36;
+const SCAN_STEP = 4;
 const surfaceContentsIds = new Set<number>();
 
 type SurfaceWindow = Pick<
@@ -111,6 +112,11 @@ export function cascadeBounds(
     const x = wrap(centerX, workArea.x, workArea.width - width, step);
     const y = wrap(centerY, workArea.y, workArea.height - height, step);
     if (!taken.some((other) => other.x === x && other.y === y)) return { x, y, width, height };
+  }
+  for (let y = workArea.y; y <= workArea.y + workArea.height - height; y += SCAN_STEP) {
+    for (let x = workArea.x; x <= workArea.x + workArea.width - width; x += SCAN_STEP) {
+      if (!taken.some((other) => other.x === x && other.y === y)) return { x, y, width, height };
+    }
   }
   return { x: centerX, y: centerY, width, height };
 }

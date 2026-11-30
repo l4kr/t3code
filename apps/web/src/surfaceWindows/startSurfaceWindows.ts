@@ -51,18 +51,22 @@ export function followOpenedSurfaces(options: {
       const threadRef = parseScopedThreadKey(threadKey);
       if (!threadRef) continue;
       for (const source of closedWindowSources(before, next)) options.close({ threadRef, source });
+      const automatic =
+        previous.userActionRevisionByThreadKey[threadKey] ===
+        state.userActionRevisionByThreadKey[threadKey];
       const redirect = next
         ? redirectWindowedSurface(before, next, {
-            automatic:
-              previous.userActionRevisionByThreadKey[threadKey] ===
-              state.userActionRevisionByThreadKey[threadKey],
+            automatic,
             closed:
               previous.closeRevisionByThreadKey[threadKey] !==
               state.closeRevisionByThreadKey[threadKey],
           })
         : null;
       if (!redirect) continue;
-      if (redirect.source && !options.open({ threadRef, source: redirect.source })) continue;
+      const { source } = redirect;
+      const background =
+        automatic && source?.kind === "device" ? { background: true as const } : {};
+      if (source && !options.open({ threadRef, source, ...background })) continue;
       panels.setState((current) =>
         current.byThreadKey[threadKey] === next
           ? { byThreadKey: { ...current.byThreadKey, [threadKey]: redirect.state } }
@@ -107,7 +111,7 @@ function startInSurfaceWindow(): () => void {
 export function startSurfaceWindows(
   router: AppRouter,
   openThread: {
-    readonly read: () => ScopedThreadRef | null;
+    readonly read: () => { readonly threadRef: ScopedThreadRef | null; readonly place: string };
     readonly subscribe: (listener: () => void) => () => void;
   },
 ): () => void {
@@ -150,7 +154,10 @@ export function startSurfaceWindows(
     },
     watchSource: watchSurfaceSource,
   });
-  const followThread = () => controller.setActiveThread(openThread.read());
+  const followThread = () => {
+    const { threadRef, place } = openThread.read();
+    controller.setActive(threadRef, place);
+  };
   followThread();
   const stopThread = openThread.subscribe(followThread);
   const stopSurfaces = followOpenedSurfaces(controller);
