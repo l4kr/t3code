@@ -326,8 +326,10 @@ export function startAppServices(): AppRouter {
   });
   if (!inSurfaceWindow) startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();
-  startPreviewTitleRecording();
-  startBrowserProfileReporting();
+  if (!inSurfaceWindow) {
+    startPreviewTitleRecording();
+    startBrowserProfileReporting();
+  }
   installChatRouteCommands(router);
   installCommandPaletteCommands(router);
   registerOpenFavoriteEditorCommand();

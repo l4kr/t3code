@@ -413,3 +413,17 @@ describe("DevicePanel in its own window", () => {
     expect(mocks.closeSurface).not.toHaveBeenCalled();
   });
 });
+
+describe("DevicePanel picking a running device", () => {
+  it("shows its window before the slow open finishes, and only once", async () => {
+    setup();
+    currentState = { ...deviceState, devices: [{ ...phone, booted: true }], sessions: [] };
+    const opening = deferred();
+    mocks.open.mockReturnValueOnce(opening.promise);
+    await using _screen = await render(devicePanel(threadA), { container });
+    await click(container.querySelector<HTMLButtonElement>('[aria-label="Open Phone"]'));
+    expect(mocks.openDevice.mock.calls).toEqual([[threadA, phoneTarget]]);
+    await act(async () => opening.settle(opened));
+    expect(mocks.openDevice).toHaveBeenCalledOnce();
+  });
+});

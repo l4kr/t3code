@@ -3,17 +3,15 @@ import type { ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 
 const MAX_DEPTH = 16;
 
-export function surfaceWindowThreadKeys(
+export function surfaceWindowOwnerKey(
   threadRef: ScopedThreadRef,
   parentOf: (threadRef: ScopedThreadRef) => ThreadId | null,
-): string[] {
-  const keys = [scopedThreadKey(threadRef)];
+): string {
   let current = threadRef;
-  while (keys.length < MAX_DEPTH) {
+  for (let depth = 0; depth < MAX_DEPTH; depth += 1) {
     const parent = parentOf(current);
-    if (parent === null) break;
+    if (parent === null) return scopedThreadKey(current);
     current = scopeThreadRef(threadRef.environmentId, parent);
-    keys.push(scopedThreadKey(current));
   }
-  return keys;
+  return scopedThreadKey(threadRef);
 }

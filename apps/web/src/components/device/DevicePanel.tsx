@@ -139,6 +139,14 @@ export function DevicePanel(props: {
     const device = state.devices.find((candidate) => deviceKey(candidate) === value);
     if (!device) return;
     const settleOperation = startOperation(device);
+    const target = {
+      hostId: device.hostId,
+      deviceId: device.id,
+      platform: device.platform,
+      name: device.name,
+    };
+    const showsWhileOpening = device.booted && !props.onCloseWindow;
+    if (showsWhileOpening) useRightPanelStore.getState().openDevice(props.threadRef, target);
     const result = await open({
       environmentId,
       input: {
@@ -149,14 +157,19 @@ export function DevicePanel(props: {
       },
     });
     if (result._tag === "Failure") settleOperation(formatEnvironmentQueryError(result.cause));
-    else if (props.onCloseWindow) settleOperation(null);
+    else if (
+      props.onCloseWindow ||
+      (showsWhileOpening &&
+        result.value.hostId === target.hostId &&
+        result.value.deviceId === target.deviceId)
+    )
+      settleOperation(null);
     else {
       // The server opened the device for the starting thread, so its tab opens there.
       useRightPanelStore.getState().openDevice(props.threadRef, {
+        ...target,
         hostId: result.value.hostId,
         deviceId: result.value.deviceId,
-        platform: device.platform,
-        name: device.name,
       });
       settleOperation(null);
     }

@@ -1,4 +1,4 @@
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { isListedThreadLineage, type ScopedThreadRef } from "@t3tools/contracts";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
@@ -18,7 +18,7 @@ import { startAnnotationRelay } from "./annotationRelay";
 import { createSurfaceWindowController } from "./surfaceWindowController";
 import { relaySurfaceOpen, startSurfaceOpenRelay } from "./surfaceOpenRelay";
 import { startSurfaceWindowRegistry, surfaceWindowRole } from "./surfaceWindowRegistry";
-import { surfaceWindowThreadKeys } from "./surfaceWindowThread";
+import { surfaceWindowOwnerKey } from "./surfaceWindowThread";
 import { watchSurfaceSource } from "./surfaceWindowSource";
 
 function openWindow(router: AppRouter, target: SurfaceWindowTarget, name: string): Window | null {
@@ -56,6 +56,9 @@ export function followOpenedSurfaces(options: {
             automatic:
               previous.userActionRevisionByThreadKey[threadKey] ===
               state.userActionRevisionByThreadKey[threadKey],
+            closed:
+              previous.closeRevisionByThreadKey[threadKey] !==
+              state.closeRevisionByThreadKey[threadKey],
           })
         : null;
       if (!redirect) continue;
@@ -124,7 +127,8 @@ export function startSurfaceWindows(
     byThreadKey: Object.fromEntries(
       Object.entries(panels.getState().byThreadKey).map(([threadKey, state]) => [
         threadKey,
-        redirectWindowedSurface(undefined, state, { automatic: true })?.state ?? state,
+        redirectWindowedSurface(undefined, state, { automatic: true, closed: false })?.state ??
+          state,
       ]),
     ),
   });
@@ -135,17 +139,18 @@ export function startSurfaceWindows(
     sync: bridge?.syncSurfaceWindows
       ? (state) => void bridge.syncSurfaceWindows?.(state).catch(() => undefined)
       : null,
-    threadKeys: (threadRef) =>
-      surfaceWindowThreadKeys(threadRef, (ref) => {
+    ownerKey: (threadRef) =>
+      surfaceWindowOwnerKey(threadRef, (ref) => {
         const lineage = readThreadShell(ref)?.lineage;
         return lineage && !isListedThreadLineage(lineage) ? lineage.parentThreadId : null;
       }),
+    isListed: (threadRef) => {
+      const lineage = readThreadShell(threadRef)?.lineage;
+      return !lineage || isListedThreadLineage(lineage);
+    },
     watchSource: watchSurfaceSource,
   });
-  const followThread = () => {
-    const threadRef = openThread.read();
-    controller.setActiveThread(threadRef && scopedThreadKey(threadRef));
-  };
+  const followThread = () => controller.setActiveThread(openThread.read());
   followThread();
   const stopThread = openThread.subscribe(followThread);
   const stopSurfaces = followOpenedSurfaces(controller);

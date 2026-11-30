@@ -53,6 +53,10 @@ function fakeWindow() {
     isFullScreen: () => state.fullScreen,
     isMinimized: () => state.minimized,
     minimize: () => void calls.push("minimize"),
+    setFullScreen: (fullScreen: boolean) => {
+      calls.push(fullScreen ? "fullscreen" : "leave fullscreen");
+      state.fullScreen = fullScreen;
+    },
     setBounds: (next: Partial<typeof bounds>) => {
       bounds = { ...bounds, ...next };
     },
@@ -93,21 +97,31 @@ describe("makeSurfaceWindows", () => {
     assert.deepStrictEqual(opened[1]?.calls, ["close"]);
   });
 
-  it("returns a minimized window minimized, and leaves a full-screen one alone", () => {
-    const { windows, opened } = setup("a", "b");
+  it("returns a minimized window minimized", () => {
+    const { windows, opened } = setup("a");
     opened[0]!.state.minimized = true;
-    opened[1]!.state.fullScreen = true;
     for (const visible of [false, true]) {
-      windows.apply({
-        windows: [
-          { name: "a", visible },
-          { name: "b", visible },
-        ],
-        focus: null,
-      });
+      windows.apply({ windows: [{ name: "a", visible }], focus: null });
     }
     assert.deepStrictEqual(opened[0]?.calls, ["hide", "minimize"]);
-    assert.deepStrictEqual(opened[1]?.calls, []);
+  });
+
+  it("takes a full-screen window out of full screen before hiding it", () => {
+    const { windows, opened } = setup("a");
+    const state = (visible: boolean) => ({ windows: [{ name: "a", visible }], focus: null });
+    opened[0]!.state.fullScreen = true;
+    windows.apply(state(false));
+    assert.deepStrictEqual(opened[0]?.calls, ["leave fullscreen"]);
+    windows.leftFullScreen(opened[0]!);
+    assert.deepStrictEqual(opened[0]?.calls, ["leave fullscreen", "hide"]);
+
+    opened[0]!.calls.length = 0;
+    windows.apply(state(true));
+    opened[0]!.state.fullScreen = true;
+    windows.apply(state(false));
+    windows.apply(state(true));
+    windows.leftFullScreen(opened[0]!);
+    assert.deepStrictEqual(opened[0]?.calls, ["show", "leave fullscreen", "show"]);
   });
 
   it("names the window to focus unless it is gone", () => {
@@ -130,6 +144,30 @@ describe("makeSurfaceWindows", () => {
     const reopened = fakeWindow();
     windows.add("a", reopened, workArea);
     assert.deepStrictEqual(reopened.getBounds(), { x: 10, y: 20, width: 500, height: 700 });
+  });
+
+  it("reopens clear of a window that took its place", () => {
+    const { windows, opened } = setup("a");
+    const left = opened[0]!.getBounds();
+    windows.remember("a", opened[0]!);
+    windows.remove("a", opened[0]!);
+    const other = fakeWindow();
+    windows.add("b", other, workArea);
+    assert.deepStrictEqual(other.getBounds(), left);
+    const reopened = fakeWindow();
+    windows.add("a", reopened, workArea);
+    assert.notDeepEqual(reopened.getBounds(), left);
+  });
+
+  it("never stacks windows exactly, however many are open", () => {
+    const names = Array.from({ length: 40 }, (_, index) => `w${index}`);
+    const { opened } = setup(...names);
+    const corners = opened.map((window) => `${window.getBounds().x},${window.getBounds().y}`);
+    assert.strictEqual(new Set(corners).size, names.length);
+    for (const window of opened) {
+      const { x, y, width, height } = window.getBounds();
+      assert.isTrue(x >= 0 && y >= 0 && x + width <= 1920 && y + height <= 1040);
+    }
   });
 
   it("reopens on a connected display when the one it was left on is gone", () => {

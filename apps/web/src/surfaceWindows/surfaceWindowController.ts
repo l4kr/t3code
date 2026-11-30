@@ -1,3 +1,4 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
 import { surfaceWindowName, type SurfaceWindowTarget } from "./surfaceWindow";
@@ -18,14 +19,16 @@ export interface SurfaceWindowState {
 interface SurfaceWindowControllerOptions {
   readonly openWindow: (target: SurfaceWindowTarget, name: string) => SurfaceWindowHandle | null;
   readonly sync: ((state: SurfaceWindowState) => void) | null;
-  readonly threadKeys: (threadRef: ScopedThreadRef) => ReadonlyArray<string>;
+  readonly ownerKey: (threadRef: ScopedThreadRef) => string;
+  readonly isListed: (threadRef: ScopedThreadRef) => boolean;
   readonly watchSource: (target: SurfaceWindowTarget, onEnded: () => void) => () => void;
 }
 
 interface Entry {
   readonly target: SurfaceWindowTarget;
-  readonly withoutThread: boolean;
   readonly unwatch: () => void;
+  withoutThread: boolean;
+  visible: boolean;
   handle: SurfaceWindowHandle | null;
   focus: boolean;
 }
@@ -33,18 +36,19 @@ interface Entry {
 export function createSurfaceWindowController({
   openWindow,
   sync,
-  threadKeys,
+  ownerKey,
+  isListed,
   watchSource,
 }: SurfaceWindowControllerOptions) {
   const entries = new Map<string, Entry>();
-  let activeThreadKey: string | null = null;
+  let activeThread: ScopedThreadRef | null = null;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSynced: string | null = null;
 
   const onActiveThread = (threadRef: ScopedThreadRef) =>
-    activeThreadKey !== null && threadKeys(threadRef).includes(activeThreadKey);
+    activeThread !== null && ownerKey(threadRef) === ownerKey(activeThread);
   const isShown = (entry: Entry) =>
-    onActiveThread(entry.target.threadRef) || (entry.withoutThread && activeThreadKey === null);
+    onActiveThread(entry.target.threadRef) || (entry.withoutThread && activeThread === null);
 
   const drop = (name: string) => {
     const entry = entries.get(name);
@@ -61,11 +65,11 @@ export function createSurfaceWindowController({
   const publish = () => {
     if (!sync) return;
     const windows = [...entries].flatMap(([name, entry]) =>
-      entry.handle ? [{ name, visible: isShown(entry) }] : [],
+      entry.handle ? [{ name, visible: entry.visible }] : [],
     );
     let focus: string | null = null;
     for (const [name, entry] of entries) {
-      if (!entry.focus || !entry.handle || !isShown(entry)) continue;
+      if (!entry.focus || !entry.handle || !entry.visible) continue;
       entry.focus = false;
       focus = name;
     }
@@ -80,7 +84,8 @@ export function createSurfaceWindowController({
     settleTimer = undefined;
     dropClosed();
     for (const [name, entry] of entries) {
-      if (entry.handle || !isShown(entry)) continue;
+      entry.visible = isShown(entry);
+      if (entry.handle || !entry.visible) continue;
       entry.handle = openWindow(
         { ...entry.target, ...(entry.focus ? {} : { background: true as const }) },
         name,
@@ -101,7 +106,8 @@ export function createSurfaceWindowController({
     const { background: _background, ...lasting } = target;
     entries.set(name, {
       target: lasting,
-      withoutThread: !target.background && activeThreadKey === null,
+      withoutThread: !target.background && activeThread === null && !isListed(target.threadRef),
+      visible: false,
       unwatch: watchSource(target, () => remove(name)),
       handle,
       focus: !target.background,
@@ -134,9 +140,18 @@ export function createSurfaceWindowController({
       return entries.has(name);
     },
     close: (target: SurfaceWindowTarget) => remove(surfaceWindowName(target)),
-    setActiveThread(threadKey: string | null) {
-      if (threadKey === activeThreadKey) return;
-      activeThreadKey = threadKey;
+    setActiveThread(threadRef: ScopedThreadRef | null) {
+      if (
+        (threadRef && scopedThreadKey(threadRef)) ===
+        (activeThread && scopedThreadKey(activeThread))
+      )
+        return;
+      activeThread = threadRef;
+      for (const entry of entries.values()) {
+        if (threadRef !== null) entry.withoutThread = false;
+        if (!isShown(entry)) entry.visible = false;
+      }
+      publish();
       clearTimeout(settleTimer);
       settleTimer = setTimeout(apply, THREAD_SETTLE_MS);
     },

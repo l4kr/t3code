@@ -137,14 +137,20 @@ function surfaceListed(state: ThreadRightPanelState, surfaceId: string | null): 
   return state.surfaces.some((surface) => surface.id === surfaceId);
 }
 
+interface PanelChange {
+  readonly automatic: boolean;
+  readonly closed: boolean;
+}
+
 function fellBackToActive(
   previous: ThreadRightPanelState | undefined,
   next: ThreadRightPanelState,
-  automatic: boolean,
+  { automatic, closed }: PanelChange,
 ): boolean {
   if (!previous?.isOpen || previous.activeSurfaceId === "browser:new") return false;
   if (previous.activeSurfaceId !== null) {
     return (
+      (closed || (automatic && previous.activeSurfaceId !== "device")) &&
       !surfaceListed(next, previous.activeSurfaceId) &&
       surfaceListed(previous, next.activeSurfaceId)
     );
@@ -156,7 +162,7 @@ function fellBackToActive(
 export function redirectWindowedSurface(
   previous: ThreadRightPanelState | undefined,
   next: ThreadRightPanelState,
-  { automatic }: { readonly automatic: boolean },
+  change: PanelChange,
 ): { readonly source: SurfaceWindowSource | null; readonly state: ThreadRightPanelState } | null {
   if (next.activeSurfaceId === null) return null;
   if (previous?.isOpen && next.isOpen && previous.activeSurfaceId === next.activeSurfaceId) {
@@ -166,7 +172,7 @@ export function redirectWindowedSurface(
   const source = active ? windowableSource(active) : null;
   if (!source) return null;
   const inPanel = (surface: RightPanelSurface) => windowableSource(surface) === null;
-  const fellBack = fellBackToActive(previous, next, automatic);
+  const fellBack = fellBackToActive(previous, next, change);
   const restored =
     next.surfaces.find((surface) => surface.id === previous?.activeSurfaceId && inPanel(surface)) ??
     (fellBack ? next.surfaces.findLast(inPanel) : undefined);

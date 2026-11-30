@@ -2,7 +2,6 @@ import * as Electron from "electron";
 
 const SURFACE_PATH = "/surface";
 const CASCADE_STEP = 36;
-const CASCADE_LIMIT = 8;
 const surfaceContentsIds = new Set<number>();
 
 type SurfaceWindow = Pick<
@@ -15,6 +14,7 @@ type SurfaceWindow = Pick<
   | "isMinimized"
   | "minimize"
   | "setBounds"
+  | "setFullScreen"
   | "showInactive"
 >;
 
@@ -31,9 +31,10 @@ export function makeSurfaceWindows<Window extends SurfaceWindow>() {
     else window.showInactive();
   };
   const hide = (window: Window) => {
-    if (hidden.has(window) || window.isFullScreen()) return;
+    if (hidden.has(window)) return;
     hidden.set(window, { minimized: window.isMinimized() });
-    window.hide();
+    if (window.isFullScreen()) window.setFullScreen(false);
+    else window.hide();
   };
 
   return {
@@ -44,16 +45,24 @@ export function makeSurfaceWindows<Window extends SurfaceWindow>() {
       workAreaAt: (bounds: Electron.Rectangle) => Electron.Rectangle = () => workArea,
     ) {
       const left = lastBounds.get(name);
-      const remembered = left && reachable(left, workAreaAt(left)) ? left : undefined;
       const taken = [...windows.values()]
         .filter((other) => !other.isDestroyed())
         .map((other) => other.getBounds());
+      const remembered =
+        left &&
+        reachable(left, workAreaAt(left)) &&
+        !taken.some((other) => other.x === left.x && other.y === left.y)
+          ? left
+          : undefined;
       windows.set(name, window);
       window.setBounds(remembered ?? cascadeBounds(window.getBounds(), taken, workArea));
     },
     remember(name: string, window: Window) {
       if (windows.get(name) !== window || window.isMinimized() || window.isFullScreen()) return;
       lastBounds.set(name, window.getBounds());
+    },
+    leftFullScreen(window: Window) {
+      if (hidden.has(window)) window.hide();
     },
     remove(name: string, window: Window) {
       hidden.delete(window);
@@ -96,9 +105,11 @@ export function cascadeBounds(
   const height = Math.min(bounds.height, workArea.height);
   const centerX = workArea.x + Math.floor((workArea.width - width) / 2);
   const centerY = workArea.y + Math.floor((workArea.height - height) / 2);
-  for (let step = 0; step < CASCADE_LIMIT; step += 1) {
-    const x = Math.min(centerX + step * CASCADE_STEP, workArea.x + workArea.width - width);
-    const y = Math.min(centerY + step * CASCADE_STEP, workArea.y + workArea.height - height);
+  const wrap = (center: number, start: number, room: number, step: number) =>
+    start + ((center - start + step * CASCADE_STEP) % (room + 1));
+  for (let step = 0; step <= taken.length; step += 1) {
+    const x = wrap(centerX, workArea.x, workArea.width - width, step);
+    const y = wrap(centerY, workArea.y, workArea.height - height, step);
     if (!taken.some((other) => other.x === x && other.y === y)) return { x, y, width, height };
   }
   return { x: centerX, y: centerY, width, height };
@@ -200,6 +211,7 @@ export function adoptSurfaceWindow(
   main.once("closed", closeWithMain);
   child.on("move", remember);
   child.on("resize", remember);
+  child.on("leave-full-screen", () => surfaceWindows.leftFullScreen(child));
   child.once("closed", () => {
     main.removeListener("closed", closeWithMain);
     surfaceWindows.remove(name, child);

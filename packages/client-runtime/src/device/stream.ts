@@ -766,11 +766,14 @@ export function createDeviceStreamClient(
       const reader = response.body.getReader();
       for (;;) {
         // An AVCC body can stay open after its helper stops producing frames.
-        const timer = setTimeout(() => {
-          if (!isCurrent()) return;
-          retryDetail = resolve(msg("Device stream stopped receiving video. Reconnecting…"));
-          videoController.abort();
-        }, VIDEO_STALL_TIMEOUT_MS);
+        const timer = setTimeout(
+          () => {
+            if (!isCurrent()) return;
+            retryDetail = resolve(msg("Device stream stopped receiving video. Reconnecting…"));
+            videoController.abort();
+          },
+          firstFrame ? VIDEO_STALL_TIMEOUT_MS : FIRST_FRAME_TIMEOUT_MS,
+        );
         videoReadTimer = timer;
         let result: ReadableStreamReadResult<Uint8Array>;
         try {

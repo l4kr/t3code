@@ -90,8 +90,9 @@ describe("surface window route", () => {
   });
 });
 
-const userAction = { automatic: false };
-const automatic = { automatic: true };
+const userAction = { automatic: false, closed: false };
+const closeAction = { automatic: false, closed: true };
+const automatic = { automatic: true, closed: false };
 
 describe("redirectWindowedSurface", () => {
   it("opens a browser tab in its window and leaves a closed panel closed", () => {
@@ -171,17 +172,30 @@ describe("redirectWindowedSurface", () => {
       redirectWindowedSurface(
         panel(true, terminal.id, [browser, terminal]),
         panel(true, browser.id, [browser]),
-        userAction,
+        closeAction,
       ),
     ).toEqual({ source: null, state: panel(false, null, [browser]) });
     expect(
       redirectWindowedSurface(
         panel(true, "terminal:u", [device, terminal, { ...terminal, id: "terminal:u" }]),
         panel(true, device.id, [device, terminal]),
-        userAction,
+        closeAction,
       ),
     ).toEqual({ source: null, state: panel(true, terminal.id, [device, terminal]) });
   });
+
+  it.each([userAction, automatic])(
+    "opens a device picked from the device list when the panel already lists it (%o)",
+    (cause) => {
+      expect(
+        redirectWindowedSurface(
+          panel(true, deviceSetup.id, [device, deviceSetup]),
+          panel(true, device.id, [device]),
+          cause,
+        )?.source,
+      ).toMatchObject({ kind: "device", deviceId: "iphone" });
+    },
+  );
 
   it("opens no window when a tab that just appeared fills an empty open panel", () => {
     expect(

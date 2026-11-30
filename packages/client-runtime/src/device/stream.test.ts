@@ -574,6 +574,22 @@ describe("shared device stream readiness and recovery", () => {
     client.stop();
   });
 
+  it("waits past the stall timeout for the first video of a busy host that answered", async () => {
+    const { client, events, fetch, decodedFrame, videoBodies } = recoveryFixture("ios", false);
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const requests = fetch.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(fetch).toHaveBeenCalledTimes(requests);
+    videoBodies[0]!.enqueue(
+      new Uint8Array([...envelope(1, [1, 0x64, 0, 0x1f]), ...envelope(2, [2])]),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    decodedFrame();
+    expect(events.onStatus.mock.lastCall?.[0]).toBe("streaming");
+    client.stop();
+  });
+
   it.each([
     { firstByteMs: 45_000, outcome: "streaming" },
     { firstByteMs: 75_000, outcome: "error" },
