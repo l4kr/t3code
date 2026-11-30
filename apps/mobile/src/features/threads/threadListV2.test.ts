@@ -1806,11 +1806,90 @@ describe("Working section beta", () => {
     expect(ids(layout).slice(1)).toEqual(["finished-early", "finished-late", "asks-approval"]);
   });
 
-  it("places the shelf after queued tasks and before snoozed and settled threads", () => {
+  const withPullRequest = (
+    id: string,
+    state: "open" | "merged",
+    input: Partial<EnvironmentThreadShell> = {},
+  ) =>
+    makeThread({
+      id: ThreadId.make(id),
+      title: id,
+      latestRun: {
+        runId: RunId.make(`run-${id}`),
+        status: "completed",
+        requestedAt: "2026-06-01T00:00:00.000Z",
+        startedAt: "2026-06-01T00:00:00.000Z",
+        completedAt: "2026-06-01T01:00:00.000Z",
+        assistantMessageId: null,
+      },
+      lastVisitedAt: "2026-06-01T02:00:00.000Z",
+      pullRequests: [
+        {
+          host: "github.com",
+          repository: "acme/app",
+          number: 7,
+          url: "https://github.com/acme/app/pull/7",
+          source: "agent",
+          linkedAt: "2026-06-01T00:00:00.000Z",
+          snapshot: {
+            state,
+            title: "Ship it",
+            headBranch: "feat/ship",
+            baseBranch: "main",
+            isDraft: false,
+            updatedAt: null,
+            syncedAt: "2026-06-01T00:00:00.000Z",
+          },
+          stack: null,
+        },
+      ],
+      ...input,
+    });
+
+  it("folds threads waiting on an open pull request into their own collapsed shelf", () => {
+    const pullRequestThreads = [
+      withPullRequest("awaiting", "open"),
+      withPullRequest("running", "open", { runtime: running }),
+      withPullRequest("merged", "merged"),
+      withPullRequest("asks", "open", { hasPendingUserInput: true }),
+    ];
+    const layout = build({ threads: pullRequestThreads });
+    expect([...ids(layout)].sort()).toEqual(["asks", "merged"]);
+    expect(layout.workingCount).toBe(1);
+    expect(layout.pullRequestCount).toBe(1);
+    expect(layout.pullRequestShelfHeaderIndex).toBe(2);
+
+    const expanded = build({ threads: pullRequestThreads, pullRequestShelfExpanded: true });
+    expect(expanded.items.at(-1)).toMatchObject({
+      thread: { id: "awaiting" },
+      variant: "card",
+    });
+
+    const selected = build({
+      threads: pullRequestThreads,
+      selectedThreadKey: `${environmentId}:awaiting`,
+    });
+    expect(ids(selected)).toContain("awaiting");
+
+    const queued = build({
+      threads: pullRequestThreads,
+      queuedThreadKeys: new Set([`${environmentId}:awaiting`]),
+    });
+    expect(ids(queued)).toContain("awaiting");
+    expect(queued.pullRequestCount).toBe(0);
+
+    const off = build({ threads: pullRequestThreads, workingShelfEnabled: false });
+    expect(ids(off)).toContain("awaiting");
+    expect(off.pullRequestCount).toBe(0);
+    expect(off.pullRequestShelfHeaderIndex).toBeNull();
+  });
+
+  it("places the shelves after queued tasks and before snoozed and settled threads", () => {
     const layout = buildThreadListV2Items({
       threads: [
         makeThread({ id: ThreadId.make("active"), title: "active" }),
         makeThread({ id: ThreadId.make("working"), title: "working", runtime: running }),
+        withPullRequest("awaiting", "open"),
         makeThread({
           id: ThreadId.make("snoozed"),
           title: "snoozed",
@@ -1830,6 +1909,7 @@ describe("Working section beta", () => {
       now: NOW,
       workingShelfEnabled: true,
       workingShelfExpanded: true,
+      pullRequestShelfExpanded: true,
       snoozedShelfExpanded: true,
     });
     const items = buildThreadListV2ListItems({
@@ -1838,6 +1918,9 @@ describe("Working section beta", () => {
       workingCount: layout.workingCount,
       workingShelfExpanded: true,
       workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
+      pullRequestCount: layout.pullRequestCount,
+      pullRequestShelfExpanded: true,
+      pullRequestShelfHeaderIndex: layout.pullRequestShelfHeaderIndex,
       snoozedCount: layout.snoozedCount,
       snoozedShelfExpanded: true,
       snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
@@ -1857,6 +1940,8 @@ describe("Working section beta", () => {
       "active",
       "v2-working-shelf",
       "working",
+      "v2-pull-request-shelf",
+      "awaiting",
       "v2-snoozed-shelf",
       "snoozed",
       "v2-settled-shelf",

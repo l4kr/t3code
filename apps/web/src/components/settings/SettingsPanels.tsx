@@ -958,8 +958,9 @@ export function GeneralSettingsPanel() {
           {...setting("working-shelf")}
           description={
             <T>
-              Fold working and monitoring threads into a Working section. They return to the top of
-              the inbox when they need you. The boring sidebar in Labs has no Working section.
+              Fold working and monitoring threads into Working, and threads waiting on an open pull
+              request into Awaiting PR. They return to the top of the inbox when they need you. Not
+              in the boring sidebar.
             </T>
           }
           resetAction={

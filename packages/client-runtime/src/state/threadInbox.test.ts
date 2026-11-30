@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import {
   createInboxReturnTracker,
+  isThreadAwaitingPullRequest,
   isThreadWorking,
   sortInboxThreadsByReturn,
   sortWorkingThreadsBySend,
@@ -259,5 +260,170 @@ describe("sortWorkingThreadsBySend", () => {
     expect(
       sortWorkingThreadsBySend([launched, sentFirst, sentLast]).map((thread) => thread.id),
     ).toEqual(["sent-last", "sent-first", "launched"]);
+  });
+});
+
+describe("isThreadAwaitingPullRequest", () => {
+  const pullRequest = (
+    state: "open" | "closed" | "merged",
+    extra: { source?: "agent" | "stack-dismissed"; watched?: boolean } = {},
+  ) => ({
+    host: "github.com",
+    repository: "acme/app",
+    number: 7,
+    url: "https://github.com/acme/app/pull/7",
+    source: extra.source ?? ("agent" as const),
+    linkedAt: "2026-06-01T00:00:00.000Z",
+    snapshot: {
+      state,
+      title: "Ship it",
+      headBranch: "feat/ship",
+      baseBranch: "main",
+      isDraft: false,
+      updatedAt: null,
+      syncedAt: "2026-06-01T00:00:00.000Z",
+    },
+    stack: null,
+  });
+  const watchTask = {
+    taskId: "pull-request-watch:github.com/acme/app#7",
+    kind: "monitor" as const,
+    awaited: true as const,
+  };
+  const parked = (
+    tasks: ReadonlyArray<{ taskId: string; kind: "monitor" | "subagent"; awaited?: true }>,
+  ) => ({
+    ...thread("a", true),
+    runtime: { ...thread("a", true).runtime!, status: "idle" as const },
+    pendingBackgroundTasks: tasks,
+  });
+  const done = { ...thread("a", false), pullRequests: [pullRequest("open")] };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000);
+  });
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
+  it("holds a finished thread with an open pull request, not a working one", () => {
+    expect(isThreadAwaitingPullRequest(done)).toBe(true);
+    expect(isThreadWorking(done)).toBe(false);
+    const running = { ...thread("a", true), pullRequests: [pullRequest("open")] };
+    expect(isThreadAwaitingPullRequest(running)).toBe(false);
+    expect(isThreadWorking(running)).toBe(true);
+  });
+
+  it("holds a thread parked only on its pull request watch, which no longer reads as working", () => {
+    const watching = { ...parked([watchTask]), pullRequests: [pullRequest("open")] };
+    expect(isThreadAwaitingPullRequest(watching)).toBe(true);
+    expect(isThreadWorking(watching)).toBe(false);
+    const alsoSubagent = {
+      ...parked([watchTask, { taskId: "agent-1", kind: "subagent" }]),
+      pullRequests: [pullRequest("open")],
+    };
+    expect(isThreadAwaitingPullRequest(alsoSubagent)).toBe(false);
+    expect(isThreadWorking(alsoSubagent)).toBe(true);
+  });
+
+  it.each([
+    { pullRequests: [] },
+    { pullRequests: [pullRequest("merged")] },
+    { pullRequests: [pullRequest("closed")] },
+    { pullRequests: [pullRequest("open", { source: "stack-dismissed" })] },
+    { hasPendingApprovals: true },
+    { hasPendingUserInput: true },
+    { pendingSubagentRequest: "approval" as const },
+    { pendingGuestMessageCount: 1 },
+    { interactionMode: "plan" as const, hasActionableProposedPlan: true },
+    { runtime: { ...thread("a", true).runtime!, status: "failed" as const, lastError: "failed" } },
+  ])(
+    "returns a thread to the inbox when nothing waits on a pull request or it needs you: %j",
+    (change) => {
+      expect(isThreadAwaitingPullRequest({ ...done, ...change })).toBe(false);
+    },
+  );
+
+  it("keeps a finished thread in the inbox until its reply is read", () => {
+    const latestRun = {
+      runId: RunId.make("finished"),
+      status: "completed" as const,
+      requestedAt: "2026-06-01T00:00:00.000Z",
+      startedAt: "2026-06-01T00:00:00.000Z",
+      completedAt: "2026-06-01T00:05:00.000Z",
+      assistantMessageId: null,
+    };
+    const unread = { ...done, latestRun, lastVisitedAt: "2026-06-01T00:01:00.000Z" };
+    const read = { ...unread, lastVisitedAt: "2026-06-01T00:06:00.000Z" };
+    expect(isThreadAwaitingPullRequest(unread)).toBe(false);
+    expect(isThreadWorking(unread)).toBe(false);
+    expect(isThreadAwaitingPullRequest(read)).toBe(true);
+    expect(
+      isThreadAwaitingPullRequest({
+        ...parked([watchTask]),
+        pullRequests: [pullRequest("open")],
+        latestRun,
+        lastVisitedAt: unread.lastVisitedAt,
+      }),
+    ).toBe(true);
+  });
+
+  it("moves a thread from Working into the pull request shelf after the exit grace, without a return", () => {
+    const tracker = createInboxReturnTracker();
+    tracker.observe([{ ...thread("a", true), pullRequests: [pullRequest("open")] }]);
+    tracker.observe([done]);
+    expect(tracker.isWorking(done)).toBe(true);
+    vi.advanceTimersByTime(2_000);
+    expect(tracker.isWorking(done)).toBe(false);
+    expect(tracker.returnedAt(done)).toBeUndefined();
+  });
+
+  it.each(["merged", "closed"] as const)(
+    "lists a thread whose pull request was %s while the app was closed above older returns",
+    (state) => {
+      const at = "2026-06-03T00:00:00.000Z";
+      const landed = (id: string, others: ReturnType<typeof pullRequest>[] = []) => {
+        const link = pullRequest(state);
+        return {
+          ...thread(id, false),
+          pullRequests: [
+            {
+              ...link,
+              snapshot: {
+                ...link.snapshot,
+                mergedAt: state === "merged" ? at : null,
+                closedAt: at,
+              },
+            },
+            ...others,
+          ],
+        };
+      };
+      const newer = { ...thread("newer", false), createdAt: "2026-06-02T00:00:00.000Z" };
+      const order = (threads: Parameters<typeof sortInboxThreadsByReturn>[0]) =>
+        sortInboxThreadsByReturn(threads).map((entry) => entry.id);
+      expect(order([newer, landed("landed")])).toEqual(["landed", "newer"]);
+      expect(order([newer, landed("half-landed", [pullRequest("open")])])).toEqual([
+        "newer",
+        "half-landed",
+      ]);
+      expect(
+        order([
+          newer,
+          landed("dismissed-open", [pullRequest("open", { source: "stack-dismissed" })]),
+        ]),
+      ).toEqual(["dismissed-open", "newer"]);
+    },
+  );
+
+  it("stamps a return when the pull request lands and the thread leaves the shelf", () => {
+    const tracker = createInboxReturnTracker();
+    tracker.observe([done]);
+    vi.setSystemTime(50_000);
+    const merged = { ...done, pullRequests: [pullRequest("merged")] };
+    tracker.observe([merged]);
+    expect(tracker.isWorking(merged)).toBe(false);
+    expect(tracker.returnedAt(merged)).toBe(50_000);
   });
 });

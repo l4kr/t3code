@@ -487,3 +487,16 @@ export function hasUnseenRunFailure(
   if (Number.isNaN(failedAtMs) || Number.isNaN(lastVisitedAtMs)) return true;
   return failedAtMs > lastVisitedAtMs;
 }
+
+export function hasUnseenRunCompletion(
+  thread: Pick<EnvironmentThreadShell, "latestRun"> & {
+    readonly lastVisitedAt?: string | null | undefined;
+  },
+): boolean {
+  const run = thread.latestRun;
+  if (!run?.completedAt || run.status === "interrupted" || run.status === "cancelled") return false;
+  const completedAt = Date.parse(run.completedAt);
+  if (Number.isNaN(completedAt) || !thread.lastVisitedAt) return false;
+  const lastVisitedAt = Date.parse(thread.lastVisitedAt);
+  return Number.isNaN(lastVisitedAt) || completedAt > lastVisitedAt;
+}

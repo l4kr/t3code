@@ -22,6 +22,11 @@ here must appear there. In detail:
   hidden, so agents keep using it; the page reloads when it moves. Annotations made there land in
   the thread's composer in the main window, and _Send_ brings that thread forward to send. On the
   web, a window the browser blocks (one an agent opens) falls back to the panel or floating player.
+- **Awaiting PR**: a thread with a linked open pull request and nothing else to do, or one parked only
+  on a pull request watch, moves to its own section below Working. It returns to the top of the inbox,
+  by merge or close time, once no linked pull request is open, or when the thread needs you. Unread
+  finished threads stay in the inbox unless they watch the pull request. The _Working section_ setting
+  turns it on and off; mobile only changes if you build it yourself.
 - **Environment links don't expire**: a link to this machine stays valid until it is forgotten or
   revoked, however long it sits unused. Settings no longer shows an expiry date for one.
 - **Automatic updates**: the desktop app and the background service download a new release as

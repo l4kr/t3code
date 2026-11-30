@@ -1,7 +1,13 @@
 // @effect-diagnostics globalTimers:off - Shelf placement timers run in web and native clients, outside an Effect runtime.
+import {
+  backgroundWorkHoldsCompletion,
+  isPullRequestWatchTask,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
 import { toSortableTimestamp } from "./threadSort.ts";
-import { effectiveSnoozed } from "./threadSettled.ts";
+import { effectiveSnoozed, hasUnseenRunCompletion } from "./threadSettled.ts";
 
 type WorkingThreadInput = Pick<
   EnvironmentThreadShell,
@@ -12,9 +18,40 @@ type WorkingThreadInput = Pick<
   | "interactionMode"
   | "latestRun"
   | "runtime"
->;
+> &
+  Partial<
+    Pick<
+      EnvironmentThreadShell,
+      "pendingGuestMessageCount" | "pullRequests" | "pendingBackgroundTasks" | "lastVisitedAt"
+    >
+  >;
+
+function threadNeedsAttention(thread: WorkingThreadInput): boolean {
+  return (
+    thread.hasPendingApprovals ||
+    thread.hasPendingUserInput ||
+    thread.pendingSubagentRequest != null ||
+    (thread.pendingGuestMessageCount ?? 0) > 0 ||
+    (thread.interactionMode === "plan" && thread.hasActionableProposedPlan) ||
+    thread.runtime?.lastError != null ||
+    thread.latestRun?.status === "failed"
+  );
+}
+
+export function isThreadAwaitingPullRequest(thread: WorkingThreadInput): boolean {
+  const hasOpenPullRequest = visibleThreadPullRequests(thread.pullRequests ?? []).some(
+    (link) => link.snapshot?.state === "open",
+  );
+  if (!hasOpenPullRequest || threadNeedsAttention(thread)) return false;
+  if (threadRuntimeIsActive(thread.runtime)) return false;
+  if (thread.runtime?.status !== "idle") return !hasUnseenRunCompletion(thread);
+  return (thread.pendingBackgroundTasks ?? []).every(
+    (task) => isPullRequestWatchTask(task) || !backgroundWorkHoldsCompletion([task]),
+  );
+}
 
 export function isThreadWorking(thread: WorkingThreadInput): boolean {
+  if (isThreadAwaitingPullRequest(thread)) return false;
   if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
   if (thread.pendingSubagentRequest != null) return false;
   if (!threadRuntimeIsActive(thread.runtime) && thread.runtime?.status !== "idle") return false;
@@ -52,7 +89,21 @@ export function asLaunchingThread<T extends EnvironmentThreadShell>(thread: T): 
 type InboxThreadInput = Pick<
   EnvironmentThreadShell,
   "id" | "environmentId" | "createdAt" | "unsettledAt" | "latestRun"
->;
+> &
+  Partial<Pick<EnvironmentThreadShell, "pullRequests">>;
+
+function pullRequestsLandedAt(thread: Pick<InboxThreadInput, "pullRequests">): number {
+  const snapshots = visibleThreadPullRequests(thread.pullRequests ?? []).map(
+    (link) => link.snapshot,
+  );
+  if (snapshots.some((snapshot) => snapshot?.state === "open")) return 0;
+  return Math.max(
+    0,
+    ...snapshots.map(
+      (snapshot) => toSortableTimestamp(snapshot?.mergedAt ?? snapshot?.closedAt ?? undefined) ?? 0,
+    ),
+  );
+}
 
 export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
   threads: readonly T[],
@@ -66,6 +117,7 @@ export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
         toSortableTimestamp(thread.unsettledAt ?? undefined) ?? 0,
         toSortableTimestamp(thread.latestRun?.requestedAt ?? undefined) ?? 0,
         toSortableTimestamp(thread.latestRun?.completedAt ?? undefined) ?? 0,
+        pullRequestsLandedAt(thread),
         observedReturnAt?.(thread) ?? 0,
       ),
     ]),
@@ -120,7 +172,6 @@ type TrackedInboxThread = WorkingThreadInput &
       | "snoozedAt"
       | "snoozedUntil"
       | "activeOrderKey"
-      | "pendingGuestMessageCount"
     >
   >;
 
@@ -149,7 +200,7 @@ export function createInboxReturnTracker() {
   const keyOf = (thread: ThreadKeyInput) => `${thread.environmentId}:${thread.id}`;
   const states = new Map<
     string,
-    { working: boolean; deadline: number | null; placement: string | null }
+    { working: boolean; awaiting: boolean; deadline: number | null; placement: string | null }
   >();
   const returns = new Map<string, number>();
   const listeners = new Set<() => void>();
@@ -174,7 +225,7 @@ export function createInboxReturnTracker() {
           if (state.deadline !== null && state.deadline <= at) {
             state.working = false;
             state.deadline = null;
-            returns.set(key, at);
+            if (!state.awaiting) returns.set(key, at);
           }
         }
         schedule();
@@ -225,14 +276,8 @@ export function createInboxReturnTracker() {
                 thread.activeOrderKey,
               ])
             : null;
-        const actionable =
-          thread.hasPendingApprovals ||
-          thread.hasPendingUserInput ||
-          thread.pendingSubagentRequest != null ||
-          (thread.pendingGuestMessageCount ?? 0) > 0 ||
-          (thread.interactionMode === "plan" && thread.hasActionableProposedPlan) ||
-          thread.runtime?.lastError != null ||
-          thread.latestRun?.status === "failed";
+        const actionable = threadNeedsAttention(thread);
+        const awaiting = isThreadAwaitingPullRequest(thread);
         const moved = previous !== undefined && previous.placement !== placement;
         const excluded =
           thread.archivedAt != null ||
@@ -248,8 +293,10 @@ export function createInboxReturnTracker() {
             ? (previous.deadline ?? at + WORKING_EXIT_GRACE_MS)
             : null;
         const working = actual || (deadline !== null && deadline > at);
-        if (previous?.working && !working) returns.set(key, at);
-        states.set(key, { working, deadline: working ? deadline : null, placement });
+        if ((previous?.working || previous?.awaiting) && !working && !awaiting) {
+          returns.set(key, at);
+        }
+        states.set(key, { working, awaiting, deadline: working ? deadline : null, placement });
       }
       for (const key of states.keys()) {
         if (!present.has(key)) {

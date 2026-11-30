@@ -1206,6 +1206,31 @@ describe("Working shelf (beta)", () => {
       expect(resolveSidebarDropVerb("active", "working")).toBeNull();
     });
 
+    it("never drops into the Awaiting PR shelf, and keeps its threads where they are", () => {
+      const withPullRequests: readonly SidebarListItem[] = [
+        ...items.slice(0, 7),
+        marker("pull-request-header"),
+        row("r1", "pull-request"),
+        ...items.slice(7),
+      ];
+      expect(resolveSidebarDropTarget(withPullRequests, "a1", "r1")).toBeNull();
+      expect(resolveSidebarDropVerb("active", "pull-request")).toBeNull();
+      const target = resolveSidebarDropTarget(withPullRequests, "r1", "a2");
+      expect(target?.section).toBe("active");
+      expect(
+        planSidebarThreadDrop({
+          activeKey: "r1",
+          activeSection: "pull-request",
+          target: target!,
+          pinnedOrder: ["p1"],
+          pinnedKeysById: new Map([["p1", "m"]]),
+          activeOrder: ["a1", "a2"],
+          activeKeysById: new Map(),
+          activeTimeOrdered: true,
+        }),
+      ).toEqual({ kind: "none" });
+    });
+
     it.each([
       ["pinned", "p1"],
       ["active", "a2"],
