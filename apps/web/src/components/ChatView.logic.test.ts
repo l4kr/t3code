@@ -1567,7 +1567,9 @@ describe("deriveThreadPendingBackgroundTasks", () => {
             ],
           }),
         ),
-      ).toEqual([{ taskId: "shell-1", description: "sleep 600", kind: "command" }]);
+      ).toEqual([
+        { taskId: "shell-1", itemId: "item-shell-1", description: "sleep 600", kind: "command" },
+      ]);
     },
   );
 
