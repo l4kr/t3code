@@ -1109,6 +1109,14 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export const DesktopSurfaceWindowsSchema = Schema.Struct({
+  windows: Schema.Array(Schema.Struct({ name: Schema.String, visible: Schema.Boolean })).check(
+    Schema.isMaxLength(1_000),
+  ),
+  focus: Schema.NullOr(Schema.String),
+});
+export type DesktopSurfaceWindows = typeof DesktopSurfaceWindowsSchema.Type;
+
 export interface DesktopBridge {
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
@@ -1126,6 +1134,7 @@ export interface DesktopBridge {
    * only the main process can spend a notification click's activation token.
    */
   revealWindow: () => Promise<void>;
+  syncSurfaceWindows?: (state: DesktopSurfaceWindows) => Promise<void>;
   /**
    * The OS locale as a BCP-47 tag, which the renderer cannot read for itself:
    * the packaged app ships only the `en-US` Chromium locale pak, so

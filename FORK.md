@@ -20,8 +20,11 @@ here must appear there. In detail:
   the right panel or the floating player, and opening it again brings that window forward. The
   panel keeps its tabs as launchers. Closing the window hands a browser tab back to the main window,
   hidden, so agents keep using it; the page reloads when it moves. Annotations made there land in
-  the thread's composer in the main window, and _Send_ brings that thread forward to send. On the
-  web, a window the browser blocks (one an agent opens) falls back to the panel or floating player.
+  the thread's composer in the main window, and _Send_ brings that thread forward to send. On
+  desktop a thread's windows show only while that thread is open: leaving it hides them, and one
+  opened meanwhile waits for it. A window closes when its tab or device ends. On the web, windows
+  stay put, and one the browser blocks or an agent opens in another thread falls back to the panel
+  or floating player.
 - **Awaiting PR**: a thread with a linked open pull request and nothing else to do, or one parked only
   on a pull request watch, moves to its own section below Working. It returns to the top of the inbox,
   by merge or close time, once no linked pull request is open, or when the thread needs you. Unread
@@ -42,8 +45,8 @@ here must appear there. In detail:
   of that machine T3 Code is using: CPU as a share of the whole machine and memory, for the
   server's process tree (agents, terminals and what they start) plus every booted simulator and
   emulator. Clicking it lists the busiest processes by name and each simulator or emulator with
-  its own CPU and memory and _Stop_; clicking a device opens it in its own window, on the
-  thread already using it, else the open thread on that machine, else that machine's latest
+  its own CPU and memory and _Stop_; clicking a device goes to its thread and opens it in its own
+  window: the thread already using it, else the open thread on that machine, else that machine's latest
   thread. `MachineActivity` samples the tree through
   `ResourceTelemetry` and finds devices itself (`launchd_sim` per UDID, `qemu-system-*` per AVD);
   _Stop_ only acts on a device it finds running.

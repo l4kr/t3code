@@ -574,6 +574,38 @@ describe("shared device stream readiness and recovery", () => {
     client.stop();
   });
 
+  it.each([
+    { firstByteMs: 45_000, outcome: "streaming" },
+    { firstByteMs: 75_000, outcome: "error" },
+  ])(
+    "ends up $outcome when a busy host answers after $firstByteMs ms",
+    async ({ firstByteMs, outcome }) => {
+      const { client, events, fetch, decodedFrame, videoBodies } = recoveryFixture("ios", false);
+      const answer = fetch.getMockImplementation()!;
+      const hostReady = Promise.withResolvers<void>();
+      fetch.mockImplementation(async (url, init) => {
+        if (url.includes("stream.avcc")) {
+          init.signal!.addEventListener("abort", () => hostReady.reject(new Error("aborted")));
+          await hostReady.promise;
+        }
+        return answer(url, init);
+      });
+      client.start();
+      await vi.advanceTimersByTimeAsync(firstByteMs);
+      hostReady.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      if (videoBodies[0]) {
+        videoBodies[0].enqueue(
+          new Uint8Array([...envelope(1, [1, 0x64, 0, 0x1f]), ...envelope(2, [2])]),
+        );
+        await vi.advanceTimersByTimeAsync(0);
+        decodedFrame();
+      }
+      expect(events.onStatus.mock.lastCall?.[0]).toBe(outcome);
+      client.stop();
+    },
+  );
+
   it("ignores an old AVCC response rejected after a new attempt is connected", async () => {
     const { client, fetch, events } = recoveryFixture("ios", false);
     let resolveResponse!: (response: Response) => void;

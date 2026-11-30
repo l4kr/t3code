@@ -133,24 +133,60 @@ function windowableSource(surface: RightPanelSurface): SurfaceWindowSource | nul
   return null;
 }
 
+function surfaceListed(state: ThreadRightPanelState, surfaceId: string | null): boolean {
+  return state.surfaces.some((surface) => surface.id === surfaceId);
+}
+
+function fellBackToActive(
+  previous: ThreadRightPanelState | undefined,
+  next: ThreadRightPanelState,
+  automatic: boolean,
+): boolean {
+  if (!previous?.isOpen || previous.activeSurfaceId === "browser:new") return false;
+  if (previous.activeSurfaceId !== null) {
+    return (
+      !surfaceListed(next, previous.activeSurfaceId) &&
+      surfaceListed(previous, next.activeSurfaceId)
+    );
+  }
+  const active = next.surfaces.find((surface) => surface.id === next.activeSurfaceId);
+  return automatic && active?.kind === "preview" && previous.surfaces !== next.surfaces;
+}
+
 export function redirectWindowedSurface(
   previous: ThreadRightPanelState | undefined,
   next: ThreadRightPanelState,
-): { readonly source: SurfaceWindowSource; readonly state: ThreadRightPanelState } | null {
-  if (!next.isOpen || next.activeSurfaceId === null) return null;
-  if (previous?.isOpen && previous.activeSurfaceId === next.activeSurfaceId) return null;
+  { automatic }: { readonly automatic: boolean },
+): { readonly source: SurfaceWindowSource | null; readonly state: ThreadRightPanelState } | null {
+  if (next.activeSurfaceId === null) return null;
+  if (previous?.isOpen && next.isOpen && previous.activeSurfaceId === next.activeSurfaceId) {
+    return null;
+  }
   const active = next.surfaces.find((surface) => surface.id === next.activeSurfaceId);
   const source = active ? windowableSource(active) : null;
   if (!source) return null;
-  const restored = next.surfaces.find(
-    (surface) => surface.id === previous?.activeSurfaceId && windowableSource(surface) === null,
-  );
+  const inPanel = (surface: RightPanelSurface) => windowableSource(surface) === null;
+  const fellBack = fellBackToActive(previous, next, automatic);
+  const restored =
+    next.surfaces.find((surface) => surface.id === previous?.activeSurfaceId && inPanel(surface)) ??
+    (fellBack ? next.surfaces.findLast(inPanel) : undefined);
+  const emptyPanelStays = fellBack && previous?.activeSurfaceId === null;
   return {
-    source,
+    source: next.isOpen && !fellBack ? source : null,
     state: {
       ...next,
-      isOpen: restored ? (previous?.isOpen ?? false) : false,
+      isOpen: restored || emptyPanelStays ? next.isOpen && (previous?.isOpen ?? false) : false,
       activeSurfaceId: restored?.id ?? null,
     },
   };
+}
+
+export function closedWindowSources(
+  previous: ThreadRightPanelState | undefined,
+  next: ThreadRightPanelState | undefined,
+): SurfaceWindowSource[] {
+  if (!previous) return [];
+  return previous.surfaces
+    .filter((surface) => !next?.surfaces.some((entry) => entry.id === surface.id))
+    .flatMap((surface) => windowableSource(surface) ?? []);
 }

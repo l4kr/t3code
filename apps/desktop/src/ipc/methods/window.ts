@@ -5,6 +5,7 @@ import {
   DatabaseMigrationProgress,
   DesktopEnvironmentBootstrapSchema,
   DesktopMediaReadSchema,
+  DesktopSurfaceWindowsSchema,
   DesktopThemeSchema,
   EDITORS,
   EditorId,
@@ -51,6 +52,7 @@ import { msg } from "gt-i18n";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import { safariPermissionCheck } from "../../preview/BrowserImport/SafariPermission.ts";
 import { m } from "../../i18n/messages.ts";
+import { surfaceWindows } from "../../window/SurfaceWindows.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
@@ -516,6 +518,25 @@ export const revealWindow = DesktopIpc.makeIpcMethod({
       return;
     }
     yield* electronWindow.reveal(window.value);
+  }),
+});
+
+export const syncSurfaceWindows = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SYNC_SURFACE_WINDOWS_CHANNEL,
+  payload: DesktopSurfaceWindowsSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.syncSurfaceWindows")(function* (state, event) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const main = yield* electronWindow.main;
+    if (
+      event === undefined ||
+      Option.isNone(main) ||
+      main.value.webContents.id !== event.sender.id
+    ) {
+      return;
+    }
+    const focused = surfaceWindows.apply(state);
+    if (focused) yield* electronWindow.reveal(focused);
   }),
 });
 

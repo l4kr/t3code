@@ -4,15 +4,18 @@ import {
   type MachineActivity,
   type MachineActivityDevice,
 } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useNavigate } from "@tanstack/react-router";
 import { Smartphone } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
+import { buildThreadRouteParams } from "~/threadRoutes";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { formatBytes } from "~/lib/formatBytes";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { deviceEnvironment } from "~/state/device";
+import { deviceEnvironment, useDeviceState } from "~/state/device";
 import { readThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { machineActivityEnvironment } from "~/state/machineActivity";
@@ -122,10 +125,12 @@ function MachineActivityDetails({
   const gt = useGT();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const routeTarget = useThreadRouteTarget();
+  const navigate = useNavigate();
   const stopDevice = useAtomCommand(machineActivityEnvironment.stopDevice, {
     reportFailure: false,
   });
   const listDevices = useAtomCommand(deviceEnvironment.list, { reportFailure: false });
+  const { state: knownDevices } = useDeviceState(environmentId);
   const openDevice = useAtomCommand(deviceEnvironment.open, { reportFailure: false });
   const [stopping, setStopping] = useState<ReadonlySet<number>>(new Set());
   const [opening, setOpening] = useState<number | null>(null);
@@ -134,19 +139,24 @@ function MachineActivityDetails({
   const show = async (device: MachineActivityDevice) => {
     setError(null);
     setOpening(device.pid);
-    const listed = await listDevices({ environmentId, input: {} });
-    if (listed._tag === "Failure") {
-      setOpening(null);
-      setError(formatEnvironmentQueryError(listed.cause));
-      return;
+    let devices = knownDevices;
+    let target = listedDevice(devices.devices, device);
+    if (!target) {
+      const listed = await listDevices({ environmentId, input: {} });
+      if (listed._tag === "Failure") {
+        setOpening(null);
+        setError(formatEnvironmentQueryError(listed.cause));
+        return;
+      }
+      devices = listed.value;
+      target = listedDevice(devices.devices, device);
     }
-    const target = listedDevice(listed.value.devices, device);
     const threadRef = target
       ? deviceWindowThread({
           environmentId,
           device: target,
           activeThreadRef: routeTarget?.kind === "server" ? routeTarget.threadRef : null,
-          sessions: listed.value.sessions,
+          sessions: devices.sessions,
           threads: readThreadShells(),
         })
       : null;
@@ -159,6 +169,21 @@ function MachineActivityDetails({
       );
       return;
     }
+    if (
+      routeTarget?.kind !== "server" ||
+      scopedThreadKey(routeTarget.threadRef) !== scopedThreadKey(threadRef)
+    ) {
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(threadRef),
+      });
+    }
+    useRightPanelStore.getState().openDevice(threadRef, {
+      hostId: target.hostId,
+      deviceId: target.id,
+      platform: target.platform,
+      name: target.name,
+    });
     const opened = await openDevice({
       environmentId,
       input: {
@@ -174,12 +199,6 @@ function MachineActivityDetails({
       setError(formatEnvironmentQueryError(opened.cause));
       return;
     }
-    useRightPanelStore.getState().openDevice(threadRef, {
-      hostId: opened.value.hostId,
-      deviceId: opened.value.deviceId,
-      platform: target.platform,
-      name: target.name,
-    });
     onOpenedDevice();
   };
 

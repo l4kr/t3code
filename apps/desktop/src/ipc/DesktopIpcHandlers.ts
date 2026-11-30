@@ -57,6 +57,7 @@ import {
   pasteAsText,
   probeRemoteEditors,
   revealWindow,
+  syncSurfaceWindows,
   pickFolder,
   toLocalBackendPath,
   pickProjectFavicon,
@@ -173,6 +174,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(appleSpeechTranscribe);
   yield* ipc.handle(pasteAsText);
   yield* ipc.handle(revealWindow);
+  yield* ipc.handle(syncSurfaceWindows);
   yield* ipc.handle(syncHtmlFullscreen);
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(getUpdateState);

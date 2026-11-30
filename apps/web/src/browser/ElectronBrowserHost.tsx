@@ -124,7 +124,7 @@ export function startElectronBrowserHost(): () => void {
     preview.onPointerEvent((event) => {
       useBrowserPointerStore.getState().apply(event);
     }),
-    preview.onOpenLink(openLinkInPreview),
+    ...(surfaceWindowRole().kind === "main" ? [preview.onOpenLink(openLinkInPreview)] : []),
     preview.onTunnelAccessRequest(({ requestId, environmentId }) => {
       void readPreviewTunnelUrl(environmentId).then((url) =>
         preview.resolveTunnelAccess(requestId, url),

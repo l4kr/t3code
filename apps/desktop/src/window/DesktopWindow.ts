@@ -787,9 +787,10 @@ export const make = Effect.gen(function* () {
       installContextMenu(window, contents, true);
       void runPromise(previewManager.prepareWebview(contents));
     });
-    window.webContents.on("did-create-window", (child, { url }) => {
+    window.webContents.on("did-create-window", (child, { url, frameName }) => {
       SurfaceWindows.adoptSurfaceWindow(window, child, {
         url,
+        frameName,
         applicationUrl,
         onClosed: (contentsId) => {
           for (const tabId of tabOwners.releaseWindow(contentsId)) {

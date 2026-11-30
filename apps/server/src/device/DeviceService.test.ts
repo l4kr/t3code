@@ -195,6 +195,7 @@ const fixture = Effect.fn("fixture")(function* (
     readonly routesStreams?: boolean;
     readonly onClose?: Effect.Effect<"ok" | "missing" | "reject" | "http_error" | "malformed">;
     readonly onPlatformAvailability?: Effect.Effect<void>;
+    readonly onAttach?: Effect.Effect<void>;
   } = {},
 ) {
   const settings = yield* Ref.make(DEFAULT_SERVER_SETTINGS);
@@ -281,6 +282,7 @@ const fixture = Effect.fn("fixture")(function* (
         );
       }
       if (request.url.endsWith("/grid/api/start")) {
+        yield* options.onAttach ?? Effect.void;
         return HttpClientResponse.fromWeb(request, Response.json({ ok: true }));
       }
       if (listing.hangs) {
@@ -873,6 +875,68 @@ it.effect.each([
       ).pipe(Layer.provideMerge(NodeServices.layer)),
     ),
   ),
+);
+
+it.effect("shows a running simulator as opening for each thread until its stream is attached", () =>
+  Effect.gen(function* () {
+    const attaching = yield* Queue.unbounded<void>();
+    const firstAttach = yield* Deferred.make<void>();
+    const secondAttach = yield* Deferred.make<void>();
+    const attaches = [firstAttach, secondAttach];
+    const { service, devices } = yield* fixture(
+      Effect.void,
+      undefined,
+      false,
+      undefined,
+      false,
+      undefined,
+      {
+        onAttach: Effect.suspend(() => {
+          const attach = attaches.shift()!;
+          return Queue.offer(attaching, undefined).pipe(Effect.andThen(Deferred.await(attach)));
+        }),
+      },
+    );
+    devices.push({
+      id: DeviceId.make("11111111-1111-1111-1111-111111111111"),
+      name: "iPhone",
+      platform: "ios",
+      version: "iOS 27.2",
+      booted: true,
+      physical: false,
+    });
+    yield* service.configure({ enabled: true });
+    const open = (thread: string) =>
+      service
+        .open({
+          threadId: ThreadId.make(thread),
+          deviceId: DeviceId.make("11111111-1111-1111-1111-111111111111"),
+          platform: "ios",
+          boot: false,
+        })
+        .pipe(Effect.forkChild);
+    const opening = service.state.pipe(
+      Effect.map((state) =>
+        state.bootingDevices?.map(({ threadId, name, booted }) => [threadId, name, booted]),
+      ),
+    );
+    const first = yield* open("thread-1");
+    yield* Queue.take(attaching);
+    const second = yield* open("thread-2");
+    yield* Queue.take(attaching);
+    expect(yield* opening).toEqual([
+      ["thread-1", "iPhone", true],
+      ["thread-2", "iPhone", true],
+    ]);
+    yield* Deferred.succeed(firstAttach, undefined);
+    yield* Fiber.join(first);
+    expect(yield* opening).toEqual([["thread-2", "iPhone", true]]);
+    yield* Fiber.interrupt(second);
+    expect(yield* opening).toEqual([]);
+    expect((yield* service.state).sessions.map((session) => session.threadId)).toEqual([
+      "thread-1",
+    ]);
+  }),
 );
 
 it.effect("publishes boot progress and does not restore sessions after support is disabled", () =>
@@ -2265,7 +2329,7 @@ describe("agent session release on close", () => {
           sessions.includes(session) ? "old" : sessions.includes(reopened) ? "reopened" : "none",
         )
         .filter((label, index, labels) => label !== labels[index - 1]);
-      expect(published).toEqual(["none", "reopened"]);
+      expect(published).toEqual(["old", "none", "reopened"]);
     }),
   );
 });

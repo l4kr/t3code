@@ -133,11 +133,12 @@ export interface DeviceStreamTarget {
 export type DeviceHardwareButton = "home" | "back" | "recents" | "power" | "appSwitcher";
 
 const RETRY_DELAY_MS = 1_000;
-const FIRST_FRAME_TIMEOUT_MS = 15_000;
+const FIRST_FRAME_TIMEOUT_MS = 60_000;
+const VIDEO_STALL_TIMEOUT_MS = 15_000;
 // A WebRTC feed that shows no frame for this long is reconnected; checked
 // every WEBRTC_STALL_CHECK_MS, so a transient `disconnected` peer that
 // recovers is left alone.
-const WEBRTC_STALL_TIMEOUT_MS = FIRST_FRAME_TIMEOUT_MS;
+const WEBRTC_STALL_TIMEOUT_MS = VIDEO_STALL_TIMEOUT_MS;
 const WEBRTC_STALL_CHECK_MS = 5_000;
 const TRANSPORT_PROBE_TIMEOUT_MS = 5_000;
 // Offers carry every candidate: serve-sim does not accept trickled ICE.
@@ -769,7 +770,7 @@ export function createDeviceStreamClient(
           if (!isCurrent()) return;
           retryDetail = resolve(msg("Device stream stopped receiving video. Reconnecting…"));
           videoController.abort();
-        }, FIRST_FRAME_TIMEOUT_MS);
+        }, VIDEO_STALL_TIMEOUT_MS);
         videoReadTimer = timer;
         let result: ReadableStreamReadResult<Uint8Array>;
         try {

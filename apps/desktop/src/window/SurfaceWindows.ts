@@ -1,7 +1,108 @@
 import * as Electron from "electron";
 
 const SURFACE_PATH = "/surface";
+const CASCADE_STEP = 36;
+const CASCADE_LIMIT = 8;
 const surfaceContentsIds = new Set<number>();
+
+type SurfaceWindow = Pick<
+  Electron.BrowserWindow,
+  | "close"
+  | "getBounds"
+  | "hide"
+  | "isDestroyed"
+  | "isFullScreen"
+  | "isMinimized"
+  | "minimize"
+  | "setBounds"
+  | "showInactive"
+>;
+
+export function makeSurfaceWindows<Window extends SurfaceWindow>() {
+  const windows = new Map<string, Window>();
+  const hidden = new Map<Window, { readonly minimized: boolean }>();
+  const lastBounds = new Map<string, Electron.Rectangle>();
+
+  const show = (window: Window) => {
+    const before = hidden.get(window);
+    if (!before) return;
+    hidden.delete(window);
+    if (before.minimized) window.minimize();
+    else window.showInactive();
+  };
+  const hide = (window: Window) => {
+    if (hidden.has(window) || window.isFullScreen()) return;
+    hidden.set(window, { minimized: window.isMinimized() });
+    window.hide();
+  };
+
+  return {
+    add(
+      name: string,
+      window: Window,
+      workArea: Electron.Rectangle,
+      workAreaAt: (bounds: Electron.Rectangle) => Electron.Rectangle = () => workArea,
+    ) {
+      const left = lastBounds.get(name);
+      const remembered = left && reachable(left, workAreaAt(left)) ? left : undefined;
+      const taken = [...windows.values()]
+        .filter((other) => !other.isDestroyed())
+        .map((other) => other.getBounds());
+      windows.set(name, window);
+      window.setBounds(remembered ?? cascadeBounds(window.getBounds(), taken, workArea));
+    },
+    remember(name: string, window: Window) {
+      if (windows.get(name) !== window || window.isMinimized() || window.isFullScreen()) return;
+      lastBounds.set(name, window.getBounds());
+    },
+    remove(name: string, window: Window) {
+      hidden.delete(window);
+      if (windows.get(name) === window) windows.delete(name);
+    },
+    apply(state: {
+      readonly windows: ReadonlyArray<{ readonly name: string; readonly visible: boolean }>;
+      readonly focus: string | null;
+    }): Window | null {
+      const wanted = new Map(state.windows.map(({ name, visible }) => [name, visible]));
+      for (const [name, window] of windows) {
+        if (window.isDestroyed()) continue;
+        const visible = wanted.get(name);
+        if (visible === undefined) window.close();
+        else if (visible) show(window);
+        else hide(window);
+      }
+      const focused = state.focus === null ? undefined : windows.get(state.focus);
+      return focused && !focused.isDestroyed() ? focused : null;
+    },
+  };
+}
+
+export const surfaceWindows = makeSurfaceWindows<Electron.BrowserWindow>();
+
+const REACHABLE_EDGE = 80;
+
+const reachable = (bounds: Electron.Rectangle, workArea: Electron.Rectangle): boolean =>
+  bounds.x + bounds.width >= workArea.x + REACHABLE_EDGE &&
+  bounds.x <= workArea.x + workArea.width - REACHABLE_EDGE &&
+  bounds.y >= workArea.y &&
+  bounds.y <= workArea.y + workArea.height - REACHABLE_EDGE;
+
+export function cascadeBounds(
+  bounds: Electron.Rectangle,
+  taken: ReadonlyArray<Pick<Electron.Rectangle, "x" | "y">>,
+  workArea: Electron.Rectangle,
+): Electron.Rectangle {
+  const width = Math.min(bounds.width, workArea.width);
+  const height = Math.min(bounds.height, workArea.height);
+  const centerX = workArea.x + Math.floor((workArea.width - width) / 2);
+  const centerY = workArea.y + Math.floor((workArea.height - height) / 2);
+  for (let step = 0; step < CASCADE_LIMIT; step += 1) {
+    const x = Math.min(centerX + step * CASCADE_STEP, workArea.x + workArea.width - width);
+    const y = Math.min(centerY + step * CASCADE_STEP, workArea.y + workArea.height - height);
+    if (!taken.some((other) => other.x === x && other.y === y)) return { x, y, width, height };
+  }
+  return { x: centerX, y: centerY, width, height };
+}
 
 export const isSurfaceWindowContents = (webContentsId: number): boolean =>
   surfaceContentsIds.has(webContentsId);
@@ -60,6 +161,7 @@ export function adoptSurfaceWindow(
   child: Electron.BrowserWindow,
   options: {
     readonly url: string;
+    readonly frameName: string;
     readonly applicationUrl: string;
     readonly onClosed: (webContentsId: number) => void;
   },
@@ -93,10 +195,18 @@ export function adoptSurfaceWindow(
   const closeWithMain = () => {
     if (!child.isDestroyed()) child.close();
   };
+  const name = options.frameName;
+  const remember = () => surfaceWindows.remember(name, child);
   main.once("closed", closeWithMain);
-  child.once("closed", () => main.removeListener("closed", closeWithMain));
-  child.once("ready-to-show", () => {
-    if (request.unfocused) child.showInactive();
-    else child.show();
+  child.on("move", remember);
+  child.on("resize", remember);
+  child.once("closed", () => {
+    main.removeListener("closed", closeWithMain);
+    surfaceWindows.remove(name, child);
   });
+  const workAreaAt = (bounds: Electron.Rectangle) =>
+    Electron.screen.getDisplayMatching(bounds).workArea;
+  surfaceWindows.add(name, child, workAreaAt(main.getBounds()), workAreaAt);
+  if (request.unfocused) child.showInactive();
+  else child.show();
 }

@@ -1,10 +1,11 @@
-import { Suspense } from "react";
+import { Suspense, useSyncExternalStore } from "react";
 
 import { DevicePanel } from "~/components/device/DevicePanel";
 import { PreviewPanel } from "~/components/preview/PreviewPanel";
 import { previewMiniPlayerSourceKey } from "~/previewMiniPlayerStore";
 
 import { relayAnnotationSend } from "./annotationRelay";
+import { readRecentlyShown, subscribeRecentlyShown } from "./recentlyShown";
 import { parseSurfaceWindowSearch, type SurfaceWindowSearch } from "./surfaceWindow";
 
 export function SurfaceWindowPage({
@@ -12,6 +13,7 @@ export function SurfaceWindowPage({
 }: {
   readonly search: SurfaceWindowSearch | undefined;
 }) {
+  const streaming = useSyncExternalStore(subscribeRecentlyShown, readRecentlyShown);
   const target = parseSurfaceWindowSearch(search);
   if (!target) return null;
   const { threadRef, source } = target;
@@ -40,8 +42,9 @@ export function SurfaceWindowPage({
                 name: source.name,
               },
             }}
-            visible
+            visible={streaming}
             onDismissSetup={() => window.close()}
+            onCloseWindow={() => window.close()}
           />
         )}
       </Suspense>

@@ -126,7 +126,12 @@ const switches = [
 ] as const;
 const threadB = switches[0][1];
 const picker: Extract<RightPanelSurface, { kind: "device" }> = { id: "device", kind: "device" };
-const phoneTarget = { hostId: "local", deviceId: "phone", platform: "ios", name: "Phone" };
+const phoneTarget = {
+  hostId: "local",
+  deviceId: "phone",
+  platform: "ios",
+  name: "Phone",
+} as const;
 const opened = { _tag: "Success", value: { hostId: "local", deviceId: "phone" } } as const;
 const failed = { _tag: "Failure", cause: new Error("boom") } as const;
 
@@ -200,6 +205,35 @@ describe("DevicePanel thread switches", () => {
       [threadB, phoneTarget],
       [threadA, phoneTarget],
     ]);
+  });
+});
+
+describe("DevicePanel opening from elsewhere", () => {
+  it.each([
+    { opener: "this thread", threadId: threadA.threadId, waits: true },
+    { opener: "another thread", threadId: ThreadId.make("thread-2"), waits: false },
+  ])("a window opened first waits only for $opener's open", async ({ threadId, waits }) => {
+    setup();
+    const running = { ...phone, booted: true };
+    currentState = {
+      ...deviceState,
+      devices: [running],
+      sessions: [],
+      bootingDevices: [{ ...running, threadId }],
+    };
+    const surface = { id: "device:local:phone", kind: "device", target: phoneTarget } as const;
+    await using screen = await render(devicePanel(threadA, surface), { container });
+
+    const opening = screen.getByText("Opening device…");
+    const openButton = screen.getByRole("button", { name: "Open Phone" });
+    if (waits) {
+      await expect.element(opening).toBeVisible();
+      await expect.element(openButton).not.toBeInTheDocument();
+      await expect.element(screen.getByText(/This can take a minute/)).not.toBeInTheDocument();
+    } else {
+      await expect.element(openButton).toBeVisible();
+      await expect.element(opening).not.toBeInTheDocument();
+    }
   });
 });
 
@@ -317,5 +351,65 @@ describe("DevicePanel stopping devices", () => {
     await screen.getByRole("button", { name: "Stop Tablet" }).click();
     await expect.element(screen.getByRole("alert")).toHaveTextContent("Device failed");
     await expect.element(screen.getByRole("button", { name: "Stop Tablet" })).toBeEnabled();
+  });
+});
+
+describe("DevicePanel in its own window", () => {
+  const tab = {
+    id: "device:local:phone",
+    kind: "device",
+    target: phoneTarget,
+  } as const;
+  const deviceWindow = (onCloseWindow: () => void) => (
+    <DevicePanel
+      mode="embedded"
+      threadRef={threadB}
+      surface={tab}
+      visible
+      onDismissSetup={() => undefined}
+      onCloseWindow={onCloseWindow}
+    />
+  );
+
+  it("offers only its own device once stopped, never the list", async () => {
+    setup();
+    currentState = {
+      ...deviceState,
+      devices: [phone, { ...phone, id: "other", name: "Other" }],
+    };
+    mocks.open.mockResolvedValue(opened);
+    await using _screen = await render(
+      deviceWindow(() => undefined),
+      { container },
+    );
+    expect(container.querySelector('[aria-label="Start Other"]')).toBeNull();
+    await click(startButton());
+    expect(mocks.open).toHaveBeenCalledOnce();
+    expect(mocks.openDevice).not.toHaveBeenCalled();
+  });
+
+  it("offers a refresh when the device is not listed", async () => {
+    setup();
+    currentState = { ...deviceState, devices: [] };
+    await using screen = await render(
+      deviceWindow(() => undefined),
+      { container },
+    );
+    await expect.element(screen.getByText("Phone", { exact: true })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Refresh devices" })).toBeVisible();
+  });
+
+  it("closes the window when its device is powered off", async () => {
+    setup();
+    currentState = {
+      ...deviceState,
+      sessions: [{ ...deviceState.sessions[0]!, threadId: threadB.threadId }],
+    };
+    mocks.close.mockResolvedValue(opened);
+    const onCloseWindow = vi.fn();
+    await using screen = await render(deviceWindow(onCloseWindow), { container });
+    await screen.getByRole("button", { name: "Power off" }).click();
+    await vi.waitFor(() => expect(onCloseWindow).toHaveBeenCalledOnce());
+    expect(mocks.closeSurface).not.toHaveBeenCalled();
   });
 });

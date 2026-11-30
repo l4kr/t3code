@@ -67,8 +67,13 @@ import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
 import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommands";
 import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
 import { environmentThreadShells, threadEnvironment } from "./state/threads";
-import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
+import {
+  resolveActiveThreadRouteRef,
+  resolveThreadRouteRef,
+  resolveThreadRouteTarget,
+} from "./threadRoutes";
 import { startSurfaceWindows } from "./surfaceWindows/startSurfaceWindows";
+import { surfaceWindowRole } from "./surfaceWindows/surfaceWindowRegistry";
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
@@ -140,6 +145,34 @@ function readOpenThreadRef(router: AppRouter): ScopedThreadRef | null {
       ? useComposerDraftStore.getState().getDraftSession(target.draftId)
       : null;
   return resolveActiveThreadRouteRef(target, draft);
+}
+
+function readWindowThreadRef(router: AppRouter): ScopedThreadRef | null {
+  const params: Partial<Record<string, string>> = router.state.matches.at(-1)?.params ?? {};
+  if (params.linkedEnvironmentId && params.linkedThreadId) {
+    return resolveThreadRouteRef({
+      environmentId: params.linkedEnvironmentId,
+      threadId: params.linkedThreadId,
+    });
+  }
+  const target = resolveThreadRouteTarget(params);
+  const draft =
+    target?.kind === "draft"
+      ? useComposerDraftStore.getState().getDraftSession(target.draftId)
+      : null;
+  return (
+    resolveActiveThreadRouteRef(target, draft) ??
+    (draft ? scopeThreadRef(draft.environmentId, draft.threadId) : null)
+  );
+}
+
+function subscribeOpenThread(router: AppRouter, listener: () => void): () => void {
+  const stopRouter = router.subscribe("onResolved", listener);
+  const stopDrafts = useComposerDraftStore.subscribe(listener);
+  return () => {
+    stopRouter();
+    stopDrafts();
+  };
 }
 
 function windowTitleThreadStatus(
@@ -223,8 +256,7 @@ function startDocumentTitle(router: AppRouter): void {
   appAtomRegistry.subscribe(environmentProjects.projectsAtom, write);
   subscribeClientSettings(write);
   subscribeI18n(write);
-  router.subscribe("onResolved", updateOpenThread);
-  useComposerDraftStore.subscribe(updateOpenThread);
+  subscribeOpenThread(router, updateOpenThread);
 }
 
 /**
@@ -287,8 +319,12 @@ export function startAppServices(): AppRouter {
   startBrowserChromeThemeSync(router);
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
-  startAgentOpenedPreviews();
-  startSurfaceWindows(router);
+  const inSurfaceWindow = surfaceWindowRole().kind === "surface";
+  startSurfaceWindows(router, {
+    read: () => readWindowThreadRef(router),
+    subscribe: (listener) => subscribeOpenThread(router, listener),
+  });
+  if (!inSurfaceWindow) startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();
   startPreviewTitleRecording();
   startBrowserProfileReporting();
@@ -311,8 +347,10 @@ export function startAppServices(): AppRouter {
   });
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
-  startBackgroundThreadAnnouncements(appAtomRegistry, router);
   startThreadVisitedMigration(appAtomRegistry);
+  if (inSurfaceWindow) return router;
+
+  startBackgroundThreadAnnouncements(appAtomRegistry, router);
   startSshPasswordPromptQueue();
 
   startKeybindingsUpdateToasts();

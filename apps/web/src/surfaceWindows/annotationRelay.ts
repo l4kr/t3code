@@ -43,7 +43,7 @@ const openChannel = () => (channel ??= new BroadcastChannel(CHANNEL));
 
 export function relayAnnotationSend(threadRef: ScopedThreadRef): void {
   openChannel().postMessage({ kind: "send", threadRef } satisfies RelayMessage);
-  window.opener?.focus();
+  if (!window.desktopBridge) window.opener?.focus();
 }
 
 export function startAnnotationRelay(role: SurfaceWindowRole, router: AppRouter): () => void {
@@ -71,7 +71,8 @@ export function startAnnotationRelay(role: SurfaceWindowRole, router: AppRouter)
       if (message.image) drafts.getState().addImage(message.threadRef, message.image);
       return;
     }
-    window.focus();
+    if (window.desktopBridge) void window.desktopBridge.revealWindow().catch(() => undefined);
+    else window.focus();
     void router.navigate({
       to: "/$environmentId/$threadId",
       params: {

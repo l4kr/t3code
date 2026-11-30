@@ -52,6 +52,7 @@ export function DevicePanel(props: {
   readonly surface: Extract<RightPanelSurface, { kind: "device" }>;
   readonly visible: boolean;
   readonly onDismissSetup: () => void;
+  readonly onCloseWindow?: () => void;
 }) {
   const { environmentId, threadId } = props.threadRef;
   const gt = useGT();
@@ -68,7 +69,14 @@ export function DevicePanel(props: {
     readonly pending: DeviceSummary | null;
     readonly error: string | null;
   } | null>(null);
-  const pendingDevice = operation?.scope === scope ? operation.pending : null;
+  const bootingDevices =
+    state.bootingDevices?.filter((device) => device.threadId === threadId) ?? [];
+  const openingTarget = bootingDevices.find(
+    (device) =>
+      device.hostId === props.surface.target?.hostId && device.id === props.surface.target.deviceId,
+  );
+  const pendingDevice =
+    (operation?.scope === scope ? operation.pending : null) ?? openingTarget ?? null;
   const operationError = operation?.scope === scope ? operation.error : null;
   const pendingDeviceKey = pendingDevice ? deviceKey(pendingDevice) : null;
   // Power-offs act on the environment, not the thread, so they outlive thread switches.
@@ -106,6 +114,10 @@ export function DevicePanel(props: {
         (device) => device.hostId === activeSession.hostId && device.id === activeSession.deviceId,
       )
     : undefined;
+  const targetDevice = state.devices.find(
+    (device) =>
+      device.hostId === props.surface.target?.hostId && device.id === props.surface.target.deviceId,
+  );
   const activeHost = activeDevice
     ? state.hosts.find((host) => host.id === activeDevice.hostId)
     : undefined;
@@ -137,6 +149,7 @@ export function DevicePanel(props: {
       },
     });
     if (result._tag === "Failure") settleOperation(formatEnvironmentQueryError(result.cause));
+    else if (props.onCloseWindow) settleOperation(null);
     else {
       // The server opened the device for the starting thread, so its tab opens there.
       useRightPanelStore.getState().openDevice(props.threadRef, {
@@ -183,6 +196,10 @@ export function DevicePanel(props: {
   };
 
   const closeSurface = () => {
+    if (props.onCloseWindow) {
+      props.onCloseWindow();
+      return;
+    }
     const store = useRightPanelStore.getState();
     const { activeSurfaceId } = selectThreadRightPanelState(store.byThreadKey, props.threadRef);
     store.closeSurface(props.threadRef, props.surface.id);
@@ -210,8 +227,7 @@ export function DevicePanel(props: {
     });
   };
 
-  const bootingDevices =
-    state.bootingDevices?.filter((device) => device.threadId === threadId) ?? [];
+  const startingDevices = bootingDevices.filter((device) => !device.booted);
   const { ready: hostReady, busy: hostBusy } = deviceHubReadiness(state);
   const loading = !activeDevice && (pendingDevice !== null || hostBusy || !loaded);
   // Without a first snapshot a failed subscription never settles on its own.
@@ -272,10 +288,10 @@ export function DevicePanel(props: {
             ))}
           </div>
           <DeviceHostUpdates state={state} environmentId={environmentId} />
-          {bootingDevices.length > 0 ? (
+          {startingDevices.length > 0 ? (
             <div role="status" className="border-b px-3 py-2 text-xs text-muted-foreground">
               <T>
-                Starting <Var>{bootingDevices.map((device) => device.name).join(", ")}</Var>… This
+                Starting <Var>{startingDevices.map((device) => device.name).join(", ")}</Var>… This
                 can take a minute.
               </T>
             </div>
@@ -299,13 +315,13 @@ export function DevicePanel(props: {
                 diagnostics.find(({ hostId }) => hostId === activeDevice.hostId)?.detail
               }
               visible={props.visible}
-              onFloat={floatActive}
+              onFloat={props.onCloseWindow ? undefined : floatActive}
               onClose={() => closeActive(false)}
               onPowerOff={() => closeActive(true)}
             />
           ) : loading ? (
             <DeviceLoadingView
-              name={pendingDevice?.name ?? gt("Devices")}
+              name={pendingDevice?.name ?? props.surface.target?.name ?? gt("Devices")}
               description={
                 pendingDevice
                   ? `${state.hosts.find((host) => host.id === pendingDevice.hostId)?.label ?? gt("Device host")} · ${pendingDevice.version}`
@@ -330,6 +346,17 @@ export function DevicePanel(props: {
                 </Button>
               ) : null}
             </DeviceLoadingView>
+          ) : props.onCloseWindow && props.surface.target ? (
+            <DeviceWindowLauncher
+              name={props.surface.target.name}
+              hostLabel={
+                state.hosts.find((host) => host.id === props.surface.target?.hostId)?.label
+              }
+              device={targetDevice}
+              stopping={targetDevice !== undefined && isStopping(targetDevice)}
+              onOpen={() => targetDevice && void selectDevice(deviceKey(targetDevice))}
+              onRefresh={() => void list({ environmentId, input: {} })}
+            />
           ) : (
             <div className="scrollbar-gutter-both flex size-full flex-col overflow-y-auto px-5 py-8 text-sm text-muted-foreground">
               <div
@@ -479,6 +506,60 @@ export function DevicePanel(props: {
         </div>
       </div>
     </PreviewPanelShell>
+  );
+}
+
+function DeviceWindowLauncher(props: {
+  readonly name: string;
+  readonly hostLabel: string | undefined;
+  readonly device: DeviceSummary | undefined;
+  readonly stopping: boolean;
+  readonly onOpen: () => void;
+  readonly onRefresh: () => void;
+}) {
+  const gt = useGT();
+  const { device } = props;
+  const details = [
+    props.hostLabel,
+    device?.version,
+    device
+      ? device.booted
+        ? gt("Running", { $context: "device state" })
+        : gt("Stopped", { $context: "device state" })
+      : undefined,
+  ].filter((detail) => detail !== undefined);
+  return (
+    <div className="flex size-full flex-col items-center justify-center gap-3 px-6 py-10 text-center">
+      <Smartphone className="size-6 text-muted-foreground" />
+      <div className="space-y-1">
+        <p className="text-sm font-medium">{props.name}</p>
+        {details.length > 0 ? (
+          <p className="text-xs text-muted-foreground">{details.join(" · ")}</p>
+        ) : null}
+      </div>
+      {device ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={props.stopping}
+          aria-label={
+            device.booted
+              ? gt("Open {name}", { name: device.name })
+              : gt("Start {name}", { name: device.name })
+          }
+          onClick={props.onOpen}
+        >
+          {device.booted ? <ArrowUpRight /> : <Play />}
+          {device.booted
+            ? gt("Open", { $context: "verb, opens a running device" })
+            : gt("Start", { $context: "verb, boots a device" })}
+        </Button>
+      ) : (
+        <Button variant="outline" size="sm" onClick={props.onRefresh}>
+          <T>Refresh devices</T>
+        </Button>
+      )}
+    </div>
   );
 }
 

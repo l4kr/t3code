@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { RightPanelSurface, ThreadRightPanelState } from "~/rightPanelStore";
 
 import {
+  closedWindowSources,
   parseSurfaceWindowSearch,
   redirectWindowedSurface,
   surfaceWindowName,
@@ -89,10 +90,17 @@ describe("surface window route", () => {
   });
 });
 
+const userAction = { automatic: false };
+const automatic = { automatic: true };
+
 describe("redirectWindowedSurface", () => {
   it("opens a browser tab in its window and leaves a closed panel closed", () => {
     expect(
-      redirectWindowedSurface(panel(false, null, []), panel(true, browser.id, [browser])),
+      redirectWindowedSurface(
+        panel(false, null, []),
+        panel(true, browser.id, [browser]),
+        userAction,
+      ),
     ).toEqual({
       source: { kind: "browser", tabId: "tab-1" },
       state: panel(false, null, [browser]),
@@ -104,6 +112,7 @@ describe("redirectWindowedSurface", () => {
       redirectWindowedSurface(
         panel(true, terminal.id, [terminal, browser]),
         panel(true, browser.id, [terminal, browser]),
+        userAction,
       ),
     ).toEqual({
       source: { kind: "browser", tabId: "tab-1" },
@@ -111,23 +120,28 @@ describe("redirectWindowedSurface", () => {
     });
   });
 
-  it("closes the panel when the address picker it showed became the tab", () => {
-    expect(
-      redirectWindowedSurface(
-        panel(true, newBrowser.id, [newBrowser]),
-        panel(true, browser.id, [browser]),
-      ),
-    ).toEqual({
-      source: { kind: "browser", tabId: "tab-1" },
-      state: panel(false, null, [browser]),
-    });
-  });
+  it.each([userAction, automatic])(
+    "closes the panel when the address picker it showed became the tab (%o)",
+    (cause) => {
+      expect(
+        redirectWindowedSurface(
+          panel(true, newBrowser.id, [newBrowser]),
+          panel(true, browser.id, [browser]),
+          cause,
+        ),
+      ).toEqual({
+        source: { kind: "browser", tabId: "tab-1" },
+        state: panel(false, null, [browser]),
+      });
+    },
+  );
 
   it("opens a chosen device in its window", () => {
     expect(
       redirectWindowedSurface(
         panel(true, deviceSetup.id, [deviceSetup]),
         panel(true, device.id, [device]),
+        userAction,
       ),
     ).toEqual({
       source: {
@@ -141,21 +155,95 @@ describe("redirectWindowedSurface", () => {
     });
   });
 
+  it("opens the window again when an agent reveals a tab the panel already lists", () => {
+    const surfaces = [browser];
+    expect(
+      redirectWindowedSurface(
+        { isOpen: true, activeSurfaceId: null, surfaces },
+        { isOpen: true, activeSurfaceId: browser.id, surfaces },
+        automatic,
+      )?.source,
+    ).toEqual({ kind: "browser", tabId: "tab-1" });
+  });
+
+  it("opens no window when closing a panel tab falls back to a browser tab or device", () => {
+    expect(
+      redirectWindowedSurface(
+        panel(true, terminal.id, [browser, terminal]),
+        panel(true, browser.id, [browser]),
+        userAction,
+      ),
+    ).toEqual({ source: null, state: panel(false, null, [browser]) });
+    expect(
+      redirectWindowedSurface(
+        panel(true, "terminal:u", [device, terminal, { ...terminal, id: "terminal:u" }]),
+        panel(true, device.id, [device, terminal]),
+        userAction,
+      ),
+    ).toEqual({ source: null, state: panel(true, terminal.id, [device, terminal]) });
+  });
+
+  it("opens no window when a tab that just appeared fills an empty open panel", () => {
+    expect(
+      redirectWindowedSurface(panel(true, null, []), panel(true, browser.id, [browser]), automatic),
+    ).toEqual({ source: null, state: panel(true, null, [browser]) });
+  });
+
+  it("keeps a closed panel off a windowed surface, so showing the panel opens no window", () => {
+    expect(
+      redirectWindowedSurface(
+        panel(false, null, []),
+        panel(false, browser.id, [browser]),
+        automatic,
+      ),
+    ).toEqual({ source: null, state: panel(false, null, [browser]) });
+  });
+
   it.each([
     ["the address picker", panel(true, newBrowser.id, [newBrowser])],
     ["device setup", panel(true, deviceSetup.id, [deviceSetup])],
     ["a terminal", panel(true, terminal.id, [terminal, browser])],
   ])("leaves %s in the panel", (_name, next) => {
-    expect(redirectWindowedSurface(panel(false, null, []), next)).toBeNull();
+    expect(redirectWindowedSurface(panel(false, null, []), next, userAction)).toBeNull();
   });
 
-  it("does nothing while the windowed surface stays inactive or the panel stays closed", () => {
+  it("does nothing while the windowed surface stays inactive or stays in a panel it fell back to", () => {
     expect(
       redirectWindowedSurface(
         panel(true, terminal.id, [terminal]),
         panel(true, terminal.id, [terminal, browser]),
+        automatic,
       ),
     ).toBeNull();
-    expect(redirectWindowedSurface(undefined, panel(false, browser.id, [browser]))).toBeNull();
+    expect(
+      redirectWindowedSurface(
+        panel(true, browser.id, [browser]),
+        panel(true, browser.id, [browser, terminal]),
+        userAction,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("closedWindowSources", () => {
+  it("names the windowed surfaces a panel dropped", () => {
+    expect(
+      closedWindowSources(
+        panel(true, terminal.id, [terminal, browser, device]),
+        panel(true, terminal.id, [browser]),
+      ),
+    ).toEqual([
+      {
+        kind: "device",
+        hostId: "host",
+        deviceId: "iphone",
+        platform: "ios",
+        name: "iPhone 17",
+      },
+    ]);
+    expect(closedWindowSources(panel(false, null, [browser]), undefined)).toEqual([
+      { kind: "browser", tabId: "tab-1" },
+    ]);
+    expect(closedWindowSources(undefined, panel(false, null, [browser]))).toEqual([]);
   });
 });

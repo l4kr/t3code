@@ -770,9 +770,44 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     }
   });
 
+  const isOpening =
+    (hostId: DeviceHostId, deviceId: DeviceId, threadId: ThreadId) =>
+    (entry: NonNullable<DeviceServiceState["bootingDevices"]>[number]) =>
+      entry.hostId === hostId && entry.id === deviceId && entry.threadId === threadId;
+
+  const publishOpening = (device: DeviceSummary, threadId: ThreadId) => {
+    const opening = isOpening(device.hostId, device.id, threadId);
+    return publish((state) => ({
+      ...state,
+      bootingDevices: [
+        ...(state.bootingDevices ?? []).filter((entry) => !opening(entry)),
+        { ...device, threadId },
+      ],
+    }));
+  };
+
+  const settleOpening = Effect.fn("DeviceService.settleOpening")(function* (
+    hostId: DeviceHostId,
+    deviceId: DeviceId,
+    threadId: ThreadId,
+  ) {
+    const opening = isOpening(hostId, deviceId, threadId);
+    if (!(yield* SynchronizedRef.get(stateRef)).state.bootingDevices?.some(opening)) return;
+    yield* publish((state) => ({
+      ...state,
+      bootingDevices: (state.bootingDevices ?? []).filter((entry) => !opening(entry)),
+    }));
+  });
+
   const open: DeviceService["Service"]["open"] = Effect.fn("DeviceService.open")(
     function* (input, context) {
       const host = yield* resolveHost(input.hostId);
+      const known = findDevice(
+        (yield* SynchronizedRef.get(stateRef)).state,
+        host.id,
+        input.deviceId,
+      );
+      if (known) yield* publishOpening(known, input.threadId);
       yield* ensurePlatform(host, input.platform);
       const ready = yield* readiness(host.id);
       let state = yield* refresh(ready);
@@ -780,6 +815,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       if (!device) {
         return yield* new DeviceNotFoundError({ hostId: host.id, deviceId: input.deviceId });
       }
+      yield* publishOpening(device, input.threadId);
       // Hosts that route their own streams never encode emulator video with serve-emu's ffmpeg.
       if (device.platform === "android" && !device.physical && !ready.upstream) {
         // Resolve the override on the device host the way its hub does.
@@ -809,26 +845,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         }
       }
       if (!device.booted && input.boot !== false) {
-        const booting = { ...device, threadId: input.threadId };
-        yield* publish((current) => ({
-          ...current,
-          bootingDevices: [
-            ...(current.bootingDevices ?? []).filter(
-              (entry) => entry.hostId !== booting.hostId || entry.id !== booting.id,
-            ),
-            booting,
-          ],
-        }));
-        const bootedId = yield* ready.devices.boot(device, context).pipe(
-          Effect.ensuring(
-            publish((current) => ({
-              ...current,
-              bootingDevices: (current.bootingDevices ?? []).filter(
-                (entry) => entry.hostId !== booting.hostId || entry.id !== booting.id,
-              ),
-            })),
-          ),
-        );
+        const bootedId = yield* ready.devices.boot(device, context);
         state = yield* refresh(ready);
         // Retained entries predate the boot, so only a complete listing confirms the booted device.
         device = state.hostStatuses[host.id]?.incompletePlatforms?.includes(device.platform)
@@ -880,6 +897,12 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       );
       return session;
     },
+    (effect, input) =>
+      effect.pipe(
+        Effect.ensuring(
+          settleOpening(input.hostId ?? LOCAL_DEVICE_HOST_ID, input.deviceId, input.threadId),
+        ),
+      ),
   );
 
   const refreshAfterShutdown = (ready: DeviceReadiness) =>
