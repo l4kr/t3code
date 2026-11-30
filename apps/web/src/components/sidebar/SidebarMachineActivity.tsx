@@ -5,7 +5,7 @@ import {
   type MachineActivityDevice,
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { useNavigate } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { Smartphone } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
@@ -125,7 +125,7 @@ function MachineActivityDetails({
   const gt = useGT();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const routeTarget = useThreadRouteTarget();
-  const navigate = useNavigate();
+  const router = useRouter();
   const stopDevice = useAtomCommand(machineActivityEnvironment.stopDevice, {
     reportFailure: false,
   });
@@ -139,6 +139,7 @@ function MachineActivityDetails({
   const show = async (device: MachineActivityDevice) => {
     setError(null);
     setOpening(device.pid);
+    const shownFrom = router.state.location.pathname;
     let devices = knownDevices;
     let target = listedDevice(devices.devices, device);
     if (!target) {
@@ -170,10 +171,11 @@ function MachineActivityDetails({
       return;
     }
     if (
-      routeTarget?.kind !== "server" ||
-      scopedThreadKey(routeTarget.threadRef) !== scopedThreadKey(threadRef)
+      router.state.location.pathname === shownFrom &&
+      (routeTarget?.kind !== "server" ||
+        scopedThreadKey(routeTarget.threadRef) !== scopedThreadKey(threadRef))
     ) {
-      void navigate({
+      void router.navigate({
         to: "/$environmentId/$threadId",
         params: buildThreadRouteParams(threadRef),
       });

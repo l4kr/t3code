@@ -4,7 +4,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { surfaceWindowName, type SurfaceWindowTarget } from "./surfaceWindow";
 
 const THREAD_SETTLE_MS = 120;
-const DISMISSAL_MS = 120_000;
+const OWN_OPEN_MS = 120_000;
 
 interface SurfaceWindowHandle {
   readonly closed: boolean;
@@ -22,17 +22,13 @@ interface SurfaceWindowControllerOptions {
   readonly sync: ((state: SurfaceWindowState) => void) | null;
   readonly ownerKey: (threadRef: ScopedThreadRef) => string;
   readonly isListed: (threadRef: ScopedThreadRef) => boolean;
-  readonly watchSource: (
-    target: SurfaceWindowTarget,
-    on: { readonly live: () => void; readonly ended: () => void },
-  ) => () => void;
+  readonly watchSource: (target: SurfaceWindowTarget, onEnded: () => void) => () => void;
 }
 
 interface Entry {
   readonly target: SurfaceWindowTarget;
   unwatch: () => void;
   place: string | null;
-  live: boolean;
   visible: boolean;
   handle: SurfaceWindowHandle | null;
   focus: boolean;
@@ -46,7 +42,7 @@ export function createSurfaceWindowController({
   watchSource,
 }: SurfaceWindowControllerOptions) {
   const entries = new Map<string, Entry>();
-  const dismissedAt = new Map<string, number>();
+  const ownOpenAt = new Map<string, number>();
   let activeThread: ScopedThreadRef | null = null;
   let activePlace: string | null = null;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -69,16 +65,12 @@ export function createSurfaceWindowController({
   };
 
   const dropClosed = () => {
-    for (const [name, entry] of entries) {
-      if (!entry.handle?.closed) continue;
-      if (!entry.live) dismissedAt.set(name, Date.now());
-      drop(name);
-    }
+    for (const [name, entry] of entries) if (entry.handle?.closed) drop(name);
   };
-  const takeDismissal = (name: string) => {
-    const at = dismissedAt.get(name);
-    dismissedAt.delete(name);
-    return at !== undefined && Date.now() - at < DISMISSAL_MS;
+  const announcesOwnOpen = (name: string) => {
+    const at = ownOpenAt.get(name);
+    ownOpenAt.delete(name);
+    return at !== undefined && Date.now() - at < OWN_OPEN_MS;
   };
 
   const publish = () => {
@@ -126,20 +118,13 @@ export function createSurfaceWindowController({
     const entry: Entry = {
       target: lasting,
       place: placeFor(target),
-      live: false,
       visible: false,
       unwatch: () => {},
       handle,
       focus: !target.background,
     };
     entries.set(name, entry);
-    entry.unwatch = watchSource(target, {
-      live: () => {
-        dropClosed();
-        entry.live = true;
-      },
-      ended: () => remove(name),
-    });
+    entry.unwatch = watchSource(target, () => remove(name));
   };
 
   publish();
@@ -148,8 +133,9 @@ export function createSurfaceWindowController({
     open(target: SurfaceWindowTarget): boolean {
       dropClosed();
       const name = surfaceWindowName(target);
-      const dismissed = takeDismissal(name);
-      if (target.background && dismissed) return true;
+      if (!target.background) {
+        if (target.source.kind === "device") ownOpenAt.set(name, Date.now());
+      } else if (announcesOwnOpen(name)) return true;
       const existing = entries.get(name);
       if (!sync) {
         if (existing) {
@@ -172,7 +158,7 @@ export function createSurfaceWindowController({
       return entries.has(name);
     },
     close: (target: SurfaceWindowTarget) => remove(surfaceWindowName(target)),
-    setActive(threadRef: ScopedThreadRef | null, place: string) {
+    setActive(threadRef: ScopedThreadRef | null, place: string | null) {
       if (
         (threadRef && scopedThreadKey(threadRef)) ===
           (activeThread && scopedThreadKey(activeThread)) &&

@@ -7,31 +7,24 @@ import { deviceEnvironment } from "~/state/device";
 
 import type { SurfaceWindowTarget } from "./surfaceWindow";
 
-interface SourceListener {
-  readonly live: () => void;
-  readonly ended: () => void;
-}
-
-export function createSourceLiveness(on: SourceListener): (live: boolean) => void {
+export function createSourceLiveness(onEnded: () => void): (live: boolean) => void {
   let wasLive = false;
   let ended = false;
   return (live) => {
     if (ended) return;
-    if (live) {
-      if (!wasLive) on.live();
-      wasLive = true;
-    } else if (wasLive) {
+    if (live) wasLive = true;
+    else if (wasLive) {
       ended = true;
-      on.ended();
+      onEnded();
     }
   };
 }
 
 export function watchSurfaceSource(
   { threadRef, source }: SurfaceWindowTarget,
-  on: SourceListener,
+  onEnded: () => void,
 ): () => void {
-  const observe = createSourceLiveness(on);
+  const observe = createSourceLiveness(onEnded);
   if (source.kind === "browser") {
     const atom = previewStateAtom(scopedThreadKey(threadRef));
     observe(source.tabId in appAtomRegistry.get(atom).sessions);

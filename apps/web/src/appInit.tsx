@@ -325,7 +325,7 @@ export function startAppServices(): AppRouter {
   startSurfaceWindows(router, {
     read: () => ({
       threadRef: readWindowThreadRef(router),
-      place: router.state.location.href,
+      place: router.state.location.pathname === "/workflows" ? router.state.location.href : null,
     }),
     subscribe: (listener) => subscribeOpenThread(router, listener),
   });

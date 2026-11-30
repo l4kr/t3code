@@ -22,7 +22,6 @@ function setup(options: { readonly desktop: boolean; readonly blocked?: boolean 
   const opened: { name: string; background: boolean; closed: boolean }[] = [];
   const states: SurfaceWindowState[] = [];
   const ended = new Map<string, () => void>();
-  const live = new Map<string, () => void>();
   const controller = createSurfaceWindowController({
     openWindow: (target, name) => {
       if (options.blocked) return null;
@@ -41,15 +40,14 @@ function setup(options: { readonly desktop: boolean; readonly blocked?: boolean 
     sync: options.desktop ? (state) => states.push(state) : null,
     ownerKey: (threadRef) => scopedThreadKey(ref(threadRef.threadId.replace("child-of-", ""))),
     isListed: (threadRef) => !threadRef.threadId.startsWith("child-of-"),
-    watchSource: (target, on) => {
+    watchSource: (target, onEnded) => {
       const name = surfaceWindowName(target);
-      ended.set(name, on.ended);
-      live.set(name, on.live);
+      ended.set(name, onEnded);
       return () => ended.delete(name);
     },
   });
   const settle = () => vi.runAllTimers();
-  const go = (threadId: string | null, place = `/${threadId}`) =>
+  const go = (threadId: string | null, place: string | null = null) =>
     controller.setActive(threadId === null ? null : ref(threadId), place);
   const visit = (threadId: string | null) => {
     go(threadId);
@@ -61,7 +59,7 @@ function setup(options: { readonly desktop: boolean; readonly blocked?: boolean 
       ?.windows.filter((window) => window.visible)
       .map((window) => window.name) ?? [];
   const name = (target: SurfaceWindowTarget) => surfaceWindowName(target);
-  return { controller, opened, states, ended, live, settle, go, visit, shown, name };
+  return { controller, opened, states, ended, settle, go, visit, shown, name };
 }
 
 describe("surface windows on desktop", () => {
@@ -124,7 +122,7 @@ describe("surface windows on desktop", () => {
     settle();
     controller.open(phone("child-of-a"));
     expect(shown()).toEqual([name(phone("child-of-a"))]);
-    go(null, "/settings");
+    go(null);
     expect(shown()).toEqual([]);
     go(null, "/workflows?run=1");
     settle();
@@ -133,15 +131,19 @@ describe("surface windows on desktop", () => {
     expect(shown()).toEqual([name(phone("child-of-a"))]);
   });
 
-  it("stays closed when the device the user stopped waiting for finishes opening", () => {
-    const { controller, opened, live, visit, name } = setup({ desktop: true });
+  it("stays closed when a device the user closed finishes opening", () => {
+    const { controller, opened, visit } = setup({ desktop: true });
     visit("a");
-    for (const announcedFirst of [true, false]) {
+    const closes = [
+      () => {
+        opened.at(-1)!.closed = true;
+      },
+      () => controller.close(phone("a")),
+    ];
+    for (const close of closes) {
       controller.open(phone("a"));
-      const window = opened.at(-1)!;
-      window.closed = true;
       const before = opened.length;
-      if (announcedFirst) live.get(name(phone("a")))?.();
+      close();
       expect(controller.open(phone("a", "iphone", true))).toBe(true);
       expect(opened).toHaveLength(before);
     }
@@ -150,11 +152,21 @@ describe("surface windows on desktop", () => {
   });
 
   it("opens an agent's device again after the user closed a working window", () => {
-    const { controller, opened, live, visit, name } = setup({ desktop: true });
+    const { controller, opened, visit } = setup({ desktop: true });
     visit("a");
     controller.open(phone("a"));
-    live.get(name(phone("a")))?.();
+    controller.open(phone("a", "iphone", true));
     opened[0]!.closed = true;
+    controller.open(phone("a", "iphone", true));
+    expect(opened).toHaveLength(2);
+  });
+
+  it("opens an agent's device when the user's own open of it never finished", () => {
+    const { controller, opened, visit } = setup({ desktop: true });
+    visit("a");
+    controller.open(phone("a"));
+    opened[0]!.closed = true;
+    vi.advanceTimersByTime(180_000);
     controller.open(phone("a", "iphone", true));
     expect(opened).toHaveLength(2);
   });

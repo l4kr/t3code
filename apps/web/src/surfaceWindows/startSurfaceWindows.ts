@@ -111,7 +111,10 @@ function startInSurfaceWindow(): () => void {
 export function startSurfaceWindows(
   router: AppRouter,
   openThread: {
-    readonly read: () => { readonly threadRef: ScopedThreadRef | null; readonly place: string };
+    readonly read: () => {
+      readonly threadRef: ScopedThreadRef | null;
+      readonly place: string | null;
+    };
     readonly subscribe: (listener: () => void) => () => void;
   },
 ): () => void {

@@ -3,6 +3,7 @@ import * as Electron from "electron";
 const SURFACE_PATH = "/surface";
 const CASCADE_STEP = 36;
 const SCAN_STEP = 4;
+const LARGEST_SHARE = 0.9;
 const surfaceContentsIds = new Set<number>();
 
 type SurfaceWindow = Pick<
@@ -102,8 +103,8 @@ export function cascadeBounds(
   taken: ReadonlyArray<Pick<Electron.Rectangle, "x" | "y">>,
   workArea: Electron.Rectangle,
 ): Electron.Rectangle {
-  const width = Math.min(bounds.width, workArea.width);
-  const height = Math.min(bounds.height, workArea.height);
+  const width = Math.min(bounds.width, Math.floor(workArea.width * LARGEST_SHARE));
+  const height = Math.min(bounds.height, Math.floor(workArea.height * LARGEST_SHARE));
   const centerX = workArea.x + Math.floor((workArea.width - width) / 2);
   const centerY = workArea.y + Math.floor((workArea.height - height) / 2);
   const wrap = (center: number, start: number, room: number, step: number) =>

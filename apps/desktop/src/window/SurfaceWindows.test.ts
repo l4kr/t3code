@@ -191,8 +191,10 @@ describe("makeSurfaceWindows", () => {
 });
 
 describe("cascadeBounds", () => {
-  it("finds a free position on a small display before stacking", () => {
-    const small = { x: 0, y: 0, width: 1280, height: 720 };
+  it.each([
+    { x: 0, y: 0, width: 1280, height: 720 },
+    { x: 0, y: 0, width: 1024, height: 768 },
+  ])("finds a free position on a small $width×$height display before stacking", (small) => {
     const taken: Array<{ x: number; y: number }> = [];
     for (let index = 0; index < 20; index += 1) {
       taken.push(cascadeBounds({ x: 0, y: 0, width: 1200, height: 860 }, taken, small));
@@ -208,7 +210,7 @@ describe("cascadeBounds", () => {
         width: 1280,
         height: 700,
       }),
-      { x: 2320, y: 30, width: 480, height: 700 },
+      { x: 2320, y: 65, width: 480, height: 630 },
     );
   });
 });

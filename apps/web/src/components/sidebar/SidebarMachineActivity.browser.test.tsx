@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   openDevice: vi.fn(),
   navigate: vi.fn(),
+  pathname: "/mac/thread-1",
   known: [] as ReadonlyArray<unknown>,
   sessions: [] as ReadonlyArray<unknown>,
 }));
@@ -69,7 +70,14 @@ vi.mock("~/rightPanelStore", () => ({
 }));
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
-  useNavigate: () => mocks.navigate,
+  useRouter: () => ({
+    navigate: mocks.navigate,
+    state: {
+      get location() {
+        return { pathname: mocks.pathname };
+      },
+    },
+  }),
 }));
 vi.mock("~/hooks/useThreadRouteTarget", () => ({
   useThreadRouteTarget: () => ({ kind: "server", threadRef }),
@@ -79,6 +87,7 @@ function setup(known: ReadonlyArray<DeviceSummary>) {
   vi.resetAllMocks();
   mocks.known = known;
   mocks.sessions = [];
+  mocks.pathname = "/mac/thread-1";
   mocks.list.mockResolvedValue({
     _tag: "Success",
     value: { devices: [simulator], sessions: [] },
@@ -131,6 +140,32 @@ describe("opening a running simulator from the activity view", () => {
         },
       ],
     ]);
+  });
+
+  it("stays on a thread opened while the simulator was being looked up", async () => {
+    setup([]);
+    const listing = Promise.withResolvers<unknown>();
+    mocks.list.mockReturnValue(listing.promise);
+    await using screen = await render(<SidebarMachineActivity />);
+    await screen.getByRole("button", { name: /Mac/ }).click();
+    await page.getByRole("button", { name: "iPhone" }).click();
+    mocks.pathname = "/mac/thread-3";
+    listing.resolve({
+      _tag: "Success",
+      value: {
+        devices: [simulator],
+        sessions: [
+          {
+            ...session,
+            threadId: "thread-2",
+            platform: "ios",
+            openedAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      },
+    });
+    await vi.waitFor(() => expect(mocks.openDevice).toHaveBeenCalledOnce());
+    expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
   it("keeps the reason visible when the open fails", async () => {
