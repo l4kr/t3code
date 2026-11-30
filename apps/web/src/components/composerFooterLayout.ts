@@ -142,10 +142,10 @@ export function fitComposerEditorToPane(
   overlay: HTMLElement,
   stack: HTMLElement | null,
   isDraftHero: boolean,
-): { reservableEditorHeight: number } {
+): number | null {
   const pane = overlay.parentElement;
   const editor = overlay.querySelector<HTMLElement>('[data-testid="composer-editor"]');
-  if (!pane || !stack || !editor || editor.offsetHeight === 0) return { reservableEditorHeight: 0 };
+  if (!pane || !stack || !editor || editor.offsetHeight === 0) return null;
   const headline = stack.querySelector<HTMLElement>("[data-draft-hero-headline]");
   const notices = stack.querySelector<HTMLElement>("[data-draft-hero-notices]");
   const spaceAbove = isDraftHero && headline ? headline.offsetHeight + DRAFT_HERO_TOP_GAP_PX : 0;
@@ -161,9 +161,7 @@ export function fitComposerEditorToPane(
     COMPOSER_EDITOR_MAX_HEIGHT_PROPERTY,
     pane.clientHeight - chrome - spaceAbove - Math.max(0, spaceBelow),
   );
-  return {
-    reservableEditorHeight: Math.max(0, editor.offsetHeight - RESERVED_EDITOR_MAX_HEIGHT_PX),
-  };
+  return chrome + Math.min(editor.offsetHeight, RESERVED_EDITOR_MAX_HEIGHT_PX);
 }
 
 export function scrollToEndFits(paneHeight: number, clearance: number): boolean {

@@ -115,6 +115,21 @@ it.each(["thread", "draft"] as const)(
           box("[data-chat-canvas]").top,
         );
       });
+      const drawer = document.querySelector("[data-thread-terminal-drawer]")!;
+      const drawerHeights: number[] = [];
+      const drawerObserver = new ResizeObserver(() =>
+        drawerHeights.push(drawer.getBoundingClientRect().height),
+      );
+      drawerObserver.observe(drawer);
+      await vi.waitFor(() => expect(drawerHeights).not.toEqual([]));
+      await page.viewport(1280, 600);
+      await vi.waitFor(() => expect(box("[data-chat-canvas]").bottom).toBeLessThan(421));
+      await page.viewport(1280, 700);
+      await vi.waitFor(() => expect(box("[data-chat-canvas]").bottom).toBeLessThan(521));
+      await page.viewport(1280, 900);
+      await vi.waitFor(() => expect(box("[data-chat-canvas]").bottom).toBeGreaterThan(600));
+      drawerObserver.disconnect();
+      expect(Math.min(...drawerHeights)).toBeGreaterThanOrEqual(180);
       await act(() => terminals.setTerminalOpen(threadRef, false));
       await vi.waitFor(() => expect(editor.element().clientHeight).toBe(tall));
 

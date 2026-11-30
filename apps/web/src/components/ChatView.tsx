@@ -799,6 +799,9 @@ export default function ChatView(props: ChatViewProps) {
   const [composerOverlayElement, setComposerOverlayElement] = useState<HTMLDivElement | null>(null);
   const [composerTimelineInset, setComposerTimelineInset] = useState(0);
   const composerTimelineInsetRef = useRef(0);
+  const [draftHeroNoticesElement, setDraftHeroNoticesElement] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [composerReservedHeight, setComposerReservedHeight] = useState(0);
   const composerReservedHeightRef = useRef(0);
   const composerExpandedHeightRef = useRef(0);
@@ -2445,12 +2448,12 @@ export default function ChatView(props: ChatViewProps) {
     const stack = composerOverlayElement?.querySelector<HTMLElement>(
       '[data-chat-composer-stack="true"]',
     );
-    const { reservableEditorHeight } = composerOverlayElement
+    const fittedHeight = composerOverlayElement
       ? fitComposerEditorToPane(composerOverlayElement, stack ?? null, isDraftHeroState)
-      : { reservableEditorHeight: 0 };
+      : null;
     const expandedComposerHeight =
-      (isDraftHeroState && stack ? Math.ceil(stack.getBoundingClientRect().height) : nextHeight) -
-      reservableEditorHeight;
+      fittedHeight ??
+      (isDraftHeroState && stack ? Math.ceil(stack.getBoundingClientRect().height) : nextHeight);
     const mobileCollapsed = Boolean(
       stack?.querySelector('[data-chat-composer-mobile-collapsed="true"]'),
     );
@@ -2513,13 +2516,18 @@ export default function ChatView(props: ChatViewProps) {
       ? composerOverlayElement.querySelector<HTMLElement>('[data-chat-composer-stack="true"]')
       : null;
     return observeResize(
-      [composerOverlayElement, stack, composerOverlayElement.parentElement].filter(
-        (element) => element !== null,
-      ),
+      [
+        composerOverlayElement,
+        stack,
+        composerOverlayElement.parentElement,
+        stack?.querySelector("[data-draft-hero-headline]"),
+        draftHeroNoticesElement,
+      ].filter((element) => element != null),
       updateHeight,
     );
   }, [
     composerOverlayElement,
+    draftHeroNoticesElement,
     isDraftHeroState,
     publishComposerOverlayHeightStable,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The scroll-to-bottom button changes the overlay's height without resizing the observed node first.
@@ -4117,6 +4125,7 @@ export default function ChatView(props: ChatViewProps) {
                         // Short windows pin the composer to the bottom, where an out-of-flow notice
                         // would fall off-screen, so there it takes space and lifts the composer.
                         <div
+                          ref={setDraftHeroNoticesElement}
                           data-draft-hero-notices
                           className="absolute inset-x-0 top-full flex flex-col gap-1 pt-4 [@media(max-height:34rem)]:static"
                         >

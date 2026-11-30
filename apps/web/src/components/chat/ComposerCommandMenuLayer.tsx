@@ -38,7 +38,9 @@ function readCaretRect(form: HTMLElement | null): { top: number; bottom: number 
   const caret = range.cloneRange();
   caret.collapse(false);
   const rect = caret.getClientRects()[0];
-  return rect ? { top: rect.top, bottom: rect.bottom } : null;
+  const visible = form.querySelector('[data-testid="composer-editor"]')?.getBoundingClientRect();
+  if (!rect || !visible || rect.top < visible.top || rect.bottom > visible.bottom) return null;
+  return { top: rect.top, bottom: rect.bottom };
 }
 
 export function resolveCaretMenuPlacement(input: {
@@ -131,6 +133,7 @@ export function ComposerCommandMenuLayer(props: {
     updatePosition();
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition, true);
+    document.addEventListener("selectionchange", updatePosition);
 
     const observed: Element[] = [anchor];
     for (let element = anchor.parentElement; element; element = element.parentElement) {
@@ -142,6 +145,7 @@ export function ComposerCommandMenuLayer(props: {
       stopObserving();
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
+      document.removeEventListener("selectionchange", updatePosition);
     };
   }, [anchor, canOverflowTop]);
 
