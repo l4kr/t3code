@@ -16,6 +16,7 @@ import {
 } from "./surfaceWindow";
 import { startAnnotationRelay } from "./annotationRelay";
 import { createSurfaceWindowController } from "./surfaceWindowController";
+import { isDeviceOpenPending } from "./pendingDeviceOpens";
 import { relaySurfaceOpen, startSurfaceOpenRelay } from "./surfaceOpenRelay";
 import { startSurfaceWindowRegistry, surfaceWindowRole } from "./surfaceWindowRegistry";
 import { surfaceWindowOwnerKey } from "./surfaceWindowThread";
@@ -151,6 +152,7 @@ export function startSurfaceWindows(
         const lineage = readThreadShell(ref)?.lineage;
         return lineage && !isListedThreadLineage(lineage) ? lineage.parentThreadId : null;
       }),
+    isOpening: isDeviceOpenPending,
     isListed: (threadRef) => {
       const lineage = readThreadShell(threadRef)?.lineage;
       return !lineage || isListedThreadLineage(lineage);

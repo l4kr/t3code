@@ -21,6 +21,7 @@ afterEach(() => void vi.useRealTimers());
 function setup(options: { readonly desktop: boolean; readonly blocked?: boolean }) {
   const opened: { name: string; background: boolean; closed: boolean }[] = [];
   const states: SurfaceWindowState[] = [];
+  const opening = new Set<string>();
   const ended = new Map<string, () => void>();
   const controller = createSurfaceWindowController({
     openWindow: (target, name) => {
@@ -39,6 +40,7 @@ function setup(options: { readonly desktop: boolean; readonly blocked?: boolean 
     },
     sync: options.desktop ? (state) => states.push(state) : null,
     ownerKey: (threadRef) => scopedThreadKey(ref(threadRef.threadId.replace("child-of-", ""))),
+    isOpening: (name) => opening.has(name),
     isListed: (threadRef) => !threadRef.threadId.startsWith("child-of-"),
     watchSource: (target, onEnded) => {
       const name = surfaceWindowName(target);
@@ -59,7 +61,7 @@ function setup(options: { readonly desktop: boolean; readonly blocked?: boolean 
       ?.windows.filter((window) => window.visible)
       .map((window) => window.name) ?? [];
   const name = (target: SurfaceWindowTarget) => surfaceWindowName(target);
-  return { controller, opened, states, ended, settle, go, visit, shown, name };
+  return { controller, opened, states, opening, ended, settle, go, visit, shown, name };
 }
 
 describe("surface windows on desktop", () => {
@@ -132,7 +134,7 @@ describe("surface windows on desktop", () => {
   });
 
   it("stays closed when a device the user closed finishes opening", () => {
-    const { controller, opened, visit } = setup({ desktop: true });
+    const { controller, opened, opening, visit, name } = setup({ desktop: true });
     visit("a");
     const closes = [
       () => {
@@ -141,32 +143,24 @@ describe("surface windows on desktop", () => {
       () => controller.close(phone("a")),
     ];
     for (const close of closes) {
+      opening.add(name(phone("a")));
       controller.open(phone("a"));
       const before = opened.length;
       close();
-      expect(controller.open(phone("a", "iphone", true))).toBe(true);
+      for (let announcement = 0; announcement < 2; announcement += 1) {
+        expect(controller.open(phone("a", "iphone", true))).toBe(true);
+      }
       expect(opened).toHaveLength(before);
+      opening.clear();
     }
-    controller.open(phone("a", "iphone", true));
-    expect(opened).toHaveLength(3);
   });
 
-  it("opens an agent's device again after the user closed a working window", () => {
+  it("opens an agent's device right after the user raised and closed its window", () => {
     const { controller, opened, visit } = setup({ desktop: true });
     visit("a");
     controller.open(phone("a"));
-    controller.open(phone("a", "iphone", true));
-    opened[0]!.closed = true;
-    controller.open(phone("a", "iphone", true));
-    expect(opened).toHaveLength(2);
-  });
-
-  it("opens an agent's device when the user's own open of it never finished", () => {
-    const { controller, opened, visit } = setup({ desktop: true });
-    visit("a");
     controller.open(phone("a"));
     opened[0]!.closed = true;
-    vi.advanceTimersByTime(180_000);
     controller.open(phone("a", "iphone", true));
     expect(opened).toHaveLength(2);
   });
@@ -298,6 +292,7 @@ describe("surface windows in a browser", () => {
 
     const blocked = setup({ desktop: false, blocked: true });
     blocked.visit("a");
+    blocked.opening.add(blocked.name(phone("a")));
     expect(blocked.controller.open(phone("a"))).toBe(false);
     expect(blocked.controller.open(phone("a", "iphone", true))).toBe(false);
   });

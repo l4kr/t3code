@@ -33,6 +33,7 @@ import {
 } from "~/state/device";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { whileOpeningDevice } from "~/surfaceWindows/pendingDeviceOpens";
 import { DeviceLoadingView } from "./DeviceLoadingView";
 import {
   DeviceSetup,
@@ -147,7 +148,7 @@ export function DevicePanel(props: {
     };
     const showsWhileOpening = device.booted && !props.onCloseWindow;
     if (showsWhileOpening) useRightPanelStore.getState().openDevice(props.threadRef, target);
-    const result = await open({
+    const opening = open({
       environmentId,
       input: {
         threadId,
@@ -156,6 +157,9 @@ export function DevicePanel(props: {
         platform: device.platform,
       },
     });
+    const result = await (showsWhileOpening
+      ? whileOpeningDevice(props.threadRef, target, opening)
+      : opening);
     if (result._tag === "Failure") settleOperation(formatEnvironmentQueryError(result.cause));
     else if (
       (props.onCloseWindow || showsWhileOpening) &&

@@ -4,7 +4,6 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { surfaceWindowName, type SurfaceWindowTarget } from "./surfaceWindow";
 
 const THREAD_SETTLE_MS = 120;
-const OWN_OPEN_MS = 120_000;
 
 interface SurfaceWindowHandle {
   readonly closed: boolean;
@@ -21,6 +20,7 @@ interface SurfaceWindowControllerOptions {
   readonly openWindow: (target: SurfaceWindowTarget, name: string) => SurfaceWindowHandle | null;
   readonly sync: ((state: SurfaceWindowState) => void) | null;
   readonly ownerKey: (threadRef: ScopedThreadRef) => string;
+  readonly isOpening: (name: string) => boolean;
   readonly isListed: (threadRef: ScopedThreadRef) => boolean;
   readonly watchSource: (target: SurfaceWindowTarget, onEnded: () => void) => () => void;
 }
@@ -39,10 +39,11 @@ export function createSurfaceWindowController({
   sync,
   ownerKey,
   isListed,
+  isOpening,
   watchSource,
 }: SurfaceWindowControllerOptions) {
   const entries = new Map<string, Entry>();
-  const ownOpenAt = new Map<string, number>();
+  const blocked = new Set<string>();
   let activeThread: ScopedThreadRef | null = null;
   let activePlace: string | null = null;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -66,11 +67,6 @@ export function createSurfaceWindowController({
 
   const dropClosed = () => {
     for (const [name, entry] of entries) if (entry.handle?.closed) drop(name);
-  };
-  const announcesOwnOpen = (name: string) => {
-    const at = ownOpenAt.get(name);
-    ownOpenAt.delete(name);
-    return at !== undefined && Date.now() - at < OWN_OPEN_MS;
   };
 
   const publish = () => {
@@ -133,9 +129,7 @@ export function createSurfaceWindowController({
     open(target: SurfaceWindowTarget): boolean {
       dropClosed();
       const name = surfaceWindowName(target);
-      if (!target.background) {
-        if (target.source.kind === "device") ownOpenAt.set(name, Date.now());
-      } else if (announcesOwnOpen(name)) return true;
+      if (target.background && isOpening(name) && !blocked.has(name)) return true;
       const existing = entries.get(name);
       if (!sync) {
         if (existing) {
@@ -145,9 +139,10 @@ export function createSurfaceWindowController({
         if (target.background && !onActiveThread(target.threadRef)) return false;
         const handle = openWindow(target, name);
         if (!handle) {
-          ownOpenAt.delete(name);
+          blocked.add(name);
           return false;
         }
+        blocked.delete(name);
         add(target, handle);
         return true;
       }
