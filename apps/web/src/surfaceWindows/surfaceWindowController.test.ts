@@ -299,5 +299,6 @@ describe("surface windows in a browser", () => {
     const blocked = setup({ desktop: false, blocked: true });
     blocked.visit("a");
     expect(blocked.controller.open(phone("a"))).toBe(false);
+    expect(blocked.controller.open(phone("a", "iphone", true))).toBe(false);
   });
 });

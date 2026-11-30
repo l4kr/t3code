@@ -144,7 +144,10 @@ export function createSurfaceWindowController({
         }
         if (target.background && !onActiveThread(target.threadRef)) return false;
         const handle = openWindow(target, name);
-        if (!handle) return false;
+        if (!handle) {
+          ownOpenAt.delete(name);
+          return false;
+        }
         add(target, handle);
         return true;
       }
