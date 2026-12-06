@@ -18597,6 +18597,56 @@
     " ledigt"
   ],
   "b1f5101e4ce5006d": "Där T3 Code sparar sina data och worktrees",
+  "5140896929043afa": "Kunde inte hämta sammanslagningar och releaser",
+  "c2b76459e5bd9381": "Osläppta sammanslagningar",
+  "02f3b4c5b244866d": "Hämta sammanslagningar och releaser",
+  "eb0e7477c372bc6f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " sammanslagning"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " sammanslagningar"
+        ]
+      }
+    ]
+  ],
+  "eeaef89bd8fd8165": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " sammanslagning sedan ",
+          [
+            "tag"
+          ]
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " sammanslagningar sedan ",
+          [
+            "tag"
+          ]
+        ]
+      }
+    ]
+  ],
+  "f9cb369367c8f71e": "Hämta sammanslagningar och releaser",
   "8ab1235557b08956": "Välj vad som ska visas",
   "f3e7ef7251a8e6f4": "Tillagd i inmatningsfältet",
   "14f9582ca9470f21": "Uppgiften finns i inmatningsfältet. Läs igenom den och skicka sedan.",

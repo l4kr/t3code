@@ -23132,6 +23132,7 @@
       }
     ]
   ],
+  "5140896929043afa": "Merges und Releases konnten nicht abgerufen werden",
   "7fc716a043339639": "Diffs der Runden untersuchen",
   "c8bdf26aca4d8003": [
     [
@@ -23146,6 +23147,59 @@
   ],
   "a8820c942835b549": "Aus diesem Thread entfernen",
   "91a95f78cd6ddb01": "Das Repository wird weiterhin vom Projekt verfolgt",
+  "eb0e7477c372bc6f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " Merge"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " Merges"
+        ]
+      }
+    ]
+  ],
+  "eeaef89bd8fd8165": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " Merge seit ",
+          [
+            "tag"
+          ]
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " Merges seit ",
+          [
+            "tag"
+          ]
+        ]
+      }
+    ]
+  ],
+  "53ae11ac35051433": [
+    "+",
+    [
+      "count"
+    ],
+    " weitere"
+  ],
   "7972b771c0723991": "Kein Git-Repository",
   "807d91669205d59a": [
     [

@@ -28318,6 +28318,7 @@
       }
     ]
   ],
+  "5140896929043afa": "Nie udało się pobrać scaleń i wydań",
   "7fc716a043339639": "Zbadaj diffy wymian",
   "c8bdf26aca4d8003": [
     [
@@ -28332,6 +28333,89 @@
   ],
   "a8820c942835b549": "Usuń z tego wątku",
   "91a95f78cd6ddb01": "Repozytorium pozostaje śledzone przez projekt",
+  "eb0e7477c372bc6f": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          [
+            "count"
+          ],
+          " scalenia"
+        ],
+        "many": [
+          [
+            "count"
+          ],
+          " scaleń"
+        ],
+        "one": [
+          [
+            "count"
+          ],
+          " scalenie"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " scalenia"
+        ]
+      }
+    ]
+  ],
+  "eeaef89bd8fd8165": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          [
+            "count"
+          ],
+          " scalenia od ",
+          [
+            "tag"
+          ]
+        ],
+        "many": [
+          [
+            "count"
+          ],
+          " scaleń od ",
+          [
+            "tag"
+          ]
+        ],
+        "one": [
+          [
+            "count"
+          ],
+          " scalenie od ",
+          [
+            "tag"
+          ]
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " scalenia od ",
+          [
+            "tag"
+          ]
+        ]
+      }
+    ]
+  ],
+  "53ae11ac35051433": [
+    "+",
+    [
+      "count"
+    ],
+    " więcej"
+  ],
   "7972b771c0723991": "To nie jest repozytorium Git",
   "807d91669205d59a": [
     [

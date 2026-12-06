@@ -3538,6 +3538,12 @@ export const layerWsRpc = (
         [WS_METHODS.vcsRefreshBranch]: (input) =>
           vcsStatusBroadcaster.refreshBranchStatus(input).pipe(Effect.asVoid),
         [WS_METHODS.subscribeVcsStatus]: (input) => vcsStatusBroadcaster.streamStatus(input),
+        [WS_METHODS.subscribeVcsProjectReleases]: (input) =>
+          vcsStatusBroadcaster.streamProjectReleases(input),
+        [WS_METHODS.vcsRefreshProjectReleases]: (input) =>
+          vcsStatusBroadcaster.refreshProjectReleases(input),
+        [WS_METHODS.vcsFetchProjectReleases]: (input) =>
+          vcsStatusBroadcaster.fetchProjectReleases(input),
         [WS_METHODS.subscribeWorktreeSetup]: (input) => worktreeSetupTracker.stream(input.threadId),
         [WS_METHODS.worktreeSetupCancel]: (input) =>
           worktreeSetupTracker

@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   hasServerThread: true,
   statusAtom: null as unknown,
   refsAtom: null as unknown,
+  releasesIsRepo: false,
 }));
 
 // The read of t3.json is a cache: a re-read is the only way to see what is on disk now.
@@ -151,12 +152,29 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
       pr: null,
     }),
   );
+  const releases = (isRepo: boolean) =>
+    Atom.make(
+      AsyncResult.success({
+        isRepo,
+        branch: isRepo ? "main" : null,
+        targetRef: isRepo ? "main" : null,
+        latestReleaseTag: isRepo ? "v1.0.0" : null,
+        latestReleaseAt: isRepo ? "2026-11-30T00:00:00.000Z" : null,
+        unshippedCount: isRepo ? 3 : 0,
+        commits: [],
+        hasMoreCommits: isRepo,
+      }),
+    );
+  const repoReleases = releases(true);
+  const noReleases = releases(false);
+  const idle = Atom.make(undefined);
   return {
     ...actual,
     vcsEnvironment: {
       ...actual.vcsEnvironment,
       status: (() => state.statusAtom ?? notARepo) as never,
       listRefs: (() => state.refsAtom) as never,
+      projectReleases: (() => (state.releasesIsRepo ? repoReleases : noReleases)) as never,
       refreshLocalStatusForPicker: {
         ...actual.vcsEnvironment.refreshLocalStatusForPicker,
         run: () => Effect.void,
@@ -167,6 +185,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
           Effect.succeed({ refName: target.input.refName }),
       } as never,
     },
+    vcsProjectReleasesRevalidation: (() => idle) as never,
   };
 });
 
@@ -193,8 +212,10 @@ function setup(input: {
   hasServerThread?: boolean;
   repo?: { currentBranch: string; refs: readonly VcsRef[] };
   draftId?: DraftId;
+  releasesIsRepo?: boolean;
 }) {
   state.configLoaded = input.configLoaded ?? true;
+  state.releasesIsRepo = input.releasesIsRepo ?? false;
   state.workspaceRoot = input.workspaceRoot;
   state.folder = input.folder;
   state.pullRequests = input.pullRequests ?? [];
@@ -383,4 +404,32 @@ it("updates the draft base branch instead of checking out a previous worktree wh
     worktreePath: null,
     envMode: "worktree",
   });
+});
+
+it("shows the merges waiting to ship in a Git project", async () => {
+  using fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    releasesIsRepo: true,
+  });
+  await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
+  await expect.element(page.getByRole("button", { name: "3 merges since v1.0.0" })).toBeVisible();
+});
+
+it("shows no merges in a No project thread", async () => {
+  using fixture = setup({
+    workspaceRoot: SCRATCH_ROOT,
+    folder: `${SCRATCH_ROOT}/thread`,
+    releasesIsRepo: true,
+  });
+  await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
+  await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /merges since/ })).not.toBeInTheDocument();
+});
+
+it("shows no merges in a folder that is not a Git repository", async () => {
+  using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
+  await using _screen = await render(<Panel fixture={fixture} />);
+  await expect.element(page.getByRole("button", { name: "Initialize Git" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /merges since/ })).not.toBeInTheDocument();
 });

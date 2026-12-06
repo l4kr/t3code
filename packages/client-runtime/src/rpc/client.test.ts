@@ -29,7 +29,15 @@ import {
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
-import { runStream, subscribe, refreshVcsBranch } from "./client.ts";
+import {
+  RpcPermissionGuard,
+  runStream,
+  subscribe,
+  refreshVcsBranch,
+  refreshVcsProjectReleases,
+  fetchVcsProjectReleases,
+  subscribeVcsProjectReleases,
+} from "./client.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
@@ -506,5 +514,168 @@ it.effect.each([true, false])(
         ),
       ).toBeUndefined();
       expect(inputs).toEqual(supported ? [{ cwd: "/repo" }] : []);
+    }),
+);
+it.effect.each([true, false])(
+  "gates project release refresh on server capability (%s)",
+  (supported) =>
+    Effect.gen(function* () {
+      const { activeSession, supervisor } = yield* makeHarness();
+      const inputs: unknown[] = [];
+      const expected = {
+        isRepo: true,
+        branch: "main",
+        targetRef: "origin/main",
+        latestReleaseTag: "v0.1.0",
+        latestReleaseAt: "2026-12-06T12:00:00Z",
+        unshippedCount: 2,
+        commits: [],
+        hasMoreCommits: false,
+      };
+      const client = {
+        [WS_METHODS.vcsRefreshProjectReleases]: (input: unknown) => {
+          inputs.push(input);
+          return Effect.succeed(expected);
+        },
+      } as unknown as WsRpcProtocolClient;
+      yield* SubscriptionRef.set(
+        activeSession,
+        Option.some({
+          ...session(client),
+          initialConfig: Effect.succeed({
+            environment: { capabilities: supported ? { vcsProjectReleases: true } : {} },
+          } as ServerConfig),
+        }),
+      );
+      const result = yield* refreshVcsProjectReleases({ cwd: "/repo" }).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      );
+      expect(result).toEqual(
+        supported
+          ? expected
+          : {
+              isRepo: false,
+              branch: null,
+              targetRef: null,
+              latestReleaseTag: null,
+              latestReleaseAt: null,
+              unshippedCount: 0,
+              commits: [],
+              hasMoreCommits: false,
+            },
+      );
+      expect(inputs).toEqual(supported ? [{ cwd: "/repo" }] : []);
+    }),
+);
+
+it.effect.each([true, false])(
+  "gates project release fetch on server capability (%s)",
+  (supported) =>
+    Effect.gen(function* () {
+      const { activeSession, supervisor } = yield* makeHarness();
+      const inputs: unknown[] = [];
+      const expected = {
+        isRepo: true,
+        branch: "main",
+        targetRef: "origin/main",
+        latestReleaseTag: "v0.1.0",
+        latestReleaseAt: "2026-12-06T12:00:00Z",
+        unshippedCount: 3,
+        commits: [],
+        hasMoreCommits: false,
+      };
+      const client = {
+        [WS_METHODS.vcsFetchProjectReleases]: (input: unknown) => {
+          inputs.push(input);
+          return Effect.succeed(expected);
+        },
+      } as unknown as WsRpcProtocolClient;
+      yield* SubscriptionRef.set(
+        activeSession,
+        Option.some({
+          ...session(client),
+          initialConfig: Effect.succeed({
+            environment: { capabilities: supported ? { vcsProjectReleases: true } : {} },
+          } as ServerConfig),
+        }),
+      );
+      const result = yield* fetchVcsProjectReleases({ cwd: "/repo" }).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
+      );
+      expect(result).toEqual(
+        supported
+          ? expected
+          : {
+              isRepo: false,
+              branch: null,
+              targetRef: null,
+              latestReleaseTag: null,
+              latestReleaseAt: null,
+              unshippedCount: 0,
+              commits: [],
+              hasMoreCommits: false,
+            },
+      );
+      expect(inputs).toEqual(supported ? [{ cwd: "/repo" }] : []);
+      if (supported) {
+        const denied = yield* Effect.exit(
+          fetchVcsProjectReleases({ cwd: "/repo" }).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          ),
+        );
+        expect(denied._tag).toBe("Failure");
+      }
+    }),
+);
+
+it.effect.each([true, false])(
+  "gates project release subscription on server capability (%s)",
+  (supported) =>
+    Effect.gen(function* () {
+      const { activeSession, supervisor } = yield* makeHarness();
+      const snapshot = {
+        isRepo: true,
+        branch: "main",
+        targetRef: "origin/main",
+        latestReleaseTag: "v0.2.0",
+        latestReleaseAt: "2026-12-06T12:00:00Z",
+        unshippedCount: 1,
+        commits: [],
+        hasMoreCommits: false,
+      };
+      const client = {
+        [WS_METHODS.subscribeVcsProjectReleases]: () => Stream.make(snapshot),
+      } as unknown as WsRpcProtocolClient;
+      yield* SubscriptionRef.set(
+        activeSession,
+        Option.some({
+          ...session(client),
+          initialConfig: Effect.succeed({
+            environment: { capabilities: supported ? { vcsProjectReleases: true } : {} },
+          } as ServerConfig),
+        }),
+      );
+      const emitted = yield* subscribeVcsProjectReleases({ cwd: "/repo" }).pipe(
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      );
+      expect(Array.from(emitted)).toEqual(
+        supported
+          ? [snapshot]
+          : [
+              {
+                isRepo: false,
+                branch: null,
+                targetRef: null,
+                latestReleaseTag: null,
+                latestReleaseAt: null,
+                unshippedCount: 0,
+                commits: [],
+                hasMoreCommits: false,
+              },
+            ],
+      );
     }),
 );

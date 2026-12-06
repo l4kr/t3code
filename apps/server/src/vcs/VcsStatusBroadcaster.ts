@@ -22,6 +22,8 @@ import type {
   GitManagerServiceError,
   VcsStatusInput,
   VcsBranchStatus,
+  VcsProjectReleaseStatusInput,
+  VcsProjectReleaseStatusResult,
   VcsStatusLocalResult,
   VcsStatusRemoteResult,
   VcsRefreshStatusResult,
@@ -39,6 +41,7 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type * as GitVcsDriver from "./GitVcsDriver.ts";
+import { emptyProjectReleaseStatus, isRelevantProjectReleaseRefPath } from "./projectReleases.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
 
 const VCS_STATUS_REFRESH_FAILURE_BASE_DELAY = Duration.seconds(30);
@@ -247,6 +250,15 @@ export class VcsStatusBroadcaster extends Context.Service<
     readonly streamStatus: (
       input: VcsStatusSubscriptionInput,
     ) => Stream.Stream<VcsStatusStreamEvent, GitManagerServiceError>;
+    readonly streamProjectReleases: (
+      input: VcsProjectReleaseStatusInput,
+    ) => Stream.Stream<VcsProjectReleaseStatusResult, GitManagerServiceError>;
+    readonly refreshProjectReleases: (
+      input: VcsProjectReleaseStatusInput,
+    ) => Effect.Effect<VcsProjectReleaseStatusResult, GitManagerServiceError>;
+    readonly fetchProjectReleases: (
+      input: VcsProjectReleaseStatusInput,
+    ) => Effect.Effect<VcsProjectReleaseStatusResult, GitManagerServiceError>;
   }
 >()("t3/vcs/VcsStatusBroadcaster") {}
 
@@ -1478,6 +1490,239 @@ export const make = Effect.gen(function* () {
       }),
     );
 
+  const projectReleasesPubSub = yield* Effect.acquireRelease(
+    PubSub.unbounded<{
+      readonly commonDir: string;
+      readonly status: VcsProjectReleaseStatusResult;
+      readonly revision: number;
+    }>(),
+    (pubsub) => PubSub.shutdown(pubsub),
+  );
+  const projectReleaseLocks = yield* KeyedLock.make<string>();
+  const projectReleaseCache = new Map<
+    string,
+    {
+      readonly status: VcsProjectReleaseStatusResult;
+      readonly fingerprint: string;
+      readonly revision: number;
+    }
+  >();
+  let projectReleaseRevision = 0;
+  const projectReleaseWatchersRef = yield* SynchronizedRef.make(
+    new Map<
+      string,
+      {
+        readonly fiber: Fiber.Fiber<void, never>;
+        readonly ready: Deferred.Deferred<void>;
+        readonly subscriberCount: number;
+      }
+    >(),
+  );
+
+  const resolveCanonicalCommonDir = Effect.fn("VcsStatusBroadcaster.resolveCanonicalCommonDir")(
+    function* (cwd: string) {
+      const raw = yield* workflow.gitCommonDir(cwd);
+      if (raw === null) return null;
+      return yield* withFileSystem(normalizeCwd(raw));
+    },
+  );
+
+  const readAndPublishProjectReleases = Effect.fn(
+    "VcsStatusBroadcaster.readAndPublishProjectReleases",
+  )(function* (commonDir: string, options?: { readonly fetch?: boolean }) {
+    return yield* projectReleaseLocks.withLock(
+      commonDir,
+      Effect.gen(function* () {
+        if (options?.fetch === true) {
+          yield* workflow.fetchProjectReleaseRefs(commonDir, { gitCommonDir: commonDir });
+        }
+        const status = yield* workflow.projectReleaseStatus({
+          cwd: commonDir,
+          gitCommonDir: commonDir,
+        });
+        const fingerprint = fingerprintStatusPart(status);
+        const previous = projectReleaseCache.get(commonDir);
+        if (previous && previous.fingerprint === fingerprint) {
+          return { status: previous.status, revision: previous.revision };
+        }
+        const revision = ++projectReleaseRevision;
+        projectReleaseCache.set(commonDir, {
+          status,
+          fingerprint,
+          revision,
+        });
+        if (projectReleaseCache.size > VCS_STATUS_CACHE_CAPACITY) {
+          const oldest = projectReleaseCache.keys().next().value;
+          if (oldest !== undefined && oldest !== commonDir) {
+            projectReleaseCache.delete(oldest);
+          }
+        }
+        yield* PubSub.publish(projectReleasesPubSub, { commonDir, status, revision });
+        return { status, revision };
+      }),
+    );
+  });
+
+  const watchProjectReleases = Effect.fnUntraced(function* (
+    commonDir: string,
+    ready: Deferred.Deferred<void>,
+  ) {
+    const refsDir = path.join(commonDir, "refs");
+    const rootWatch = fs
+      .watch(commonDir, {
+        onReady: () => Deferred.doneUnsafe(ready, Exit.void),
+      })
+      .pipe(
+        Stream.takeUntilEffect((event) =>
+          event._tag === "Remove"
+            ? fs.exists(commonDir).pipe(Effect.map((exists) => !exists))
+            : Effect.succeed(false),
+        ),
+        Stream.filter((event) => {
+          const name = path.basename(event.path);
+          return name === "packed-refs" || name === "HEAD";
+        }),
+      );
+    const refsExists = yield* fs.exists(refsDir).pipe(Effect.orElseSucceed(() => false));
+    const refsWatch = refsExists
+      ? fs.watch(refsDir, { recursive: true }).pipe(
+          Stream.takeUntilEffect((event) =>
+            event._tag === "Remove"
+              ? fs.exists(refsDir).pipe(Effect.map((exists) => !exists))
+              : Effect.succeed(false),
+          ),
+          Stream.filter((event) => {
+            const relative = path.isAbsolute(event.path)
+              ? path.relative(refsDir, event.path)
+              : event.path;
+            return isRelevantProjectReleaseRefPath(relative);
+          }),
+          Stream.catch(() => Stream.empty),
+        )
+      : Stream.empty;
+
+    yield* Stream.merge(rootWatch, refsWatch).pipe(
+      Stream.debounce(Duration.millis(120)),
+      Stream.buffer({ capacity: 1, strategy: "sliding" }),
+      Stream.runForEach(() => readAndPublishProjectReleases(commonDir).pipe(Effect.ignore)),
+    );
+  });
+
+  const retainProjectReleaseWatcher = Effect.fn("VcsStatusBroadcaster.retainProjectReleaseWatcher")(
+    function* (commonDir: string) {
+      const ready = yield* SynchronizedRef.modifyEffect(
+        projectReleaseWatchersRef,
+        (activeWatchers) => {
+          const existing = activeWatchers.get(commonDir);
+          if (existing && existing.fiber.pollUnsafe() === undefined) {
+            const nextWatchers = new Map(activeWatchers).set(commonDir, {
+              ...existing,
+              subscriberCount: existing.subscriberCount + 1,
+            });
+            return Effect.succeed([existing.ready, nextWatchers] as const);
+          }
+          return Effect.gen(function* () {
+            const readyDeferred = yield* Deferred.make<void>();
+            const fiber = yield* watchProjectReleases(commonDir, readyDeferred).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("VCS project release watch failed", {
+                  cwdLength: commonDir.length,
+                  ...remoteRefreshFailureDiagnostics(cause),
+                }),
+              ),
+              Effect.ensuring(Deferred.succeed(readyDeferred, undefined)),
+              Effect.forkIn(broadcasterScope),
+            );
+            const nextWatchers = new Map(activeWatchers).set(commonDir, {
+              fiber,
+              ready: readyDeferred,
+              subscriberCount: (existing?.subscriberCount ?? 0) + 1,
+            });
+            return [readyDeferred, nextWatchers] as const;
+          });
+        },
+      );
+      yield* Deferred.await(ready);
+    },
+  );
+
+  const releaseProjectReleaseWatcher = Effect.fn(
+    "VcsStatusBroadcaster.releaseProjectReleaseWatcher",
+  )(function* (commonDir: string) {
+    const watcherToInterrupt = yield* SynchronizedRef.modify(
+      projectReleaseWatchersRef,
+      (activeWatchers) => {
+        const existing = activeWatchers.get(commonDir);
+        if (!existing) return [null, activeWatchers] as const;
+        if (existing.subscriberCount > 1) {
+          const nextWatchers = new Map(activeWatchers).set(commonDir, {
+            ...existing,
+            subscriberCount: existing.subscriberCount - 1,
+          });
+          return [null, nextWatchers] as const;
+        }
+        const nextWatchers = new Map(activeWatchers);
+        nextWatchers.delete(commonDir);
+        return [existing.fiber, nextWatchers] as const;
+      },
+    );
+    if (watcherToInterrupt) {
+      yield* Fiber.interrupt(watcherToInterrupt).pipe(Effect.ignore);
+    }
+  });
+
+  const refreshProjectReleases: VcsStatusBroadcaster["Service"]["refreshProjectReleases"] =
+    Effect.fn("VcsStatusBroadcaster.refreshProjectReleases")(function* (input) {
+      const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
+      const commonDir = yield* resolveCanonicalCommonDir(cwd);
+      if (commonDir === null) {
+        return emptyProjectReleaseStatus(false);
+      }
+      const result = yield* readAndPublishProjectReleases(commonDir);
+      return result.status;
+    });
+
+  const fetchProjectReleases: VcsStatusBroadcaster["Service"]["fetchProjectReleases"] = Effect.fn(
+    "VcsStatusBroadcaster.fetchProjectReleases",
+  )(function* (input) {
+    const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
+    const commonDir = yield* resolveCanonicalCommonDir(cwd);
+    if (commonDir === null) {
+      return emptyProjectReleaseStatus(false);
+    }
+    const result = yield* readAndPublishProjectReleases(commonDir, { fetch: true });
+    return result.status;
+  });
+
+  const streamProjectReleases: VcsStatusBroadcaster["Service"]["streamProjectReleases"] = (input) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
+        const commonDir = yield* resolveCanonicalCommonDir(cwd);
+        if (commonDir === null) {
+          return Stream.make(emptyProjectReleaseStatus(false));
+        }
+        const subscription = yield* PubSub.subscribe(projectReleasesPubSub);
+        yield* Effect.acquireRelease(retainProjectReleaseWatcher(commonDir), () =>
+          releaseProjectReleaseWatcher(commonDir),
+        );
+        const initial = yield* readAndPublishProjectReleases(commonDir);
+        return Stream.concat(
+          Stream.make(initial.status),
+          Stream.fromSubscription(subscription).pipe(
+            Stream.filter(
+              (event) => event.commonDir === commonDir && event.revision > initial.revision,
+            ),
+            Stream.map((event) => event.status),
+          ),
+        ).pipe(
+          Stream.changesWith(
+            (left, right) => fingerprintStatusPart(left) === fingerprintStatusPart(right),
+          ),
+        );
+      }),
+    );
+
   return VcsStatusBroadcaster.of({
     streamBranchStatus,
     refreshBranchStatus,
@@ -1490,6 +1735,9 @@ export const make = Effect.gen(function* () {
     refreshStatus: shareQueuedRefreshStatus,
     refreshPullRequestStatus,
     streamStatus,
+    streamProjectReleases,
+    refreshProjectReleases,
+    fetchProjectReleases,
   });
 });
 

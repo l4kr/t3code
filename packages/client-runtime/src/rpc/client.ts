@@ -85,6 +85,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes
   | typeof WS_METHODS.subscribeVcsStatus
   | typeof WS_METHODS.subscribeVcsBranch
+  | typeof WS_METHODS.subscribeVcsProjectReleases
   | typeof WS_METHODS.subscribeWorktreeSetup
   | typeof WS_METHODS.subscribeProjectClones
   | typeof WS_METHODS.terminalAttach
@@ -631,6 +632,84 @@ export const refreshVcsBranch = Effect.fn("EnvironmentRpc.refreshVcsBranch")(fun
   }
   // Older hosts retain their existing status stream without adding per-row wake scans.
 });
+
+const UNSUPPORTED_PROJECT_RELEASE_STATUS = {
+  isRepo: false,
+  branch: null,
+  targetRef: null,
+  latestReleaseTag: null,
+  latestReleaseAt: null,
+  unshippedCount: 0,
+  commits: [],
+  hasMoreCommits: false,
+} as const;
+
+export const subscribeVcsProjectReleases = (
+  input: EnvironmentRpcInput<typeof WS_METHODS.subscribeVcsProjectReleases>,
+) =>
+  subscribeDynamicMapped(
+    WS_METHODS.subscribeVcsProjectReleases,
+    () => Effect.succeed(input),
+    (session, _input, stream) =>
+      Stream.unwrap(
+        session.initialConfig.pipe(
+          Effect.mapError(
+            (error) =>
+              new RpcClientError.RpcClientError({
+                reason: new RpcClientError.RpcClientDefect({
+                  message: error.message,
+                  cause: error,
+                }),
+              }),
+          ),
+          Effect.map((config) =>
+            config.environment.capabilities.vcsProjectReleases === true
+              ? stream
+              : Stream.make(UNSUPPORTED_PROJECT_RELEASE_STATUS),
+          ),
+        ),
+      ),
+  );
+
+export const refreshVcsProjectReleases = Effect.fn("EnvironmentRpc.refreshVcsProjectReleases")(
+  function* (input: EnvironmentRpcInput<typeof WS_METHODS.vcsRefreshProjectReleases>) {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const session = yield* currentSession();
+    const config = yield* session.initialConfig.pipe(
+      Effect.mapError(
+        (error) =>
+          new EnvironmentRpcUnavailableError({
+            environmentId: supervisor.target.environmentId,
+            ...messageFromError(error),
+          }),
+      ),
+    );
+    if (config.environment.capabilities.vcsProjectReleases === true) {
+      return yield* requestInSession(session, WS_METHODS.vcsRefreshProjectReleases, input);
+    }
+    return UNSUPPORTED_PROJECT_RELEASE_STATUS;
+  },
+);
+
+export const fetchVcsProjectReleases = Effect.fn("EnvironmentRpc.fetchVcsProjectReleases")(
+  function* (input: EnvironmentRpcInput<typeof WS_METHODS.vcsFetchProjectReleases>) {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const session = yield* currentSession();
+    const config = yield* session.initialConfig.pipe(
+      Effect.mapError(
+        (error) =>
+          new EnvironmentRpcUnavailableError({
+            environmentId: supervisor.target.environmentId,
+            ...messageFromError(error),
+          }),
+      ),
+    );
+    if (config.environment.capabilities.vcsProjectReleases === true) {
+      return yield* requestInSession(session, WS_METHODS.vcsFetchProjectReleases, input);
+    }
+    return UNSUPPORTED_PROJECT_RELEASE_STATUS;
+  },
+);
 
 export const request = <TTag extends Exclude<EnvironmentUnaryRpcTag, ClientGuardedRpcTag>>(
   tag: TTag,

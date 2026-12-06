@@ -23088,6 +23088,7 @@
       }
     ]
   ],
+  "5140896929043afa": "Impossible de récupérer les fusions et versions",
   "7fc716a043339639": "Inspecter les diffs des tours",
   "c8bdf26aca4d8003": [
     [
@@ -23102,6 +23103,59 @@
   ],
   "a8820c942835b549": "Retirer de ce fil",
   "91a95f78cd6ddb01": "Le dépôt reste suivi par le projet",
+  "eb0e7477c372bc6f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " fusion"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " fusions"
+        ]
+      }
+    ]
+  ],
+  "eeaef89bd8fd8165": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " fusion depuis ",
+          [
+            "tag"
+          ]
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " fusions depuis ",
+          [
+            "tag"
+          ]
+        ]
+      }
+    ]
+  ],
+  "53ae11ac35051433": [
+    "+",
+    [
+      "count"
+    ],
+    " de plus"
+  ],
   "7972b771c0723991": "Pas un dépôt Git",
   "807d91669205d59a": [
     [

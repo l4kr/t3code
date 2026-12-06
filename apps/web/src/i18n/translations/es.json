@@ -18637,6 +18637,56 @@
     " libres"
   ],
   "b1f5101e4ce5006d": "Donde T3 Code guarda sus datos y worktrees",
+  "5140896929043afa": "No se pudieron obtener los merges y lanzamientos",
+  "c2b76459e5bd9381": "Merges sin publicar",
+  "02f3b4c5b244866d": "Obtener merges y lanzamientos",
+  "eb0e7477c372bc6f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " merge"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " merges"
+        ]
+      }
+    ]
+  ],
+  "eeaef89bd8fd8165": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " merge desde ",
+          [
+            "tag"
+          ]
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " merges desde ",
+          [
+            "tag"
+          ]
+        ]
+      }
+    ]
+  ],
+  "f9cb369367c8f71e": "Obtener merges y lanzamientos",
   "8ab1235557b08956": "Elige qué mostrar",
   "f3e7ef7251a8e6f4": "Añadido al cuadro de mensaje",
   "14f9582ca9470f21": "La tarea está en el cuadro de mensaje. Revísala y envíala.",

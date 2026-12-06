@@ -23465,6 +23465,86 @@
     ]
   ],
   "b1f5101e4ce5006d": "Miejsce, w którym T3 Code trzyma dane i worktree",
+  "5140896929043afa": "Nie udało się pobrać scaleń i wydań",
+  "c2b76459e5bd9381": "Niewydane scalenia",
+  "02f3b4c5b244866d": "Pobierz scalenia i wydania",
+  "eb0e7477c372bc6f": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          [
+            "count"
+          ],
+          " scalenia"
+        ],
+        "many": [
+          [
+            "count"
+          ],
+          " scaleń"
+        ],
+        "one": [
+          [
+            "count"
+          ],
+          " scalenie"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " scalenia"
+        ]
+      }
+    ]
+  ],
+  "eeaef89bd8fd8165": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          [
+            "count"
+          ],
+          " scalenia od ",
+          [
+            "tag"
+          ]
+        ],
+        "many": [
+          [
+            "count"
+          ],
+          " scaleń od ",
+          [
+            "tag"
+          ]
+        ],
+        "one": [
+          [
+            "count"
+          ],
+          " scalenie od ",
+          [
+            "tag"
+          ]
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " scalenia od ",
+          [
+            "tag"
+          ]
+        ]
+      }
+    ]
+  ],
+  "f9cb369367c8f71e": "Pobierz scalenia i wydania",
   "8ab1235557b08956": "Wybierz, co pokazywać",
   "f3e7ef7251a8e6f4": "Dodano do kompozytora",
   "14f9582ca9470f21": "Zadanie jest w kompozytorze. Przejrzyj je i wyślij.",

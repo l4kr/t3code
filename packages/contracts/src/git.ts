@@ -120,6 +120,31 @@ export const VcsBranchStatus = Schema.Struct({
 });
 export type VcsBranchStatus = typeof VcsBranchStatus.Type;
 
+export const VcsProjectReleaseCommit = Schema.Struct({
+  sha: TrimmedNonEmptyStringSchema,
+  shortSha: TrimmedNonEmptyStringSchema,
+  subject: Schema.String,
+  committedAt: TrimmedNonEmptyStringSchema,
+});
+export type VcsProjectReleaseCommit = typeof VcsProjectReleaseCommit.Type;
+
+export const VcsProjectReleaseStatusInput = Schema.Struct({
+  cwd: TrimmedNonEmptyStringSchema,
+});
+export type VcsProjectReleaseStatusInput = typeof VcsProjectReleaseStatusInput.Type;
+
+export const VcsProjectReleaseStatusResult = Schema.Struct({
+  isRepo: Schema.Boolean,
+  branch: Schema.NullOr(GitRefName),
+  targetRef: Schema.NullOr(GitRefName),
+  latestReleaseTag: Schema.NullOr(TrimmedNonEmptyStringSchema),
+  latestReleaseAt: Schema.NullOr(TrimmedNonEmptyStringSchema),
+  unshippedCount: NonNegativeInt,
+  commits: Schema.Array(VcsProjectReleaseCommit),
+  hasMoreCommits: Schema.Boolean,
+});
+export type VcsProjectReleaseStatusResult = typeof VcsProjectReleaseStatusResult.Type;
+
 export const VcsStatusSubscriptionInput = Schema.Struct({
   ...VcsStatusInput.fields,
   /** Passive observers receive cached remote status without retaining its refresh loop. */

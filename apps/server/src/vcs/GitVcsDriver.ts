@@ -35,6 +35,8 @@ import {
   type VcsInitInput,
   type VcsListRefsInput,
   type VcsListRefsResult,
+  type VcsProjectReleaseStatusInput,
+  type VcsProjectReleaseStatusResult,
   type VcsPullResult,
   type VcsRemoveWorktreeInput,
   type VcsStatusInput,
@@ -606,6 +608,17 @@ export class GitVcsDriver extends Context.Service<
     /** Drops cached refs after something outside this driver changed them, such as a clone into `cwd`. */
     readonly invalidateRefs: (cwd: string) => Effect.Effect<void>;
     readonly listLocalBranchNames: (cwd: string) => Effect.Effect<string[], GitCommandError>;
+    readonly gitCommonDir: (cwd: string) => Effect.Effect<string | null>;
+    readonly projectReleaseStatus: (
+      input: VcsProjectReleaseStatusInput & {
+        readonly gitCommonDir?: string;
+        readonly limit?: number;
+      },
+    ) => Effect.Effect<VcsProjectReleaseStatusResult, GitCommandError>;
+    readonly fetchProjectReleaseRefs: (
+      cwd: string,
+      options?: { readonly gitCommonDir?: string },
+    ) => Effect.Effect<void, GitCommandError>;
   }
 >()("t3/vcs/GitVcsDriver") {}
 

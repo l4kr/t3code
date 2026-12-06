@@ -18618,6 +18618,56 @@
     " free"
   ],
   "b1f5101e4ce5006d": "Where T3 Code keeps its data and worktrees",
+  "5140896929043afa": "Could not fetch merges and releases",
+  "c2b76459e5bd9381": "Unshipped merges",
+  "02f3b4c5b244866d": "Fetch merges and releases",
+  "eb0e7477c372bc6f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " merge"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " merges"
+        ]
+      }
+    ]
+  ],
+  "eeaef89bd8fd8165": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " merge since ",
+          [
+            "tag"
+          ]
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " merges since ",
+          [
+            "tag"
+          ]
+        ]
+      }
+    ]
+  ],
+  "f9cb369367c8f71e": "Fetch merges and releases",
   "8ab1235557b08956": "Choose what to show",
   "f3e7ef7251a8e6f4": "Added to the composer",
   "14f9582ca9470f21": "The task is in the composer. Read it over, then send.",

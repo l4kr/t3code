@@ -54,3 +54,9 @@ export const vcsBranchRevalidation = createVcsStatusRevalidationAtomFamily({
   subscribeWake: subscribeDocumentReturn,
   wakeDebounceMs: 250,
 });
+
+export const vcsProjectReleasesRevalidation = createVcsStatusRevalidationAtomFamily({
+  refreshStatus: vcsEnvironment.refreshProjectReleases,
+  subscribeWake: subscribeDocumentReturn,
+  wakeDebounceMs: 250,
+});

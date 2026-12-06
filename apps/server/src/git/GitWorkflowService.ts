@@ -14,6 +14,8 @@ import {
   type VcsCreateWorktreeResult,
   type VcsListRefsInput,
   type VcsListRefsResult,
+  type VcsProjectReleaseStatusInput,
+  type VcsProjectReleaseStatusResult,
   type GitManagerServiceError,
   type VcsError,
   type GitPreparePullRequestThreadInput,
@@ -77,6 +79,14 @@ export class GitWorkflowService extends Context.Service<
     readonly invalidateStatus: (cwd: string) => Effect.Effect<void, never>;
     /** The checkout's own HEAD file, inside a linked worktree's admin directory when there is one. */
     readonly headPath: (cwd: string) => Effect.Effect<string | null, never>;
+    readonly gitCommonDir: (cwd: string) => Effect.Effect<string | null, never>;
+    readonly projectReleaseStatus: (
+      input: VcsProjectReleaseStatusInput & { readonly gitCommonDir?: string },
+    ) => Effect.Effect<VcsProjectReleaseStatusResult, GitManagerServiceError>;
+    readonly fetchProjectReleaseRefs: (
+      cwd: string,
+      options?: { readonly gitCommonDir?: string },
+    ) => Effect.Effect<void, GitManagerServiceError>;
     readonly pullCurrentBranch: (cwd: string) => Effect.Effect<VcsPullResult, GitCommandError>;
     readonly runStackedAction: (
       input: GitRunStackedActionInput,
@@ -585,6 +595,17 @@ export const make = Effect.gen(function* () {
         Effect.andThen(git.renameBranch(input)),
       );
     }),
+    gitCommonDir: Effect.fn("GitWorkflowService.gitCommonDir")(function (cwd) {
+      return git.gitCommonDir(cwd);
+    }),
+    projectReleaseStatus: Effect.fn("GitWorkflowService.projectReleaseStatus")(function (input) {
+      return git.projectReleaseStatus(input);
+    }),
+    fetchProjectReleaseRefs: Effect.fn("GitWorkflowService.fetchProjectReleaseRefs")(
+      function (cwd, options) {
+        return git.fetchProjectReleaseRefs(cwd, options);
+      },
+    ),
   });
 });
 

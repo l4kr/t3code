@@ -32,6 +32,9 @@ import {
   subscribe,
   subscribeVcsBranch,
   refreshVcsBranch,
+  subscribeVcsProjectReleases,
+  refreshVcsProjectReleases,
+  fetchVcsProjectReleases,
   type EnvironmentRpcInput,
 } from "../rpc/client.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
@@ -365,6 +368,26 @@ export function createVcsEnvironmentAtoms<R, E>(
       label: "environment-data:vcs:refresh-branch",
       tag: WS_METHODS.vcsRefreshBranch,
       execute: refreshVcsBranch,
+      scheduler: vcsCommandScheduler,
+      concurrency: vcsCommandConcurrency,
+    }),
+    projectReleases: createEnvironmentSubscriptionAtomFamily(runtime, {
+      label: "environment-data:vcs:project-releases",
+      idleTtlMs: VCS_STATUS_IDLE_TTL_MS,
+      subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.subscribeVcsProjectReleases>) =>
+        subscribeVcsProjectReleases(input),
+    }),
+    refreshProjectReleases: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:refresh-project-releases",
+      tag: WS_METHODS.vcsRefreshProjectReleases,
+      execute: refreshVcsProjectReleases,
+      scheduler: vcsCommandScheduler,
+      concurrency: vcsCommandConcurrency,
+    }),
+    fetchProjectReleases: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:fetch-project-releases",
+      tag: WS_METHODS.vcsFetchProjectReleases,
+      execute: fetchVcsProjectReleases,
       scheduler: vcsCommandScheduler,
       concurrency: vcsCommandConcurrency,
     }),

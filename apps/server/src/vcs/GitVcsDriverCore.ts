@@ -39,6 +39,8 @@ import {
   type ReviewDiffFileStat,
   type ReviewDiffPreviewSource,
   trimAsciiWhitespace,
+  type VcsProjectReleaseStatusInput,
+  type VcsProjectReleaseStatusResult,
   type VcsRef,
 } from "@t3tools/contracts";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
@@ -52,6 +54,13 @@ import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import {
+  DEFAULT_PROJECT_RELEASE_COMMIT_LIMIT,
+  PROJECT_RELEASE_TAG_GLOB,
+  emptyProjectReleaseStatus,
+  parseProjectReleaseCommits,
+  parseShipConfig,
+} from "./projectReleases.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
 import {
@@ -8731,6 +8740,324 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       ),
     );
 
+  const gitCommonDir: GitVcsDriver.GitVcsDriver["Service"]["gitCommonDir"] = Effect.fn(
+    "GitVcsDriver.gitCommonDir",
+  )(function* (cwd) {
+    const resolved = yield* resolveGitCommonDir(cwd).pipe(Effect.orElseSucceed(() => null));
+    if (resolved !== null) return resolved;
+    const bareCheck = yield* executeGit(
+      "GitVcsDriver.gitCommonDir.bare",
+      cwd,
+      ["--git-dir", cwd, "rev-parse", "--is-bare-repository"],
+      { allowNonZeroExit: true },
+    ).pipe(Effect.orElseSucceed(() => null));
+    if (
+      bareCheck !== null &&
+      bareCheck.exitCode === 0 &&
+      trimAsciiWhitespace(bareCheck.stdout) === "true"
+    ) {
+      return yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => path.resolve(cwd)));
+    }
+    return null;
+  });
+
+  const isBareCommonDir = Effect.fn("GitVcsDriver.isBareCommonDir")(function* (commonDir: string) {
+    const result = yield* executeGit(
+      "GitVcsDriver.isBareCommonDir",
+      commonDir,
+      ["--git-dir", commonDir, "rev-parse", "--is-bare-repository"],
+      { allowNonZeroExit: true },
+    );
+    return result.exitCode === 0 && trimAsciiWhitespace(result.stdout) === "true";
+  });
+
+  const readShipConfigForCommonDir = Effect.fn("GitVcsDriver.readShipConfigForCommonDir")(
+    function* (commonDir: string, isBare: boolean) {
+      if (!isBare && path.basename(commonDir) === ".git") {
+        const primaryRoot = path.dirname(commonDir);
+        const localRaw = yield* fileSystem
+          .readFileString(path.join(primaryRoot, "scripts", "ship.json"))
+          .pipe(Effect.orElseSucceed(() => null));
+        if (localRaw !== null) {
+          return parseShipConfig(localRaw);
+        }
+      }
+      const refSpecs = isBare
+        ? [
+            "HEAD:scripts/ship.json",
+            "origin/HEAD:scripts/ship.json",
+            "origin/main:scripts/ship.json",
+            "origin/master:scripts/ship.json",
+            "main:scripts/ship.json",
+            "master:scripts/ship.json",
+          ]
+        : [
+            "origin/HEAD:scripts/ship.json",
+            "origin/main:scripts/ship.json",
+            "origin/master:scripts/ship.json",
+            "main:scripts/ship.json",
+            "master:scripts/ship.json",
+          ];
+      for (const refSpec of refSpecs) {
+        const shown = yield* executeGit(
+          "GitVcsDriver.readShipConfigForCommonDir.show",
+          commonDir,
+          ["--git-dir", commonDir, "show", refSpec],
+          { allowNonZeroExit: true },
+        );
+        if (shown.exitCode === 0 && shown.stdout.trim().length > 0) {
+          return parseShipConfig(shown.stdout);
+        }
+      }
+      return null;
+    },
+  );
+
+  const resolveProjectReleaseRemote = Effect.fn("GitVcsDriver.resolveProjectReleaseRemote")(
+    function* (commonDir: string, configuredRemote: string | undefined) {
+      const remotesResult = yield* executeGit(
+        "GitVcsDriver.resolveProjectReleaseRemote.list",
+        commonDir,
+        ["--git-dir", commonDir, "remote"],
+        { allowNonZeroExit: true },
+      );
+      if (remotesResult.exitCode !== 0) return null;
+      const remotes = parseRemoteNamesInGitOrder(remotesResult.stdout);
+      if (configuredRemote !== undefined && remotes.includes(configuredRemote)) {
+        return configuredRemote;
+      }
+      if (remotes.includes("origin")) return "origin";
+      return remotes[0] ?? null;
+    },
+  );
+
+  const hasCommitRefInCommonDir = Effect.fn("GitVcsDriver.hasCommitRefInCommonDir")(function* (
+    commonDir: string,
+    ref: string,
+  ) {
+    const verified = yield* executeGit(
+      "GitVcsDriver.hasCommitRefInCommonDir",
+      commonDir,
+      ["--git-dir", commonDir, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`],
+      { allowNonZeroExit: true },
+    );
+    return verified.exitCode === 0;
+  });
+
+  const projectReleaseStatus: GitVcsDriver.GitVcsDriver["Service"]["projectReleaseStatus"] =
+    Effect.fn("GitVcsDriver.projectReleaseStatus")(function* (
+      input: VcsProjectReleaseStatusInput & {
+        readonly gitCommonDir?: string;
+        readonly limit?: number;
+      },
+    ) {
+      const limit = Math.max(input.limit ?? DEFAULT_PROJECT_RELEASE_COMMIT_LIMIT, 1);
+      const commonDir = input.gitCommonDir ?? (yield* gitCommonDir(input.cwd));
+      if (commonDir === null) {
+        return emptyProjectReleaseStatus(false);
+      }
+
+      const gitDirArgs = ["--git-dir", commonDir] as const;
+      const isBare = yield* isBareCommonDir(commonDir);
+      const shipConfig = yield* readShipConfigForCommonDir(commonDir, isBare);
+      const remoteName = yield* resolveProjectReleaseRemote(commonDir, shipConfig?.remote);
+
+      let branch: string | null = null;
+      let targetRef: string | null = null;
+      let fullTargetRef: string | null = null;
+
+      if (shipConfig?.branch !== undefined) {
+        const remoteRef =
+          remoteName !== null ? `refs/remotes/${remoteName}/${shipConfig.branch}` : null;
+        const localRef = `refs/heads/${shipConfig.branch}`;
+        if (remoteRef !== null && (yield* hasCommitRefInCommonDir(commonDir, remoteRef))) {
+          branch = shipConfig.branch;
+          targetRef = `${remoteName}/${shipConfig.branch}`;
+          fullTargetRef = remoteRef;
+        } else if (yield* hasCommitRefInCommonDir(commonDir, localRef)) {
+          branch = shipConfig.branch;
+          targetRef = shipConfig.branch;
+          fullTargetRef = localRef;
+        }
+      } else {
+        const defaultRemoteBranch =
+          remoteName !== null
+            ? yield* resolveDefaultBranchName(commonDir, remoteName, gitDirArgs).pipe(
+                Effect.orElseSucceed(() => null),
+              )
+            : null;
+        const bareHeadBranch = isBare
+          ? yield* executeGit(
+              "GitVcsDriver.projectReleaseStatus.bareHead",
+              commonDir,
+              [...gitDirArgs, "symbolic-ref", "--quiet", "--short", "HEAD"],
+              { allowNonZeroExit: true },
+            ).pipe(
+              Effect.map((result) => {
+                const value = trimAsciiWhitespace(result.stdout);
+                return result.exitCode === 0 && value.length > 0 ? value : null;
+              }),
+            )
+          : null;
+        const candidateBranches: Array<string> = [];
+        for (const candidate of [defaultRemoteBranch, bareHeadBranch, "main", "master"]) {
+          if (candidate && !candidateBranches.includes(candidate)) {
+            candidateBranches.push(candidate);
+          }
+        }
+        if (remoteName !== null) {
+          for (const candidate of candidateBranches) {
+            const remoteRef = `refs/remotes/${remoteName}/${candidate}`;
+            if (yield* hasCommitRefInCommonDir(commonDir, remoteRef)) {
+              branch = candidate;
+              targetRef = `${remoteName}/${candidate}`;
+              fullTargetRef = remoteRef;
+              break;
+            }
+          }
+        }
+        if (fullTargetRef === null) {
+          for (const candidate of candidateBranches) {
+            const localRef = `refs/heads/${candidate}`;
+            if (yield* hasCommitRefInCommonDir(commonDir, localRef)) {
+              branch = candidate;
+              targetRef = candidate;
+              fullTargetRef = localRef;
+              break;
+            }
+          }
+        }
+      }
+
+      if (targetRef === null || fullTargetRef === null) {
+        return emptyProjectReleaseStatus(true);
+      }
+
+      const describeResult = yield* executeGit(
+        "GitVcsDriver.projectReleaseStatus.describe",
+        commonDir,
+        [
+          ...gitDirArgs,
+          "describe",
+          "--tags",
+          "--abbrev=0",
+          "--match",
+          PROJECT_RELEASE_TAG_GLOB,
+          fullTargetRef,
+        ],
+        { allowNonZeroExit: true },
+      );
+      const latestReleaseTag =
+        describeResult.exitCode === 0 && trimAsciiWhitespace(describeResult.stdout).length > 0
+          ? trimAsciiWhitespace(describeResult.stdout)
+          : null;
+      const fullTagRef = latestReleaseTag !== null ? `refs/tags/${latestReleaseTag}` : null;
+
+      const range = fullTagRef !== null ? `${fullTagRef}..${fullTargetRef}` : fullTargetRef;
+
+      const [latestReleaseAt, countResult, logResult] = yield* Effect.all(
+        [
+          fullTagRef !== null
+            ? executeGit(
+                "GitVcsDriver.projectReleaseStatus.tagDate",
+                commonDir,
+                [...gitDirArgs, "log", "-1", "--format=%cI", fullTagRef],
+                { allowNonZeroExit: true },
+              ).pipe(
+                Effect.map((result) => {
+                  const value = trimAsciiWhitespace(result.stdout);
+                  return result.exitCode === 0 && value.length > 0 ? value : null;
+                }),
+              )
+            : Effect.succeed(null),
+          executeGit(
+            "GitVcsDriver.projectReleaseStatus.count",
+            commonDir,
+            [...gitDirArgs, "rev-list", "--count", "--first-parent", range],
+            { allowNonZeroExit: true },
+          ),
+          executeGit(
+            "GitVcsDriver.projectReleaseStatus.log",
+            commonDir,
+            [
+              ...gitDirArgs,
+              "log",
+              "--first-parent",
+              `--max-count=${limit}`,
+              "--format=%H%x1f%h%x1f%s%x1f%cI%x1e",
+              range,
+            ],
+            { allowNonZeroExit: true },
+          ),
+        ],
+        { concurrency: "unbounded" },
+      );
+
+      const parsedCount =
+        countResult.exitCode === 0
+          ? Number.parseInt(trimAsciiWhitespace(countResult.stdout), 10)
+          : 0;
+      const commits = logResult.exitCode === 0 ? parseProjectReleaseCommits(logResult.stdout) : [];
+      const unshippedCount =
+        Number.isFinite(parsedCount) && parsedCount >= 0 ? parsedCount : commits.length;
+
+      return {
+        isRepo: true,
+        branch,
+        targetRef,
+        latestReleaseTag,
+        latestReleaseAt,
+        unshippedCount,
+        commits,
+        hasMoreCommits: unshippedCount > commits.length,
+      } satisfies VcsProjectReleaseStatusResult;
+    });
+
+  const fetchProjectReleaseRefs: GitVcsDriver.GitVcsDriver["Service"]["fetchProjectReleaseRefs"] =
+    Effect.fn("GitVcsDriver.fetchProjectReleaseRefs")(function* (cwd, options) {
+      const commonDir = options?.gitCommonDir ?? (yield* gitCommonDir(cwd));
+      if (commonDir === null) return;
+      const isBare = yield* isBareCommonDir(commonDir);
+      const shipConfig = yield* readShipConfigForCommonDir(commonDir, isBare);
+      const remoteName = yield* resolveProjectReleaseRemote(commonDir, shipConfig?.remote);
+      if (remoteName === null) return;
+      const fetchCwd =
+        !isBare && path.basename(commonDir) === ".git" ? path.dirname(commonDir) : commonDir;
+      const fetchRefspecs = isBare
+        ? yield* executeGit(
+            "GitVcsDriver.fetchProjectReleaseRefs.refspecs",
+            fetchCwd,
+            ["--git-dir", commonDir, "config", "--get-all", `remote.${remoteName}.fetch`],
+            { allowNonZeroExit: true },
+          ).pipe(
+            Effect.map((result) =>
+              result.exitCode === 0 && result.stdout.trim().length > 0
+                ? []
+                : [`+refs/heads/*:refs/remotes/${remoteName}/*`],
+            ),
+          )
+        : [];
+      yield* executeGit(
+        "GitVcsDriver.fetchProjectReleaseRefs.fetch",
+        fetchCwd,
+        [
+          "--git-dir",
+          commonDir,
+          "fetch",
+          "--quiet",
+          "--tags",
+          "--no-write-fetch-head",
+          "--",
+          remoteName,
+          ...fetchRefspecs,
+        ],
+        {
+          fallbackErrorDetail: "Failed to fetch merges and release tags from remote.",
+          timeoutMs: 15_000,
+        },
+      );
+    });
+
   // Forwarders retain the underlying Git operation spans.
   return GitVcsDriver.GitVcsDriver.of({
     execute,
@@ -8845,5 +9172,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }),
     listLocalBranchNames,
     listWorktreePaths,
+    gitCommonDir,
+    projectReleaseStatus,
+    fetchProjectReleaseRefs,
   });
 });

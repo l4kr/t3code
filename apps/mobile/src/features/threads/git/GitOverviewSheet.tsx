@@ -1,3 +1,9 @@
+import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import * as Dialog from "../../../components/ui/Dialog";
 import { useOpenPullRequest } from "../../../native/useOpenPullRequest";
 import {
@@ -7,6 +13,7 @@ import {
   requiresDefaultBranchConfirmation,
 } from "@t3tools/client-runtime/state/vcs";
 import type { ThreadRepositorySection } from "@t3tools/client-runtime/state/thread-repositories";
+import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../../lib/changeRequestTerm";
@@ -30,6 +37,7 @@ import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { SheetPane } from "../../../components/ui/SheetPane";
 import { InspectorSheetContext } from "../../layout/workspace-inspector-sheet";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { useEnvironmentServerConfig } from "../../../state/entities";
 import { filesystemEnvironment } from "../../../state/filesystem";
 import { useEnvironmentQuery } from "../../../state/query";
 import {
@@ -45,8 +53,10 @@ import { useThreadSelection } from "../../../state/use-thread-selection";
 import { useSelectedThreadGitActions } from "../../../state/use-selected-thread-git-actions";
 import { useSelectedThreadGitState } from "../../../state/use-selected-thread-git-state";
 import { useSelectedThreadWorktree } from "../../../state/use-selected-thread-worktree";
+import { useAtomCommand } from "../../../state/use-atom-command";
 import { vcsEnvironment } from "../../../state/vcs";
 import { menuItemIconName, statusSummary } from "./gitSheetComponents";
+import { ProjectMergesSection } from "./ProjectMergesSection";
 import { ThreadRepositoryRows } from "./ThreadRepositoryRows";
 import {
   LinkedPullRequestRow,
@@ -125,6 +135,26 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
   );
 
   const isRepo = gitStatus.data?.isRepo ?? true;
+  const serverConfig = useEnvironmentServerConfig(selectedThread?.environmentId ?? null);
+  const mergesTarget =
+    repository === undefined &&
+    selectedThread !== null &&
+    selectedThreadCwd !== null &&
+    selectedThreadProject !== null &&
+    serverConfig !== null &&
+    !isScratchProject(selectedThreadProject, serverConfig.scratchWorkspaceRoot)
+      ? { environmentId: selectedThread.environmentId, input: { cwd: selectedThreadCwd } }
+      : null;
+  const projectReleases = useEnvironmentQuery(
+    mergesTarget === null ? null : vcsEnvironment.projectReleases(mergesTarget),
+  );
+  const canFetchProjectReleases = useAtomValue(
+    vcsEnvironment.fetchProjectReleases.permissionAtom(environmentId),
+  );
+  const fetchProjectReleases = useAtomCommand(vcsEnvironment.fetchProjectReleases);
+  const refreshProjectReleases = useAtomCommand(vcsEnvironment.refreshProjectReleases, {
+    reportFailure: false,
+  });
   // A plain folder that tracks repositories has no branch of its own; its turns still have diffs.
   const projectRepositoryCount = selectedThreadProject?.trackedFolders?.length ?? 0;
   const trackedRepositoryCount = isRepo || repository !== undefined ? 0 : projectRepositoryCount;
@@ -391,8 +421,27 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const handleRefresh = async () => {
     setIsRefreshing(true);
-    await gitActions.refreshSelectedThreadGitStatus();
+    const [, releaseResult] = await Promise.all([
+      gitActions.refreshSelectedThreadGitStatus(),
+      mergesTarget === null
+        ? null
+        : canFetchProjectReleases
+          ? fetchProjectReleases(mergesTarget)
+          : refreshProjectReleases(mergesTarget),
+    ]);
     setIsRefreshing(false);
+    if (
+      canFetchProjectReleases &&
+      releaseResult !== null &&
+      releaseResult._tag === "Failure" &&
+      !isAtomCommandInterrupted(releaseResult)
+    ) {
+      const error = squashAtomCommandFailure(releaseResult);
+      Dialog.alert(
+        gt`Could not fetch merges and releases`,
+        thrownErrorMessage(error, m) ?? undefined,
+      );
+    }
   };
 
   const content = (
@@ -443,6 +492,10 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
             />
           ) : null}
         </ListSection>
+      ) : null}
+
+      {isRepo && projectReleases.data ? (
+        <ProjectMergesSection releases={projectReleases.data} />
       ) : null}
 
       {listsRepositories ? (

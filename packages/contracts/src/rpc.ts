@@ -186,6 +186,8 @@ import {
   GitRunStackedActionInput,
   VcsStatusInput,
   VcsBranchStatus,
+  VcsProjectReleaseStatusInput,
+  VcsProjectReleaseStatusResult,
   VcsStatusSubscriptionInput,
   VcsRefreshStatusResult,
   VcsStatusStreamEvent,
@@ -780,6 +782,9 @@ export const WS_METHODS = {
   subscribeVcsStatus: "subscribeVcsStatus",
   subscribeVcsBranch: "subscribeVcsBranch",
   vcsRefreshBranch: "vcs.refreshBranch",
+  subscribeVcsProjectReleases: "subscribeVcsProjectReleases",
+  vcsRefreshProjectReleases: "vcs.refreshProjectReleases",
+  vcsFetchProjectReleases: "vcs.fetchProjectReleases",
   subscribeWorktreeSetup: "subscribeWorktreeSetup",
   worktreeSetupCancel: "worktreeSetup.cancel",
   subscribeTerminalMetadata: "subscribeTerminalMetadata",
@@ -2022,6 +2027,25 @@ const WsVcsRefreshBranchRpc = Rpc.make(WS_METHODS.vcsRefreshBranch, {
   error: Schema.Union([GitManagerServiceError, EnvironmentAuthorizationError]),
 });
 
+const WsSubscribeVcsProjectReleasesRpc = Rpc.make(WS_METHODS.subscribeVcsProjectReleases, {
+  payload: VcsProjectReleaseStatusInput,
+  success: VcsProjectReleaseStatusResult,
+  error: Schema.Union([GitManagerServiceError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsVcsRefreshProjectReleasesRpc = Rpc.make(WS_METHODS.vcsRefreshProjectReleases, {
+  payload: VcsProjectReleaseStatusInput,
+  success: VcsProjectReleaseStatusResult,
+  error: Schema.Union([GitManagerServiceError, EnvironmentAuthorizationError]),
+});
+
+const WsVcsFetchProjectReleasesRpc = Rpc.make(WS_METHODS.vcsFetchProjectReleases, {
+  payload: VcsProjectReleaseStatusInput,
+  success: VcsProjectReleaseStatusResult,
+  error: Schema.Union([GitManagerServiceError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeVcsStatusRpc = Rpc.make(WS_METHODS.subscribeVcsStatus, {
   payload: VcsStatusSubscriptionInput,
   success: VcsStatusStreamEvent,
@@ -2886,6 +2910,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeVcsStatusRpc,
   WsSubscribeVcsBranchRpc,
   WsVcsRefreshBranchRpc,
+  WsSubscribeVcsProjectReleasesRpc,
+  WsVcsRefreshProjectReleasesRpc,
+  WsVcsFetchProjectReleasesRpc,
   WsSubscribeWorktreeSetupRpc,
   WsWorktreeSetupCancelRpc,
   WsVcsPullRpc,

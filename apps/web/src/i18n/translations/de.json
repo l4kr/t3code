@@ -18585,6 +18585,56 @@
     " frei"
   ],
   "b1f5101e4ce5006d": "Wo T3 Code seine Daten und Worktrees speichert",
+  "5140896929043afa": "Merges und Releases konnten nicht abgerufen werden",
+  "c2b76459e5bd9381": "Nicht veröffentlichte Merges",
+  "02f3b4c5b244866d": "Merges und Releases abrufen",
+  "eb0e7477c372bc6f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " Merge"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " Merges"
+        ]
+      }
+    ]
+  ],
+  "eeaef89bd8fd8165": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " Merge seit ",
+          [
+            "tag"
+          ]
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " Merges seit ",
+          [
+            "tag"
+          ]
+        ]
+      }
+    ]
+  ],
+  "f9cb369367c8f71e": "Merges und Releases abrufen",
   "8ab1235557b08956": "Wähle, was angezeigt wird",
   "f3e7ef7251a8e6f4": "Zum Eingabefeld hinzugefügt",
   "14f9582ca9470f21": "Die Aufgabe steht im Eingabefeld. Lies sie durch und sende sie dann.",

@@ -8,6 +8,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { ThreadDetailsSkills } from "./ThreadDetailsSkills";
+import { ThreadDetailsMerges } from "./ThreadDetailsMerges";
 
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -196,6 +197,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           environment: density === "full" && visible.environment,
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
+          merges: offersGit && folderIsRepo && density !== "essential" && visible.merges,
           branch: offersGit && folderIsRepo && visible.branch,
           // Without a branch selector, linked pull requests still need somewhere to show.
           pullRequests: !(offersGit && folderIsRepo) && visible.branch,
@@ -248,6 +250,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 onUpdateScript={props.onUpdateProjectScript}
                 onDeleteScript={props.onDeleteProjectScript}
               />
+            ) : null,
+          merges:
+            show.merges && props.gitCwd ? (
+              <ThreadDetailsMerges environmentId={props.environmentId} cwd={props.gitCwd} />
             ) : null,
           branch:
             show.branch || show.pullRequests ? (

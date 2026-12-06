@@ -18602,6 +18602,56 @@
     " livres"
   ],
   "b1f5101e4ce5006d": "Onde o T3 Code guarda seus dados e worktrees",
+  "5140896929043afa": "Não foi possível buscar merges e lançamentos",
+  "c2b76459e5bd9381": "Merges não publicados",
+  "02f3b4c5b244866d": "Buscar merges e lançamentos",
+  "eb0e7477c372bc6f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " merge"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " merges"
+        ]
+      }
+    ]
+  ],
+  "eeaef89bd8fd8165": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " merge desde ",
+          [
+            "tag"
+          ]
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " merges desde ",
+          [
+            "tag"
+          ]
+        ]
+      }
+    ]
+  ],
+  "f9cb369367c8f71e": "Buscar merges e lançamentos",
   "8ab1235557b08956": "Escolha o que mostrar",
   "f3e7ef7251a8e6f4": "Adicionado ao editor de mensagens",
   "14f9582ca9470f21": "A tarefa está no editor de mensagens. Revise e envie.",
