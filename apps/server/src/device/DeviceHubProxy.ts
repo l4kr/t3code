@@ -245,7 +245,11 @@ const handler = Effect.gen(function* () {
     });
   }
   // Hosts with several upstreams (one per cloud session) route and authenticate requests themselves.
-  const routed = ready.upstream ? yield* ready.upstream(hubPath, upstreamSearch) : undefined;
+  const routed = ready.upstream
+    ? yield* ready.upstream(hubPath, upstreamSearch)
+    : ready.phoneUpstream
+      ? yield* ready.phoneUpstream(hubPath, upstreamSearch)
+      : undefined;
   if (routed === null) {
     return HttpServerResponse.text("Not Found", { status: 404 });
   }

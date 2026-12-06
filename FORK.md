@@ -19,6 +19,11 @@ here must appear there. In detail:
 - **No spell check**: Chromium's spellchecker and right-click spelling suggestions are turned off in
   desktop windows and preview tabs, and the web app disables spell check on its root document,
   composer, and form controls. Mobile keeps upstream's spell check.
+- **Physical iPhones and iPads**: the Device panel lists iPhones and iPads plugged into a Mac device
+  host beside its simulators, streams them live and takes taps, typing, Home and rotation. Xcode's
+  `devicectl` finds them; `pymobiledevice3`, installed on the Mac at the first open, streams and
+  drives them from its own process, which stops when no one is watching. The simulator settings
+  and tools stay hidden for them.
 - **Browser and device windows**: a browser tab or a simulator opens in its own window instead of
   the right panel or the floating player, and opening it again brings that window forward. The
   panel keeps its tabs as launchers. Closing the window hands a browser tab back to the main window,

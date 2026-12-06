@@ -38,7 +38,9 @@ export function DeviceWorkspace(props: {
   const capturing = useRef(false);
   const access = useDeviceHubAccess(props.environmentId, props.device.hostId);
   // Settings and tools run commands on the device's own machine, which Expo and Simlock do not expose.
-  const runsHostCommands = props.hostKind === "local" || props.hostKind === "ssh";
+  const runsHostCommands =
+    (props.hostKind === "local" || props.hostKind === "ssh") &&
+    !(props.device.physical && props.device.platform === "ios");
   const controls = useDeviceControls({
     ...props,
     access,
@@ -100,6 +102,7 @@ export function DeviceWorkspace(props: {
             renderControls={(view) => (
               <DeviceControlsRail
                 platform={props.device.platform}
+                physical={props.device.physical}
                 hostKind={props.hostKind}
                 handle={view.handle}
                 view={view}

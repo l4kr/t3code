@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Random from "effect/Random";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Schema from "effect/Schema";
@@ -25,6 +26,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ServerConfig from "../config.ts";
 import { releaseAgentDeviceSession } from "./AgentDeviceTarget.ts";
+import { makeApplePhones } from "./ApplePhones.ts";
 import * as DeviceHost from "./DeviceHost.ts";
 import { makeDeviceHubOperations } from "./DeviceHubOperations.ts";
 import { quoteRemoteArg, remoteDeviceEnvironment, remoteDeviceScript } from "./sshDeviceScript.ts";
@@ -323,6 +325,56 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
       ),
     );
 
+  const forwardArgs = [
+    ...baseSshArgs(targetFor(config), { batchMode: "yes" }),
+    ...identityArgs(config),
+    "-o",
+    "ExitOnForwardFailure=yes",
+    // A user's config could clear the -L forwards, which ssh would then never bind
+    // while still running the command that prints the marker.
+    "-o",
+    "ClearAllForwardings=no",
+    // Multiplexed clients exit after handing forwards to the master; own this connection.
+    "-o",
+    "ControlMaster=no",
+    "-o",
+    "ControlPath=none",
+    "-o",
+    "ControlPersist=no",
+    "-o",
+    "ServerAliveInterval=10",
+    "-o",
+    "ServerAliveCountMax=3",
+    "-T",
+  ];
+
+  const phones = yield* makeApplePhones({
+    hostId: config.id,
+    run,
+    launch: Effect.fn("SshDeviceHost.launchPhoneBridge")(function* (command, args, stdin) {
+      const port = yield* net.reserveLoopbackPort("127.0.0.1");
+      const remotePort = yield* Random.nextIntBetween(49_152, 65_535);
+      const child = yield* spawner.spawn(
+        ChildProcess.make(
+          ssh,
+          [
+            ...forwardArgs,
+            "-L",
+            `127.0.0.1:${port}:127.0.0.1:${remotePort}`,
+            config.target,
+            ...commandArgs(`exec ${[command, ...args].map(quoteRemoteArg).join(" ")}`),
+          ],
+          {
+            stdin: { stream: stdin(remotePort), endOnDone: false },
+            stdout: "pipe",
+            stderr: "ignore",
+          },
+        ),
+      );
+      return { child, origin: `http://127.0.0.1:${port}` };
+    }),
+  });
+
   const platformAvailability: DeviceHost.DeviceHost["Service"]["platformAvailability"] = (
     platform,
   ) =>
@@ -389,26 +441,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
         ChildProcess.make(
           ssh,
           [
-            ...baseSshArgs(targetFor(config), { batchMode: "yes" }),
-            ...identityArgs(config),
-            "-o",
-            "ExitOnForwardFailure=yes",
-            // A user's config could clear the -L forwards, which ssh would then never bind
-            // while still running the command that prints the marker.
-            "-o",
-            "ClearAllForwardings=no",
-            // Multiplexed clients exit after handing forwards to the master; own this connection.
-            "-o",
-            "ControlMaster=no",
-            "-o",
-            "ControlPath=none",
-            "-o",
-            "ControlPersist=no",
-            "-o",
-            "ServerAliveInterval=10",
-            "-o",
-            "ServerAliveCountMax=3",
-            "-T",
+            ...forwardArgs,
             "-L",
             `127.0.0.1:${hubPort}:127.0.0.1:${remote.hubPort}`,
             ...(remote.daemonPort === undefined
@@ -479,6 +512,12 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
         token: remote.hubToken,
         http,
         run,
+        phones: {
+          attach: phones.attach,
+          available: Effect.sync(() =>
+            summary.platforms.some((p) => p.platform === "ios" && p.available),
+          ),
+        },
         // Keep probing negative reports so tooling installed after connecting is still found.
         platformAvailable: (platform) =>
           Effect.suspend(() =>
@@ -502,6 +541,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
         : {}),
       helpers: remote.helpers,
       run,
+      phoneUpstream: phones.upstream,
     };
     for (const [baseUrl, route] of [
       [next.hub.origin, "/readyz"],
@@ -630,6 +670,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
     Effect.gen(function* () {
       stopped = true;
       ready = null;
+      yield* phones.stop;
       if (connectionScope) yield* Scope.close(connectionScope, Exit.void);
       connectionScope = null;
       if (activated) yield* provide(bootstrap(config, owner, "stop")).pipe(Effect.ignore);

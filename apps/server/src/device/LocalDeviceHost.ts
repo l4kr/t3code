@@ -39,6 +39,8 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { releaseAgentDeviceSession } from "./AgentDeviceTarget.ts";
+import { APPLE_PHONE_TOOL_VERSION, makeApplePhones } from "./ApplePhones.ts";
+import { appleSigningScript } from "./appleSigning.ts";
 import * as DeviceHost from "./DeviceHost.ts";
 import { makeDeviceHubOperations } from "./DeviceHubOperations.ts";
 import { deviceHubNodeArgs } from "./deviceHubNodeArgs.ts";
@@ -78,6 +80,10 @@ const AgentDeviceDaemonFile = Schema.Struct({
   version: Schema.optional(Schema.String),
 });
 const decodeDaemonFile = Schema.decodeUnknownEffect(Schema.fromJsonString(AgentDeviceDaemonFile));
+
+const decodeSigningEnvironment = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+);
 
 const decodeAgentDeviceFailure = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -587,6 +593,29 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     return yield* decodeDaemonFile(raw);
   });
 
+  const appleSigningEnvironment = Effect.fn("LocalDeviceHost.appleSigningEnvironment")(function* (
+    nodePath: string,
+  ) {
+    if (hostPlatform !== "darwin") return {};
+    return yield* runner
+      .run({
+        command: nodePath,
+        args: [
+          "-e",
+          `${appleSigningScript}console.log(JSON.stringify(appleSigningEnvironment(process.env)))`,
+        ],
+        env: yield* currentHostEnvironment,
+        timeout: Duration.seconds(15),
+        timeoutBehavior: "timedOutResult",
+      })
+      .pipe(
+        Effect.map((result) =>
+          Option.getOrElse(decodeSigningEnvironment(result.stdout), () => ({})),
+        ),
+        Effect.orElseSucceed(() => ({})),
+      );
+  });
+
   const startAgentDeviceDaemon = Effect.fn("LocalDeviceHost.startAgentDeviceDaemon")(function* (
     agentTool: Pick<DeviceToolPaths, "entryPath">,
     nodePath: string,
@@ -601,6 +630,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     const existing = yield* readDaemonFile().pipe(Effect.option);
     const daemonEnvironment: NodeJS.ProcessEnv = {
       ...(yield* currentHostEnvironment),
+      ...(yield* appleSigningEnvironment(nodePath)),
       AGENT_DEVICE_STATE_DIR: stateDir,
       AGENT_DEVICE_DAEMON_SERVER_MODE: "http",
       // Disable the five-minute idle timeout; the server owns shutdown.
@@ -930,6 +960,25 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
       Effect.catch((cause) => Effect.succeed({ stdout: "", stderr: String(cause), code: 127 })),
     );
 
+  const phones = yield* makeApplePhones({
+    hostId,
+    run,
+    installDir: path.join(config.baseDir, "tools", "pymobiledevice3", APPLE_PHONE_TOOL_VERSION),
+    launch: Effect.fn("LocalDeviceHost.launchPhoneBridge")(function* (command, args, stdin) {
+      const port = yield* net.reserveLoopbackPort("127.0.0.1");
+      const child = yield* spawner.spawn(
+        ChildProcess.make(command, args, {
+          cwd: workingDirectory,
+          env: yield* currentHostEnvironment,
+          stdin: { stream: stdin(port), endOnDone: false },
+          stdout: "pipe",
+          stderr: "ignore",
+        }),
+      );
+      return { child, origin: `http://127.0.0.1:${port}` };
+    }),
+  });
+
   const toReady = (running: RunningHost): DeviceHost.DeviceHostReady => ({
     hub: {
       origin: running.hub.origin,
@@ -941,6 +990,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
       token: running.hub.token,
       http: httpClient,
       run,
+      phones: { attach: phones.attach, available: Effect.succeed(hostPlatform === "darwin") },
       platformAvailable: (platform) =>
         platformAvailability(platform).pipe(Effect.map((availability) => availability.available)),
       avdsAvailable: currentSdk.pipe(Effect.map((sdk) => sdk.emulator)),
@@ -948,6 +998,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     }),
     nodePath: running.hub.nodePath,
     run,
+    phoneUpstream: phones.upstream,
     helpers: running.helpers,
     ...(running.agentDevice
       ? { releaseAgentSession: releaseAgentDeviceSession(httpClient, running.agentDevice) }
@@ -970,6 +1021,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
   const stop: DeviceHost.DeviceHost["Service"]["stop"] = startLock.withPermits(1)(
     Effect.gen(function* () {
       const running = yield* Ref.getAndSet(runningRef, null);
+      yield* phones.stop;
       // Hub cleanup waits for its exit unbounded; it must not strand the detached agent daemon.
       yield* Effect.all(
         [

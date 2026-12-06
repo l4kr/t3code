@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
+import { isApplePhoneId } from "./ApplePhones.ts";
 import type { DeviceHostReady } from "./DeviceHost.ts";
 
 type Runner = DeviceHostReady["run"];
@@ -183,7 +184,7 @@ export const runDeviceAction = Effect.fn("DeviceActions.run")(function* (
   platform: DevicePlatform,
   input: DeviceActionInput,
 ) {
-  if (!supportsAction(platform, input)) {
+  if (!supportsAction(platform, input) || isApplePhoneId(input.deviceId)) {
     return yield* new DeviceActionUnavailableError({
       operation: input.type,
       platform,
@@ -472,6 +473,7 @@ export const readDeviceDetail = Effect.fn("DeviceActions.readDetail")(function* 
   platform: DevicePlatform,
   deviceId: string,
 ): Effect.fn.Return<{ settings: DeviceSettings; foregroundApp: DeviceForegroundApp | null }> {
+  if (isApplePhoneId(deviceId)) return { settings: {}, foregroundApp: null };
   return platform === "ios"
     ? yield* readIos(ready, deviceId)
     : yield* readAndroid(ready.run, deviceId);

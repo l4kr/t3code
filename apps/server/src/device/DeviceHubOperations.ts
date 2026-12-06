@@ -19,6 +19,12 @@ import {
   parsePsTable,
   parseWindowsProcessTable,
 } from "../activity/deviceProcesses.ts";
+import {
+  type ApplePhones,
+  captureApplePhone,
+  isApplePhoneId,
+  listApplePhones,
+} from "./ApplePhones.ts";
 import type { DeviceHostReady, DeviceOperations, HostDevice } from "./DeviceHost.ts";
 import { deviceProcessTree, deviceRoots, orphanedSimulatorProcesses } from "./deviceForceStop.ts";
 
@@ -120,6 +126,7 @@ export const makeDeviceHubOperations = (options: {
   readonly avdsAvailable?: Effect.Effect<boolean>;
   /** On a Windows host, the PowerShell that lists its processes; taskkill ends them. */
   readonly windowsPowerShell?: string | undefined;
+  readonly phones?: Pick<ApplePhones, "attach"> & { readonly available: Effect.Effect<boolean> };
 }): DeviceOperations => {
   const { hostId, origin, run } = options;
   const { token } = options;
@@ -215,15 +222,24 @@ export const makeDeviceHubOperations = (options: {
     );
   });
 
+  const listPhones = Effect.gen(function* () {
+    if (!options.phones || !(yield* options.phones.available)) return [];
+    return yield* listApplePhones(run);
+  });
+
   const list: DeviceOperations["list"] = Effect.gen(function* () {
-    const listed = yield* fetchJson(
-      HttpClientRequest.get(`${origin}/api/devices`),
-      HubDeviceList,
-    ).pipe(
-      Effect.mapError(
-        (cause) => new DeviceOperationError({ operation: "list", reason: "request_failed", cause }),
-      ),
-      Effect.timeoutOption(Duration.seconds(LIST_TIMEOUT_SECONDS)),
+    const [listed, phones] = yield* Effect.all(
+      [
+        fetchJson(HttpClientRequest.get(`${origin}/api/devices`), HubDeviceList).pipe(
+          Effect.mapError(
+            (cause) =>
+              new DeviceOperationError({ operation: "list", reason: "request_failed", cause }),
+          ),
+          Effect.timeoutOption(Duration.seconds(LIST_TIMEOUT_SECONDS)),
+        ),
+        listPhones,
+      ],
+      { concurrency: "unbounded" },
     );
     if (Option.isNone(listed)) {
       return {
@@ -235,7 +251,7 @@ export const makeDeviceHubOperations = (options: {
       };
     }
     const hubList = listed.value;
-    const devices: Array<HostDevice> = [...hubList.simulators, ...hubList.emulators];
+    const devices: Array<HostDevice> = [...phones, ...hubList.simulators, ...hubList.emulators];
     const androidAvailable = yield* options.platformAvailable("android");
     const avdsAvailable =
       androidAvailable && (yield* options.avdsAvailable ?? Effect.succeed(true));
@@ -543,9 +559,11 @@ export const makeDeviceHubOperations = (options: {
   );
 
   const attach: DeviceOperations["attach"] = (device) =>
-    device.platform === "ios"
-      ? attachIosStream(device.id, "open").pipe(Effect.asVoid)
-      : Effect.void;
+    device.platform !== "ios"
+      ? Effect.void
+      : options.phones && isApplePhoneId(device.id)
+        ? options.phones.attach(device)
+        : attachIosStream(device.id, "open").pipe(Effect.asVoid);
 
   const shutdown: DeviceOperations["shutdown"] = Effect.fn("DeviceHubOperations.shutdown")(
     function* (device) {
@@ -618,7 +636,7 @@ export const makeDeviceHubOperations = (options: {
     },
   );
 
-  const screenshot: DeviceOperations["screenshot"] = (device) =>
+  const hubScreenshot: DeviceOperations["screenshot"] = (device) =>
     httpClient
       .execute(
         HttpClientRequest.post(
@@ -842,7 +860,8 @@ export const makeDeviceHubOperations = (options: {
     boot,
     attach,
     shutdown,
-    screenshot,
+    screenshot: (device) =>
+      isApplePhoneId(device.id) ? captureApplePhone(run, device.id) : hubScreenshot(device),
     ensureStopped,
     reapOrphans,
     create,

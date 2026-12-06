@@ -4,6 +4,7 @@ import {
   createDeviceStreamClient,
   AvccDemuxer,
   avcCodecString,
+  hevcCodecString,
   parseSemuPacket,
   scanAccessUnit,
 } from "./stream.ts";
@@ -35,6 +36,17 @@ describe("AvccDemuxer", () => {
     expect(chunks.map((chunk) => chunk.type)).toEqual(["description", "keyframe", "delta"]);
     expect(Array.from(chunks[0]!.payload)).toEqual([1, 0x64, 0x00, 0x1f]);
     expect(Array.from(chunks[1]!.payload)).toEqual([9, 9, 9]);
+  });
+
+  it("derives the WebCodecs codec string a physical iPhone's hvcC record describes", () => {
+    const record = new Uint8Array([
+      1, 1, 0x60, 0, 0, 0, 0xb0, 0, 0, 0, 0, 0, 150, 0xf0, 0, 0xfc, 0xfd, 0xf8, 0xf8, 0, 0, 0x0b, 3,
+    ]);
+    expect(hevcCodecString(record)).toBe("hev1.1.6.L150.B0");
+    expect(hevcCodecString(record.subarray(0, 4))).toBe("hev1.1.6.L150.B0");
+    expect(hevcCodecString(new Uint8Array([1, 0x62, 0x20, 0, 0, 0, 0x90, 0, 1, 0, 0, 0, 93]))).toBe(
+      "hev1.A2.4.H93.90.0.1",
+    );
   });
 });
 
@@ -278,9 +290,9 @@ function recoveryFixture(
     static isConfigSupported = vi.fn(async () => ({ supported: true }));
     state = "unconfigured";
     decodeQueueSize = 0;
-    configure() {
+    configure = vi.fn((_config: VideoDecoderConfig) => {
       this.state = "configured";
-    }
+    });
     reset = vi.fn(() => {
       this.state = "unconfigured";
       this.decodeQueueSize = 0;
@@ -429,6 +441,26 @@ describe("shared device stream readiness and recovery", () => {
       [0x03, { type: "begin", x: 0.25, y: 0.5 }],
       [0x04, { button: "back" }],
     ]);
+    client.stop();
+  });
+
+  it("decodes a physical iPhone's HEVC stream", async () => {
+    const { client, fetch, videoBodies, decoders } = recoveryFixture("ios", false);
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch.mock.calls.some(([url]) => url.includes("stream.avcc"))).toBe(true);
+    videoBodies[0]!.enqueue(
+      new Uint8Array([
+        ...envelope(32, [1, 1, 0x60, 0, 0, 0, 0xb0, 0, 0, 0, 0, 0, 150]),
+        ...envelope(0, []),
+        ...envelope(2, [2]),
+      ]),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(decoders[0]!.configure).toHaveBeenCalledWith(
+      expect.objectContaining({ codec: "hev1.1.6.L150.B0" }),
+    );
+    expect(decoders[0]!.decode).toHaveBeenCalledOnce();
     client.stop();
   });
 

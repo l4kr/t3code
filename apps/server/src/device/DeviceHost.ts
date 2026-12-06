@@ -5,6 +5,7 @@ import type {
   DeviceHostSummary,
   DeviceOperationError,
   DevicePlatform,
+  DevicePlatformUnavailableError,
   DevicePlatformAvailability,
   DeviceSummary,
 } from "@t3tools/contracts";
@@ -128,7 +129,9 @@ export interface DeviceOperations {
     context?: DeviceOpenContext,
   ) => Effect.Effect<string, DeviceOperationError | DeviceBootError | DeviceHostUnavailableError>;
   /** Prepares the stream of a device that is already booted. */
-  readonly attach: (device: HostDevice) => Effect.Effect<void, DeviceOperationError>;
+  readonly attach: (
+    device: HostDevice,
+  ) => Effect.Effect<void, DeviceOperationError | DevicePlatformUnavailableError>;
   readonly shutdown: (device: {
     readonly id: string;
     readonly platform: DevicePlatform;
@@ -210,6 +213,10 @@ export interface DeviceHostReady {
     hubPath: string,
     search: URLSearchParams,
   ) => Effect.Effect<HubUpstream | null>;
+  readonly phoneUpstream?: (
+    hubPath: string,
+    search: URLSearchParams,
+  ) => Effect.Effect<HubUpstream | null | undefined>;
 }
 
 export interface DeviceHostAgentReady extends DeviceHostReady {

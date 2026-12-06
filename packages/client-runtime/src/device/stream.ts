@@ -207,6 +207,25 @@ export function avcCodecString(bytes: Uint8Array): string {
   return `avc1.${hex(bytes[1]!)}${hex(bytes[2]!)}${hex(bytes[3]!)}`;
 }
 
+export function hevcCodecString(bytes: Uint8Array): string {
+  if (bytes.length < 13) return "hev1.1.6.L150.B0";
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const profileSpace = ["", "A", "B", "C"][bytes[1]! >> 6]!;
+  const tier = (bytes[1]! & 0x20) === 0 ? "L" : "H";
+  let compatibility = 0;
+  for (let bit = 0; bit < 32; bit++)
+    compatibility = compatibility * 2 + ((view.getUint32(2, false) >>> bit) & 1);
+  const constraints = [...bytes.subarray(6, 12)];
+  while (constraints.length > 0 && constraints.at(-1) === 0) constraints.pop();
+  return [
+    "hev1",
+    `${profileSpace}${bytes[1]! & 0x1f}`,
+    compatibility.toString(16).toUpperCase(),
+    `${tier}${bytes[12]!}`,
+    ...constraints.map((byte) => byte.toString(16).toUpperCase()),
+  ].join(".");
+}
+
 export function parseSemuPacket(raw: ArrayBuffer): {
   readonly data: Uint8Array;
   readonly isKey: boolean | null;
@@ -260,7 +279,7 @@ export function scanAccessUnit(buf: Uint8Array): { isKey: boolean; sps: Uint8Arr
 }
 
 export type AvccChunk = {
-  readonly type: "description" | "keyframe" | "delta" | "seed" | "end";
+  readonly type: "description" | "hevcDescription" | "keyframe" | "delta" | "seed" | "end";
   readonly payload: Uint8Array;
 };
 
@@ -271,6 +290,7 @@ const AVCC_TAGS: Record<number, AvccChunk["type"] | undefined> = {
   4: "seed",
   // Simlock's final frame on a lease that ended, carrying `{ reason }`.
   7: "end",
+  32: "hevcDescription",
 };
 
 export class AvccDemuxer {
@@ -805,13 +825,15 @@ export function createDeviceStreamClient(
                 })
                 .catch(() => {});
               break;
-            case "description": {
+            case "description":
+            case "hevcDescription": {
               awaitingKeyframe = true;
+              const codec =
+                chunk.type === "description"
+                  ? avcCodecString(chunk.payload)
+                  : hevcCodecString(chunk.payload);
               const configured = await configureDecoder(
-                {
-                  codec: avcCodecString(chunk.payload),
-                  description: chunk.payload,
-                },
+                { codec, description: chunk.payload },
                 isCurrent,
               );
               if (!isCurrent()) return;
@@ -822,14 +844,14 @@ export function createDeviceStreamClient(
                   setStatus(
                     "error",
                     resolve(
-                      msg`This browser cannot decode this device's ${{ codec: avcCodecString(chunk.payload) }} stream.`,
+                      msg`This browser cannot decode this device's ${{ codec }} stream.`,
                     ),
                   );
                 else if (target.videoOnly)
                   setStatus(
                     "error",
                     resolve(
-                      msg`This browser cannot decode the Duo panel's ${{ codec: avcCodecString(chunk.payload) }} stream.`,
+                      msg`This browser cannot decode the Duo panel's ${{ codec }} stream.`,
                     ),
                   );
                 else fallBackToMjpeg();

@@ -37,6 +37,7 @@ import type { DeviceControls } from "./useDeviceControls";
 
 export function DeviceControlsRail(props: {
   platform: DevicePlatform;
+  physical: boolean;
   hostKind: DeviceHostSummary["kind"] | undefined;
   handle: DeviceStreamHandle | null;
   view: DeviceViewControls;
@@ -53,7 +54,9 @@ export function DeviceControlsRail(props: {
   const popupSide = "left";
   const settings = controls.detail?.settings;
   const inputDisabled = !handle?.inputConnected;
-  const runsHostCommands = props.hostKind === "local" || props.hostKind === "ssh";
+  const runsHostCommands =
+    (props.hostKind === "local" || props.hostKind === "ssh") &&
+    !(props.physical && props.platform === "ios");
   const nextAppearance = settings?.appearance === "dark" ? "light" : "dark";
   const gt = useGT();
   const m = useMessages();
@@ -235,11 +238,15 @@ export function DeviceControlsRail(props: {
               <X />
               <T>Close device panel</T>
             </MenuItem>
-            <MenuSeparator />
-            <MenuItem variant="destructive" onClick={props.onPowerOff}>
-              <Power />
-              {props.hostKind === "simlock" ? gt`Return device to the pool` : gt`Power off device`}
-            </MenuItem>
+            {props.physical ? null : (
+              <>
+                <MenuSeparator />
+                <MenuItem variant="destructive" onClick={props.onPowerOff}>
+                  <Power />
+                  {props.hostKind === "simlock" ? gt`Return device to the pool` : gt`Power off device`}
+                </MenuItem>
+              </>
+            )}
           </MenuPopup>
         </Menu>
         <RailDivider />

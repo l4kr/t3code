@@ -1,3 +1,4 @@
+import { appleSigningScript } from "./appleSigning.ts";
 import { deviceToolMaintenanceScript } from "./deviceToolMaintenance.ts";
 import { AGENT_DEVICE_VERSION, DEVICE_HUB_VERSION } from "./DeviceToolchain.ts";
 
@@ -30,6 +31,7 @@ const hubVersion = ${JSON.stringify(DEVICE_HUB_VERSION)};
 const agentVersion = ${JSON.stringify(AGENT_DEVICE_VERSION)};
 ` +
   deviceToolMaintenanceScript +
+  appleSigningScript +
   String.raw`
 const fs = require('node:fs');
 const path = require('node:path');
@@ -107,6 +109,27 @@ async function acquireLock(lock, complete = () => false) {
     }
   }
 }
+const launchInLoginSession = async (args, env, waitForLaunch) => {
+  const domain = 'gui/' + process.getuid();
+  if (run('launchctl', ['print', domain]).status !== 0) return false;
+  const label = 'codes.t3.agent-device.' + owner;
+  const file = path.join(state, 'agent-device.plist');
+  const text = value => '<string>' + value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</string>';
+  const key = name => '<key>' + name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</key>';
+  fs.writeFileSync(file, '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>' + key('Label') + text(label)
+    + key('ProgramArguments') + '<array>' + args.map(text).join('') + '</array>'
+    + key('EnvironmentVariables') + '<dict>' + Object.entries(env).filter(([, value]) => value !== undefined).map(([name, value]) => key(name) + text(value)).join('') + '</dict>'
+    + key('WorkingDirectory') + text(state) + key('RunAtLoad') + '<true/>' + key('AbandonProcessGroup') + '<true/></dict></plist>', { mode: 0o600 });
+  try {
+    run('launchctl', ['bootout', domain + '/' + label]);
+    if (run('launchctl', ['bootstrap', domain, file]).status !== 0) return false;
+    await waitForLaunch();
+    return true;
+  } finally {
+    run('launchctl', ['bootout', domain + '/' + label]);
+    fs.rmSync(file, { force: true });
+  }
+};
 async function install(name, version, entry) {
   const dir = path.join(root, 'tools', name + '@' + version);
   const file = path.join(dir, 'node_modules', name, entry);
@@ -253,9 +276,15 @@ async function install(name, version, entry) {
   }
   if (!daemon) {
     fs.rmSync(daemonFile, { force: true });
-    const env = { ...process.env, AGENT_DEVICE_STATE_DIR: state, AGENT_DEVICE_DAEMON_SERVER_MODE: 'http', AGENT_DEVICE_DAEMON_IDLE_TIMEOUT_MS: '0', AGENT_DEVICE_NO_UPDATE_NOTIFIER: '1' };
+    const env = { ...process.env, ...appleSigningEnvironment(process.env), AGENT_DEVICE_STATE_DIR: state, AGENT_DEVICE_DAEMON_SERVER_MODE: 'http', AGENT_DEVICE_DAEMON_IDLE_TIMEOUT_MS: '0', AGENT_DEVICE_NO_UPDATE_NOTIFIER: '1' };
     delete env.AGENT_DEVICE_DAEMON_BASE_URL; delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN; delete env.AGENT_DEVICE_CONFIG;
-    run(process.execPath, [agentEntry, 'devices', '--json'], { env });
+    const launch = [process.execPath, agentEntry, 'devices', '--json'];
+    const waitForDaemon = async () => {
+      const deadline = Date.now() + 60000;
+      while (!read(daemonFile) && Date.now() < deadline) await sleep(200);
+    };
+    if (!env.AGENT_DEVICE_IOS_TEAM_ID || !await launchInLoginSession(launch, env, waitForDaemon))
+      run(launch[0], launch.slice(1), { env });
     daemon = read(daemonFile);
   }
   if (!daemon || !await healthy(daemon.httpPort, '/health')) throw Error('agent-device daemon did not become ready in ' + state);

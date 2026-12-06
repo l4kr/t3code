@@ -1,6 +1,6 @@
 # Devices
 
-Stream and interact with live iOS Simulators, Android Emulators, and physical Android devices right beside a thread, and let agents inspect and drive them via `device_*` tools and the `agent-device` CLI.
+Stream and interact with live iOS Simulators, Android Emulators, and physical iPhones, iPads, and Android devices right beside a thread, and let agents inspect and drive them via `device_*` tools and the `agent-device` CLI.
 
 ## Open a device
 
@@ -17,6 +17,7 @@ Devices run on the environment's server machine (or an SSH/Simlock device host):
 
 - **iOS Simulators**: macOS with Xcode.
 - **Android Emulators**: Android SDK Platform-Tools, Android Emulator, Command-line Tools (latest), an AVD created in Android Studio, and `ffmpeg` with `libx264` on `PATH` (or `SERVE_EMU_FFMPEG`). Set `ANDROID_HOME` for custom SDK paths.
+- **Physical iPhones and iPads**: macOS with Xcode 27 and iOS 27 or later, connected by cable, trusted by the Mac, with Developer Mode on. The first open installs a screen-sharing helper on the Mac. Agents also need an Apple Development certificate on that Mac.
 - **Physical Android devices**: SDK Platform-Tools only (no `ffmpeg`). Enable **USB debugging** (and **USB debugging (Security settings)** on Xiaomi devices), or pair wirelessly via `adb pair <addr>:<pairing-port>` then `adb connect <addr>:<port>`.
 
 Restart the environment server after installing SDK tools or changing `PATH` / `SERVE_EMU_FFMPEG`.

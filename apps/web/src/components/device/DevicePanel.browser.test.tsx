@@ -236,6 +236,33 @@ describe("DevicePanel opening from elsewhere", () => {
   });
 });
 
+describe("DevicePanel physical iPhones", () => {
+  it("shows a plugged-in iPhone above the simulators under iOS Devices", async () => {
+    setup();
+    const plugged = {
+      ...phone,
+      id: "00008110-00060C6A0EC0401E",
+      name: "Plugged iPhone",
+      booted: true,
+      physical: true,
+    } as const;
+    currentState = { ...deviceState, devices: [phone, plugged] };
+    await using screen = await render(devicePanel(threadA), { container });
+
+    await expect
+      .element(screen.getByRole("heading", { name: "iOS Devices", exact: true }))
+      .toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Open Plugged iPhone" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Stop Plugged iPhone" }))
+      .not.toBeInTheDocument();
+    const names = [...container.querySelectorAll("section .truncate.font-medium")].map(
+      (element) => element.textContent,
+    );
+    expect(names).toEqual(["Plugged iPhone", "Phone"]);
+  });
+});
+
 describe("DevicePanel stopping devices", () => {
   const tablet = { ...phone, id: "tablet", name: "Tablet", booted: true } as const;
   const usbPhone = {
