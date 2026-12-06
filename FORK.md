@@ -50,6 +50,14 @@ here must appear there. In detail:
   thread. `MachineActivity` samples the tree through
   `ResourceTelemetry` and finds devices itself (`launchd_sim` per UDID, `qemu-system-*` per AVD);
   _Stop_ only acts on a device it finds running.
+- **Simulator and emulator lifecycle**: simulators and emulators T3 Code boots stay on only while a
+  thread is actively using them or the user has them open, shutting down after 15 minutes idle or
+  2 minutes after the last tab closes or the thread settles (`DeviceLifecycle`, `DeviceOwnership`
+  in `owned-devices.json`). Devices the user booted themselves stay on. `device_close` with
+  `shutdown` fails with a reason instead of silently succeeding, force-stops hung shutdowns after
+  60 seconds, and reaps orphaned iOS runtime processes. Simulators and emulators created through
+  `device_open` `create` are deleted once every thread that used them passes its settled-retention
+  period.
 - **No telemetry**. Nothing is sent to `ingest.t3.codes`: `AnalyticsService.layer` records nothing,
   whatever the environment says. Agent feedback is gone: the server keeps its mode off, so agents get
   no feedback tools or instructions, Labs no longer offers it, and `t3 feedback` is removed. T3

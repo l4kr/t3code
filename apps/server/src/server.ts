@@ -38,6 +38,7 @@ import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as AutoUpdate from "./autoUpdate/AutoUpdate.ts";
 import * as MachineActivity from "./activity/MachineActivity.ts";
+import * as DeviceLifecycle from "./device/DeviceLifecycle.ts";
 import * as ServerConfig from "./config.ts";
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -750,6 +751,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadPullRequestWorker,
   KeepAwake.layer,
   MachineActivity.layer.pipe(Layer.provide(layerResourceDiagnostics)),
+  DeviceLifecycle.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {

@@ -596,6 +596,20 @@ const fakeHost = (
         }),
       attach: () => Effect.void,
       shutdown: (device) => Effect.sync(() => void booted.set(device.id, false)),
+      create: (input) =>
+        Effect.sync(() => {
+          const created = `CCCCCCCC-CCCC-4CCC-8CCC-${String(devices.length).padStart(12, "0")}`;
+          devices.push({
+            hostId: id,
+            id: created,
+            name: input.name,
+            platform: input.platform,
+            version: input.platform === "ios" ? "iOS 26.0" : "Android 15",
+            booted: false,
+            physical: false,
+          });
+          return created;
+        }),
       screenshot: (device) =>
         Effect.succeed(
           world.deviceInvalidCapture

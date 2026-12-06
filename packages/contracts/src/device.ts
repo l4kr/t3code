@@ -247,6 +247,8 @@ export const DeviceSession = Schema.Struct({
   deviceId: DeviceId,
   platform: DevicePlatform,
   openedAt: Schema.String,
+  /** A device the user opened stays on until they close it; an agent's goes when it idles. */
+  openedBy: Schema.optional(Schema.Literals(["user", "agent"])),
 });
 export type DeviceSession = typeof DeviceSession.Type;
 
@@ -558,6 +560,17 @@ export class DeviceNotFoundError extends Schema.TaggedError<DeviceNotFoundError>
   }
 }
 
+export class DeviceInUseError extends Schema.TaggedError<DeviceInUseError>()("DeviceInUseError", {
+  hostId: DeviceHostId,
+  deviceId: DeviceId,
+  threadIds: Schema.Array(ThreadId),
+}) {
+  override get message(): string {
+    const count = this.threadIds.length;
+    return `Device ${this.deviceId} is open in ${count} other thread${count === 1 ? "" : "s"}, so it stays on. Close it here without shutdown; T3 Code turns it off once no thread needs it.`;
+  }
+}
+
 export class DeviceBootError extends Schema.TaggedError<DeviceBootError>()("DeviceBootError", {
   hostId: DeviceHostId,
   deviceId: DeviceId,
@@ -627,6 +640,7 @@ export const DeviceError = Schema.Union([
   DeviceHostUnavailableError,
   DevicePlatformUnavailableError,
   DeviceNotFoundError,
+  DeviceInUseError,
   DeviceBootError,
   DeviceOperationError,
   DeviceActionUnavailableError,
@@ -654,6 +668,21 @@ export const DeviceToolOpenInput = Schema.Struct({
   ),
   hostId: Schema.optional(
     DeviceHostId.annotate({ description: "Host from `device_list`. Default local." }),
+  ),
+  create: Schema.optional(
+    Schema.Struct({
+      model: Schema.String.annotate({
+        description: 'Such as "iPad Pro 13-inch (M5)", or AVD device "pixel_9".',
+      }),
+      runtime: Schema.optional(
+        Schema.String.annotate({
+          description: "iOS runtime, or Android system image (required).",
+        }),
+      ),
+    }).annotate({
+      description:
+        "New device for this thread instead of `deviceId`; T3 deletes it with the thread.",
+    }),
   ),
 });
 export type DeviceToolOpenInput = typeof DeviceToolOpenInput.Type;
@@ -722,6 +751,7 @@ export const DeviceToolError = Schema.Union([
   DeviceHostUnavailableError,
   DevicePlatformUnavailableError,
   DeviceNotFoundError,
+  DeviceInUseError,
   DeviceBootError,
   DeviceOperationError,
   DeviceActionUnavailableError,

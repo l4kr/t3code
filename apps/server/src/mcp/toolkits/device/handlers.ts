@@ -261,14 +261,36 @@ const handlers = {
         });
       }
       const hostId = yield* resolveHostId(state.hosts, input.hostId);
-      const target = yield* pickDevice(state, { ...input, hostId });
-      // Resolve consent and agent connectivity before booting or registering a session.
-      if (!(yield* devices.agentReadinessIfSupported(target.hostId))) {
+      const { create } = input;
+      if (create && input.deviceId !== undefined)
         return yield* new DeviceToolUnavailableError({
-          reason:
-            "Agent device access requires enabled device support, agent access, and an available simulator platform on this host.",
+          reason: "Pass deviceId to open a device, or create to make a new one, not both.",
         });
-      }
+      const agentReady = (target: DeviceHostId) =>
+        devices.agentReadinessIfSupported(target).pipe(
+          Effect.flatMap((ready) =>
+            ready
+              ? Effect.void
+              : Effect.fail(
+                  new DeviceToolUnavailableError({
+                    reason:
+                      "Agent device access requires enabled device support, agent access, and an available simulator platform on this host.",
+                  }),
+                ),
+          ),
+        );
+      // Resolve consent and agent connectivity before creating, booting or registering a session.
+      if (create) yield* agentReady(hostId ?? LOCAL_DEVICE_HOST_ID);
+      const target = create
+        ? yield* devices.create({
+            threadId: scope.thread.threadId,
+            hostId,
+            platform: input.platform ?? "ios",
+            model: create.model,
+            runtime: create.runtime,
+          })
+        : yield* pickDevice(state, { ...input, hostId });
+      if (!create) yield* agentReady(target.hostId);
       const session = yield* devices.open(
         {
           threadId: scope.thread.threadId,
@@ -276,7 +298,7 @@ const handlers = {
           deviceId: target.id,
           platform: target.platform,
         },
-        { workspaceRoot: yield* threadWorkspaceRoot(scope.thread.threadId) },
+        { workspaceRoot: yield* threadWorkspaceRoot(scope.thread.threadId), openedBy: "agent" },
       );
       const after = yield* devices.state;
       const device =
@@ -379,6 +401,18 @@ const handlers = {
               .locateSession({ threadId: scope.thread.threadId, deviceId, hostId: inputHostId })
               .pipe(mapLocateErrors);
       const hostId = Option.isSome(open) ? open.value.hostId : inputHostId;
+      if (input.shutdown && Option.isNone(open)) {
+        if (
+          deviceId === undefined &&
+          (yield* devices.sessionsForThread(scope.thread.threadId)).length === 0
+        )
+          return yield* new DeviceToolUnavailableError({
+            reason:
+              "No device is open in this thread, so nothing was turned off. Pass deviceId to turn off one from device_list.",
+          });
+        // A device this thread never opened may not be in the last listing.
+        if (deviceId !== undefined) yield* devices.list;
+      }
       yield* devices.close({
         threadId: scope.thread.threadId,
         ...(hostId === undefined ? {} : { hostId }),

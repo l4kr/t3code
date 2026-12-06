@@ -82,6 +82,8 @@ export type HostDevice = Omit<DeviceSummary, "hostId">;
 /** Where a device is being opened from, for hosts whose devices depend on the project. */
 export interface DeviceOpenContext {
   readonly workspaceRoot?: string | undefined;
+  /** Who asked for the device. Defaults to the user. */
+  readonly openedBy?: "user" | "agent" | undefined;
 }
 
 export type AgentDaemonEndpoint = Pick<AgentDeviceEndpoint, "baseUrl" | "token">;
@@ -132,6 +134,34 @@ export interface DeviceOperations {
     readonly platform: DevicePlatform;
   }) => Effect.Effect<void, DeviceOperationError>;
   readonly screenshot: (device: HostDevice) => Effect.Effect<Uint8Array, DeviceOperationError>;
+  /**
+   * Confirms a device is off by its processes, killing them when they outlive `graceMs`.
+   * Fails when they cannot be listed or survive the kill. Hosts without local processes omit it.
+   */
+  readonly ensureStopped?: (
+    device: { readonly id: string; readonly platform: DevicePlatform; readonly name?: string },
+    graceMs: number,
+  ) => Effect.Effect<{ readonly killed: number }, DeviceOperationError>;
+  /** Identifies the device's current boot, null when it is off or cannot be told apart. */
+  readonly instance?: (device: {
+    readonly id: string;
+    readonly platform: DevicePlatform;
+    readonly name?: string;
+  }) => Effect.Effect<string | null, DeviceOperationError>;
+  /** Kills simulator runtime processes whose simulator died; returns how many. */
+  readonly reapOrphans?: Effect.Effect<number, DeviceOperationError>;
+  /** Creates a simulator of `model` named `name`, on the newest runtime unless one is named. */
+  readonly create?: (input: {
+    readonly platform: DevicePlatform;
+    readonly name: string;
+    readonly model: string;
+    readonly runtime?: string | undefined;
+  }) => Effect.Effect<string, DeviceOperationError>;
+  /** Deletes a device and all its data. */
+  readonly remove?: (device: {
+    readonly id: string;
+    readonly platform: DevicePlatform;
+  }) => Effect.Effect<void, DeviceOperationError>;
   /**
    * For hosts that run one agent-device daemon per device instead of one per
    * host. `agentDeviceId` is the id agent-device selects the device by, when

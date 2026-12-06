@@ -4,19 +4,33 @@ import {
   DeviceOperationError,
   type DevicePlatform,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 
+import {
+  PS_ARGS,
+  WINDOWS_EMULATOR_SCRIPT,
+  parsePsTable,
+  parseWindowsProcessTable,
+} from "../activity/deviceProcesses.ts";
 import type { DeviceHostReady, DeviceOperations, HostDevice } from "./DeviceHost.ts";
+import { deviceProcessTree, deviceRoots, orphanedSimulatorProcesses } from "./deviceForceStop.ts";
 
 const BOOT_TIMEOUT = Duration.minutes(3);
 const SCREENSHOT_TIMEOUT = Duration.seconds(20);
 // The hub's Android shutdown waits up to 30 s for the emulator to leave adb after the kill.
 const ANDROID_SHUTDOWN_TIMEOUT = Duration.seconds(45);
 const ADB_DEVICES_TIMEOUT = Duration.seconds(10);
+// A thrashing Mac can take this long just to list its processes.
+const PROCESS_LIST_TIMEOUT_MS = 30_000;
+const PROCESS_TABLE_BYTES = 16 * 1024 * 1024;
+const KILL_CONFIRM_TIMEOUT = Duration.seconds(10);
+const POLL_INTERVAL = Duration.millis(500);
 // Let the hub's 30 s simctl timeout report its cause first.
 const LIST_TIMEOUT_SECONDS = 40;
 // expo-device-hub 0.19.1 reports a failed simulator listing only as text; its error ids are hashes.
@@ -84,6 +98,8 @@ export const makeDeviceHubOperations = (options: {
   readonly platformAvailable: (platform: DevicePlatform) => Effect.Effect<boolean>;
   /** Gates listing AVDs, which the hub does not report until they boot. Phones need only adb. */
   readonly avdsAvailable?: Effect.Effect<boolean>;
+  /** On a Windows host, the PowerShell that lists its processes; taskkill ends them. */
+  readonly windowsPowerShell?: string | undefined;
 }): DeviceOperations => {
   const { hostId, origin, run } = options;
   const { token } = options;
@@ -426,5 +442,201 @@ export const makeDeviceHubOperations = (options: {
         Effect.withSpan("DeviceHubOperations.screenshot"),
       );
 
-  return { list, boot, attach, shutdown, screenshot };
+  const processFailure = (operation: string, cause: unknown, exitCode?: number) =>
+    new DeviceOperationError({
+      operation,
+      reason: "command_failed",
+      ...(exitCode === undefined ? {} : { exitCode }),
+      cause,
+    });
+
+  const { windowsPowerShell } = options;
+  const listProcesses = (
+    windowsPowerShell !== undefined
+      ? run(
+          windowsPowerShell,
+          ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_EMULATOR_SCRIPT],
+          { timeoutMs: PROCESS_LIST_TIMEOUT_MS, maxOutputBytes: PROCESS_TABLE_BYTES },
+        ).pipe(
+          Effect.map((result) => ({ ...result, rows: parseWindowsProcessTable(result.stdout) })),
+        )
+      : run("ps", PS_ARGS, {
+          timeoutMs: PROCESS_LIST_TIMEOUT_MS,
+          maxOutputBytes: PROCESS_TABLE_BYTES,
+        }).pipe(Effect.map((result) => ({ ...result, rows: parsePsTable(result.stdout) })))
+  ).pipe(
+    Effect.flatMap((result) =>
+      result.code === 0
+        ? Effect.succeed(result.rows)
+        : Effect.fail(processFailure("list device processes", result.stderr, result.code)),
+    ),
+  );
+
+  const kill = (pids: ReadonlyArray<number>) =>
+    pids.length === 0
+      ? Effect.void
+      : (windowsPowerShell !== undefined
+          ? run("taskkill", ["/F", "/T", ...pids.flatMap((pid) => ["/PID", String(pid)])])
+          : run("kill", ["-9", ...pids.map(String)])
+        ).pipe(
+          Effect.flatMap((result) =>
+            // kill exits 1 when some pids already exited, which is the outcome wanted.
+            result.code === 0 || result.code === 1
+              ? Effect.void
+              : Effect.fail(processFailure("kill device processes", result.stderr, result.code)),
+          ),
+        );
+
+  const reapOrphans: Effect.Effect<number, DeviceOperationError> =
+    windowsPowerShell !== undefined
+      ? Effect.succeed(0)
+      : Effect.gen(function* () {
+          const orphans = orphanedSimulatorProcesses(yield* listProcesses);
+          yield* kill(orphans);
+          if (orphans.length > 0)
+            yield* Effect.logInfo("Reaped orphaned simulator runtime processes", {
+              hostId,
+              count: orphans.length,
+            });
+          return orphans.length;
+        }).pipe(Effect.withSpan("DeviceHubOperations.reapOrphans"));
+
+  const ensureStopped: NonNullable<DeviceOperations["ensureStopped"]> = Effect.fn(
+    "DeviceHubOperations.ensureStopped",
+  )(function* (device, graceMs) {
+    // The deadline counts listing time too, which on a thrashing host can be most of it.
+    const deadline = (yield* Clock.currentTimeMillis) + graceMs;
+    let rows = yield* listProcesses;
+    let roots = deviceRoots(rows, device);
+    while (roots.length > 0 && (yield* Clock.currentTimeMillis) < deadline) {
+      yield* Effect.sleep(POLL_INTERVAL);
+      rows = yield* listProcesses;
+      roots = deviceRoots(rows, device);
+    }
+    if (device.platform === "android" && roots.length > 1)
+      return yield* processFailure(
+        "force shutdown",
+        `${roots.length} emulators match ${device.id}, so none was stopped. Stop it with adb -s ${device.id} emu kill.`,
+      );
+    let killed = 0;
+    if (roots.length > 0) {
+      const tree = windowsPowerShell !== undefined ? roots : deviceProcessTree(rows, roots);
+      yield* Effect.logWarning("Device did not stop; killing its processes", {
+        hostId,
+        deviceId: device.id,
+        processes: tree.length,
+      });
+      yield* kill(tree);
+      killed = tree.length;
+      const survivors = yield* listProcesses.pipe(
+        Effect.map((latest) => deviceRoots(latest, device)),
+        Effect.repeat({
+          until: (left) => left.length === 0,
+          schedule: Schedule.spaced(POLL_INTERVAL),
+        }),
+        Effect.timeoutOption(KILL_CONFIRM_TIMEOUT),
+      );
+      if (Option.isNone(survivors) || survivors.value.length > 0)
+        return yield* processFailure(
+          "force shutdown",
+          `The device's processes kept running after they were killed.`,
+        );
+    }
+    if (device.platform === "ios") yield* reapOrphans;
+    else if (/^emulator-\d+$/.test(device.id)) {
+      // adb drops the serial once the emulator's console is gone; the hub uses the same test.
+      const exited = yield* emulatorExited(device.id).pipe(
+        killed > 0
+          ? (effect) =>
+              effect.pipe(
+                Effect.repeat({ until: (done) => done, schedule: Schedule.spaced(POLL_INTERVAL) }),
+                Effect.timeoutOption(ANDROID_SHUTDOWN_TIMEOUT),
+                Effect.map(Option.getOrElse(() => false)),
+              )
+          : (effect) => effect,
+      );
+      if (!exited) return yield* processFailure("force shutdown", `adb still lists ${device.id}.`);
+    }
+    return { killed };
+  });
+
+  const create: NonNullable<DeviceOperations["create"]> = Effect.fn("DeviceHubOperations.create")(
+    function* (input) {
+      if (input.platform === "android") {
+        if (!input.runtime)
+          return yield* processFailure(
+            "create device",
+            'Creating an Android virtual device needs create.runtime: an installed system image, such as "system-images;android-37;google_apis_playstore;x86_64".',
+          );
+        // AVD names allow only these characters and must be unique, unlike simulator names.
+        const stamp = (yield* Clock.currentTimeMillis).toString(36);
+        const name = `${input.name.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "")}_${stamp}`;
+        const result = yield* run(
+          "avdmanager",
+          ["create", "avd", "-n", name, "-k", input.runtime, "-d", input.model],
+          { timeoutMs: 120_000, stdin: "no\n" },
+        );
+        if (result.code !== 0)
+          return yield* processFailure(
+            "create device",
+            boundDiagnostics(result.stderr.trim() || result.stdout.trim()),
+            result.code,
+          );
+        return name;
+      }
+      const result = yield* run(
+        "xcrun",
+        ["simctl", "create", input.name, input.model, ...(input.runtime ? [input.runtime] : [])],
+        { timeoutMs: 120_000 },
+      );
+      const udid = /[0-9A-F]{8}-(?:[0-9A-F]{4}-){3}[0-9A-F]{12}/i.exec(result.stdout)?.[0];
+      if (result.code !== 0 || !udid)
+        return yield* processFailure(
+          "create device",
+          boundDiagnostics(result.stderr.trim() || result.stdout.trim()),
+          result.code,
+        );
+      return udid.toUpperCase();
+    },
+  );
+
+  const remove: NonNullable<DeviceOperations["remove"]> = Effect.fn("DeviceHubOperations.remove")(
+    function* (device) {
+      const result =
+        device.platform === "ios"
+          ? yield* run("xcrun", ["simctl", "delete", device.id], { timeoutMs: 120_000 })
+          : yield* run("avdmanager", ["delete", "avd", "-n", device.id], { timeoutMs: 120_000 });
+      // simctl reports a device that is already gone as an invalid device.
+      if (
+        result.code !== 0 &&
+        !/Invalid device|could not be found|does not exist/i.test(result.stderr)
+      )
+        return yield* processFailure(
+          "delete device",
+          boundDiagnostics(result.stderr.trim()),
+          result.code,
+        );
+    },
+  );
+
+  const instance: NonNullable<DeviceOperations["instance"]> = (device) =>
+    listProcesses.pipe(
+      Effect.map((rows) => {
+        const roots = deviceRoots(rows, device);
+        return roots.length === 1 ? String(roots[0]) : null;
+      }),
+    );
+
+  return {
+    list,
+    boot,
+    attach,
+    shutdown,
+    screenshot,
+    ensureStopped,
+    reapOrphans,
+    create,
+    remove,
+    instance,
+  };
 };

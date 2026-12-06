@@ -409,6 +409,30 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
     yield* forget(lease);
   });
 
+  /** As `release`, but a lease that may still be live fails the shutdown and stays tracked. */
+  const releaseOrFail = Effect.fn("SimlockDeviceHost.releaseOrFail")(function* (lease: Lease) {
+    // Leaves the HTTP release time inside a caller's shutdown budget when the close hangs.
+    yield* agentDevice(lease, ["close"]).pipe(
+      Effect.timeout(Duration.seconds(20)),
+      Effect.catch(() =>
+        request(lease.token, "DELETE", `/v1/leases/${encodeURIComponent(lease.leaseId)}`).pipe(
+          Effect.catchIf(
+            (error) =>
+              error._tag === "HttpClientError" &&
+              error.reason._tag === "StatusCodeError" &&
+              error.reason.response.status === 404,
+            () => Effect.void,
+          ),
+        ),
+      ),
+      Effect.mapError(
+        (cause) =>
+          new DeviceOperationError({ operation: "shutdown", reason: "request_failed", cause }),
+      ),
+    );
+    yield* forget(lease);
+  });
+
   /** Renews until the lease ends on its own or reaches its maximum age, then releases it. */
   const renewLoop = Effect.fn("SimlockDeviceHost.renewLoop")(function* (lease: Lease) {
     const deadline =
@@ -591,7 +615,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
       Option.match(leaseFor(device.id), {
         onNone: () => Effect.void,
         onSome: (lease) =>
-          FiberMap.remove(keepAlive, lease.leaseId).pipe(Effect.andThen(release(lease))),
+          releaseOrFail(lease).pipe(Effect.andThen(FiberMap.remove(keepAlive, lease.leaseId))),
       }),
     screenshot: (device) =>
       Option.match(leaseFor(device.id), {

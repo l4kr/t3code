@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { waitForHttpReady } from "@t3tools/shared/httpReadiness";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
 import {
   resolveNodeExecutable,
   type NodeRuntimeUnavailableError,
@@ -183,6 +184,7 @@ const deviceHostEnvironment = (
         PATH: [
           path.join(sdkRoot, "platform-tools"),
           path.join(sdkRoot, "emulator"),
+          path.join(sdkRoot, "cmdline-tools", "latest", "bin"),
           environment.PATH ?? environment.Path ?? "",
         ].join(hostPlatform === "win32" ? ";" : ":"),
       }
@@ -942,6 +944,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
       platformAvailable: (platform) =>
         platformAvailability(platform).pipe(Effect.map((availability) => availability.available)),
       avdsAvailable: currentSdk.pipe(Effect.map((sdk) => sdk.emulator)),
+      windowsPowerShell: hostPlatform === "win32" ? windowsPowerShellPath(environment) : undefined,
     }),
     nodePath: running.hub.nodePath,
     run,

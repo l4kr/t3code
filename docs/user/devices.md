@@ -9,7 +9,7 @@ Open the right panel in a project thread and choose **Device** (first-time setup
 - Start a stopped device or attach to a running one; open additional devices via **+ → Device**.
 - Click, drag, and type directly on the live screen; use the toolbar for Home, Back, Recents, rotate, power off, **3D view** (and fold/unfold on foldables), **Tools**, or **Float device over chat**.
 - **Tools drawer**: Inspect the foreground app, toggle dark mode, text size, accessibility overlays, mock location, app permissions, iOS VoiceOver / test push notifications, and Android orientation / network toggles.
-- Closing a tab stops streaming without powering off the device. Turn off **Settings → Devices → Use devices** to stop helper processes.
+- Devices run only while something needs them. A device T3 Code started turns off about 2 minutes after its last tab closes or its thread settles, and an agent's after 15 minutes without the agent working. A device you started yourself stays on. Turn off **Settings → Devices → Use devices** to stop helper processes.
 
 ## Host prerequisites
 
@@ -24,6 +24,8 @@ Restart the environment server after installing SDK tools or changing `PATH` / `
 ## Agents and devices
 
 Enable **Settings → Devices → Agents can use devices** so agents can drive devices through `agent-device` (restart existing agent sessions after enabling). First iOS tap builds a small test runner once per server (~2 minutes).
+
+Agents create a new simulator or emulator through T3 Code when a task needs a model the host lacks. T3 Code deletes those devices, and their data, with the thread's worktree (see [Storage cleanup](./project-settings.md#storage-cleanup)), and never deletes a device you created.
 
 When an agent opens a device, it floats over chat by default (disable **Settings → Browser → Auto-show floating preview** to open in the right panel instead). On mobile, tap the device button above the composer to watch and interact.
 

@@ -1423,12 +1423,15 @@ it.effect.each(["shutdown", "close"] as const)(
       expect(capture).toBe(1);
       expect(launchers.size).toBe(2);
       if (operation === "shutdown") yield* service.shutdown(input);
-      else yield* service.close({ threadId, deviceId, shutdown: true });
+      else {
+        // A thread powers a device off only once no other thread has it open.
+        yield* service.close({ threadId: other.threadId });
+        yield* service.close({ threadId, deviceId, shutdown: true });
+      }
       expect(capture).toBeNull();
       expect((yield* service.state).sessions).toEqual([]);
       expect(launchers).toEqual(new Set());
       // Retiring a session ends its agent-device session too, which releases the device claim.
-      // Powering the device off retires the other thread's session on it as well.
       const firstOther = yield* agentDeviceSession(
         other.threadId,
         LOCAL_DEVICE_HOST_ID,
@@ -2270,7 +2273,7 @@ describe("agent session release on close", () => {
       expect(closedSessions).toHaveLength(1);
     }),
   );
-  it.effect("releases peer claims before a close shuts down", () =>
+  it.effect("refuses to shut down a device a peer has open, keeping every claim", () =>
     Effect.gen(function* () {
       const { service, closedSessions } = yield* fixture();
       yield* service.configure({ enabled: true, agentAccessEnabled: true });
@@ -2278,11 +2281,14 @@ describe("agent session release on close", () => {
       const other = ThreadId.make("peer");
       const session = yield* openClaim(service, threadId);
       yield* openClaim(service, other, session.deviceId);
+      const refused = yield* Effect.flip(service.close({ threadId, shutdown: true }));
+      expect(refused._tag).toBe("DeviceInUseError");
+      expect((yield* service.state).sessions).toHaveLength(2);
+      expect(closedSessions).toEqual([]);
+      yield* service.close({ threadId: other });
       yield* service.close({ threadId, shutdown: true });
       expect((yield* service.state).sessions).toHaveLength(0);
-      yield* service.close({ threadId: other });
-      expect((yield* service.state).sessions).toHaveLength(0);
-      const names = yield* Effect.forEach([threadId, other], (thread) =>
+      const names = yield* Effect.forEach([other, threadId], (thread) =>
         agentDeviceSession(thread, session.hostId, session.deviceId),
       ).pipe(Effect.provide(NodeCrypto.layer));
       expect(
