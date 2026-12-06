@@ -69,6 +69,16 @@ describe("the iPhone bridge", () => {
     }),
   );
 
+  it.live("rotates from where the phone shows it after someone turns it by hand", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* evaluate(
+          `(lambda phone: [setattr(phone, "display", {"width": 1, "height": 2, "rotation": 0}), setattr(phone, "orientation", "landscape_left"), asyncio.run(phone.show({"width": 1, "height": 2, "rotation": 180})), phone.orientation or phone.screen()["orientation"]][-1])(Phone(1, "x"))`,
+        ),
+      ).toBe("portrait_upside_down");
+    }),
+  );
+
   it.live("escapes bytes that would read as a start code", () =>
     Effect.gen(function* () {
       expect(yield* evaluate("escape(bytes([0, 0, 1, 0, 0, 0, 0, 3])).hex()")).toBe(

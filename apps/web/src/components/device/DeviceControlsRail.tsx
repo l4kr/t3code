@@ -238,12 +238,14 @@ export function DeviceControlsRail(props: {
               <X />
               <T>Close device panel</T>
             </MenuItem>
-            {props.physical ? null : (
+            {props.physical && props.hostKind !== "simlock" ? null : (
               <>
                 <MenuSeparator />
                 <MenuItem variant="destructive" onClick={props.onPowerOff}>
                   <Power />
-                  {props.hostKind === "simlock" ? gt`Return device to the pool` : gt`Power off device`}
+                  {props.hostKind === "simlock"
+                    ? gt`Return device to the pool`
+                    : gt`Power off device`}
                 </MenuItem>
               </>
             )}

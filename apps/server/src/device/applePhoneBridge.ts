@@ -233,6 +233,8 @@ class Phone:
     async def show(self, display):
         if not display or display == self.display:
             return
+        if self.display and display.get("rotation") != self.display.get("rotation"):
+            self.orientation = None
         self.display = display
         message = bytes([WS_SCREEN]) + json.dumps(self.screen()).encode()
         for socket_ in list(self.sockets):

@@ -486,6 +486,34 @@ describe("device setup consent", () => {
     }),
   );
 
+  it.effect("keeps a plugged-in phone open when asked to turn it off", () =>
+    Effect.gen(function* () {
+      const { service, requests, devices } = yield* fixture();
+      devices.push({
+        id: DeviceId.make("00008110-00060C6A0EC0401E"),
+        name: "Plugged iPhone",
+        platform: "ios",
+        version: "iOS 27.0",
+        booted: true,
+        physical: true,
+      });
+      yield* service.configure({ enabled: true });
+      const threadId = ThreadId.make("plugged-phone-shutdown");
+      const input = { deviceId: "00008110-00060C6A0EC0401E", platform: "ios" } as const;
+      const session = yield* service.open({ threadId, ...input });
+
+      const closed = yield* service.close({ threadId, shutdown: true }).pipe(Effect.flip);
+      const shutdown = yield* service
+        .shutdown({ deviceId: DeviceId.make(input.deviceId), platform: input.platform })
+        .pipe(Effect.flip);
+
+      expect(closed.message).toContain("cannot be shut down");
+      expect(shutdown.message).toContain("cannot be shut down");
+      expect((yield* service.state).sessions).toEqual([session]);
+      expect(requests.filter((url) => url.includes("shutdown"))).toEqual([]);
+    }),
+  );
+
   it.effect("blocks only emulator video until ffmpeg is usable, then allows retry", () =>
     Effect.gen(function* () {
       const { service, requests, devices, encoderResult } = yield* fixture();

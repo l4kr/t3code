@@ -213,6 +213,9 @@ const bridgeFixture = Effect.fn("bridgeFixture")(function* (
           stderr: Stream.empty,
           all: Stream.empty,
           exitCode: Deferred.await(exit),
+          exitStatus: Deferred.await(exit).pipe(
+            Effect.map((code) => ({ _tag: "Exited", code }) as const),
+          ),
           isRunning: Effect.succeed(true),
           kill: () => Effect.void,
           stdin: Sink.drain,

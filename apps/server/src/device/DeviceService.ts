@@ -1205,6 +1205,22 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     }));
   });
 
+  const refusePluggedInShutdown = Effect.fn("DeviceService.refusePluggedInShutdown")(function* (
+    state: DeviceServiceState,
+    target: { readonly hostId: DeviceHostId; readonly deviceId: DeviceId },
+  ) {
+    const device = state.devices.find(
+      (candidate) => candidate.hostId === target.hostId && candidate.id === target.deviceId,
+    );
+    if (!device?.physical) return;
+    if ((yield* (yield* resolveHost(target.hostId)).summary).kind === "simlock") return;
+    return yield* new DevicePlatformUnavailableError({
+      hostId: device.hostId,
+      platform: device.platform,
+      reason: "A physical device cannot be shut down from T3 Code.",
+    });
+  });
+
   const sameDevice =
     (target: { readonly hostId: DeviceHostId; readonly deviceId: DeviceId }) =>
     (session: { readonly hostId: DeviceHostId; readonly deviceId: DeviceId }) =>
@@ -1266,6 +1282,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
                 "No device is open in this thread, so nothing was turned off. Name the device to turn off.",
             });
           for (const target of targets) {
+            yield* refusePluggedInShutdown(state, target);
             const others = state.sessions.filter(
               (session) => session.threadId !== input.threadId && sameDevice(target)(session),
             );
@@ -1329,6 +1346,10 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   const shutdown: DeviceService["Service"]["shutdown"] = Effect.fn("DeviceService.shutdown")(
     function* (input) {
       const host = yield* resolveHost(input.hostId);
+      yield* refusePluggedInShutdown((yield* SynchronizedRef.get(stateRef)).state, {
+        hostId: host.id,
+        deviceId: input.deviceId,
+      });
       yield* publish((current) => ({
         ...current,
         sessions: current.sessions.filter(

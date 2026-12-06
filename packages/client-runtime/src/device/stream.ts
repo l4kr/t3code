@@ -843,16 +843,12 @@ export function createDeviceStreamClient(
                 if (serveSimOnly)
                   setStatus(
                     "error",
-                    resolve(
-                      msg`This browser cannot decode this device's ${{ codec }} stream.`,
-                    ),
+                    resolve(msg`This browser cannot decode this device's ${{ codec }} stream.`),
                   );
                 else if (target.videoOnly)
                   setStatus(
                     "error",
-                    resolve(
-                      msg`This browser cannot decode the Duo panel's ${{ codec }} stream.`,
-                    ),
+                    resolve(msg`This browser cannot decode the Duo panel's ${{ codec }} stream.`),
                   );
                 else fallBackToMjpeg();
                 return;

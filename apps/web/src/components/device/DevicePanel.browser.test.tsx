@@ -246,7 +246,8 @@ describe("DevicePanel physical iPhones", () => {
       booted: true,
       physical: true,
     } as const;
-    currentState = { ...deviceState, devices: [phone, plugged] };
+    const running = { ...phone, id: "running", name: "Alpha", booted: true } as const;
+    currentState = { ...deviceState, devices: [phone, running, plugged] };
     await using screen = await render(devicePanel(threadA), { container });
 
     await expect
@@ -259,7 +260,7 @@ describe("DevicePanel physical iPhones", () => {
     const names = [...container.querySelectorAll("section .truncate.font-medium")].map(
       (element) => element.textContent,
     );
-    expect(names).toEqual(["Plugged iPhone", "Phone"]);
+    expect(names).toEqual(["Plugged iPhone", "Alpha", "Phone"]);
   });
 });
 

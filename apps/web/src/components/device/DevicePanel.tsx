@@ -692,7 +692,12 @@ function groupDevices(state: DeviceServiceState) {
   for (const platform of ["ios", "android"] as const) {
     const devices = state.devices
       .filter((device) => device.platform === platform)
-      .toSorted((a, b) => Number(b.booted) - Number(a.booted) || a.name.localeCompare(b.name));
+      .toSorted(
+        (a, b) =>
+          Number(b.physical) - Number(a.physical) ||
+          Number(b.booted) - Number(a.booted) ||
+          a.name.localeCompare(b.name),
+      );
     if (devices.length > 0) groups.push({ platform, devices });
   }
   return groups;
