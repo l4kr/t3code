@@ -54,6 +54,20 @@ export function setPinnedSkillBackground(
   });
 }
 
+export function movePinnedSkill(
+  pinned: ReadonlyArray<PinnedSkill>,
+  fromName: string,
+  toName: string,
+): ReadonlyArray<PinnedSkill> {
+  const fromIndex = pinned.findIndex((entry) => key(entry.name) === key(fromName));
+  const toIndex = pinned.findIndex((entry) => key(entry.name) === key(toName));
+  if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return pinned;
+  const next = [...pinned];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved!);
+  return next;
+}
+
 const UPPERCASE_WORDS = new Set([
   "ai",
   "api",

@@ -6,13 +6,16 @@ import {
   ThreadId,
   type AuthSessionState,
   type ScopedThreadRef,
+  type ServerProviderSkill,
   type ThreadPullRequestLink,
   type VcsRef,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
 
 const SCRATCH_ROOT = "/home/user/.t3/scratch";
 
@@ -189,12 +192,15 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
   };
 });
 
-import { render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { updateClientSettings } from "../../hooks/useSettings";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
+import { PINNED_SKILLS_STORAGE_KEY } from "./pinnedSkills";
+import { RESET_THREAD_DETAILS_ITEMS } from "./threadDetailsItems";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
 
 const threadRef: ScopedThreadRef = {
@@ -249,6 +255,8 @@ function setup(input: {
       )
     : null;
   useRightPanelStore.setState({ threadPanelVisibilityByThreadKey: {} });
+  updateClientSettings(RESET_THREAD_DETAILS_ITEMS);
+  localStorage.removeItem(PINNED_SKILLS_STORAGE_KEY);
   const anchor = document.createElement("div");
   document.body.append(anchor);
   return {
@@ -256,6 +264,8 @@ function setup(input: {
     handle: PopoverCreateHandle(),
     [Symbol.dispose]: () => {
       if (input.draftId) useComposerDraftStore.getState().clearDraftThread(input.draftId);
+      updateClientSettings(RESET_THREAD_DETAILS_ITEMS);
+      localStorage.removeItem(PINNED_SKILLS_STORAGE_KEY);
       anchor.remove();
     },
   };
@@ -279,6 +289,9 @@ function Panel({
   forceNewWorktree = false,
   onMachines = false,
   withScripts = false,
+  inline = true,
+  providerSkills,
+  onUseSkill,
 }: {
   fixture: ReturnType<typeof setup>;
   draftId?: DraftId;
@@ -290,6 +303,9 @@ function Panel({
   forceNewWorktree?: boolean;
   onMachines?: boolean;
   withScripts?: boolean;
+  inline?: boolean;
+  providerSkills?: ReadonlyArray<ServerProviderSkill>;
+  onUseSkill?: (skill: ServerProviderSkill, background: boolean) => void;
 }) {
   const noop = () => {};
   const scriptResult = async () => ({ ok: true }) as never;
@@ -303,7 +319,7 @@ function Panel({
         measureDetailsCard: noop,
         detailsCardTopInset: 0,
         preferredDetailsCard: placement,
-        detailsCardPlacement: placement,
+        detailsCardPlacement: inline ? placement : null,
       }}
     >
       <ThreadDetailsPanel
@@ -347,6 +363,8 @@ function Panel({
         onUpdateProjectScript={scriptResult}
         onDeleteProjectScript={scriptResult}
         usage={{} as never}
+        {...(providerSkills ? { providerSkills } : {})}
+        {...(onUseSkill ? { onUseSkill } : {})}
         taskList={null}
       />
     </ChatCanvasContext>
@@ -432,4 +450,191 @@ it("shows no merges in a folder that is not a Git repository", async () => {
   await using _screen = await render(<Panel fixture={fixture} />);
   await expect.element(page.getByRole("button", { name: "Initialize Git" })).toBeVisible();
   await expect.element(page.getByRole("button", { name: /merges since/ })).not.toBeInTheDocument();
+});
+
+it("reorders the Skills block and individual pinned skills without running them on drop", async () => {
+  const skills: ReadonlyArray<ServerProviderSkill> = [
+    { name: "ship", path: "/skills/ship/SKILL.md", enabled: true },
+    { name: "merge", path: "/skills/merge/SKILL.md", enabled: true },
+  ];
+  const onUseSkill = vi.fn();
+  using fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    releasesIsRepo: true,
+  });
+  localStorage.setItem(
+    PINNED_SKILLS_STORAGE_KEY,
+    JSON.stringify([{ name: "ship" }, { name: "merge" }]),
+  );
+  await using _screen = await render(
+    <Panel fixture={fixture} isGitRepo providerSkills={skills} onUseSkill={onUseSkill} />,
+  );
+
+  const moveSkills = page.getByRole("button", { name: "Move Skills" });
+  await expect.element(moveSkills).toBeInTheDocument();
+  const blockIds = () =>
+    [...document.querySelectorAll<HTMLElement>("[data-thread-details-block-id]")]
+      .filter((element) => element.getClientRects().length > 0)
+      .map((element) => element.dataset.threadDetailsBlockId);
+  expect(blockIds().at(-1)).toBe("skills");
+
+  (moveSkills.element() as HTMLButtonElement).focus();
+  await userEvent.keyboard(" ");
+  await expect.element(moveSkills).toHaveAttribute("aria-pressed", "true");
+  await userEvent.keyboard("{ArrowUp}");
+  await expect.element(page.getByText("Skills is over Git actions.")).toBeInTheDocument();
+  await userEvent.keyboard(" ");
+  await expect.poll(() => blockIds().at(-1)).not.toBe("skills");
+
+  const shipButton = page.getByRole("button", { name: "Ship", exact: true });
+  const mergeButton = page.getByRole("button", { name: "Merge", exact: true });
+  await expect.element(shipButton).toBeVisible();
+  await expect.element(mergeButton).toBeVisible();
+
+  const shipElement = shipButton.element();
+  const mergeElement = mergeButton.element();
+  const shipRect = shipElement.getBoundingClientRect();
+  const mergeRect = mergeElement.getBoundingClientRect();
+  const x = mergeRect.left + mergeRect.width / 2;
+  const startY = mergeRect.top + mergeRect.height / 2;
+  const targetY = shipRect.top + shipRect.height / 2;
+  const mouseInit = {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+    buttons: 1,
+  };
+  await act(() => {
+    mergeElement.dispatchEvent(
+      new MouseEvent("mousedown", {
+        ...mouseInit,
+        button: 1,
+        buttons: 4,
+        clientX: x,
+        clientY: startY,
+      }),
+    );
+    document.dispatchEvent(
+      new MouseEvent("mousemove", {
+        ...mouseInit,
+        button: 1,
+        buttons: 4,
+        clientX: x,
+        clientY: targetY,
+      }),
+    );
+  });
+  expect(mergeElement.parentElement?.hasAttribute("data-dragging")).toBe(false);
+  document.dispatchEvent(
+    new MouseEvent("mouseup", {
+      ...mouseInit,
+      button: 1,
+      buttons: 0,
+      clientX: x,
+      clientY: targetY,
+    }),
+  );
+
+  mergeElement.dispatchEvent(
+    new MouseEvent("mousedown", { ...mouseInit, clientX: x, clientY: startY }),
+  );
+  document.dispatchEvent(
+    new MouseEvent("mousemove", { ...mouseInit, clientX: x, clientY: startY - 8 }),
+  );
+  await expect.poll(() => mergeElement.parentElement?.hasAttribute("data-dragging")).toBe(true);
+  document.dispatchEvent(
+    new MouseEvent("mousemove", { ...mouseInit, clientX: x, clientY: targetY }),
+  );
+  await expect
+    .poll(() => shipElement.parentElement?.style.transform ?? "")
+    .toMatch(/translate3d\(0px, [1-9]/);
+  {
+    using _timers = fakeTimers();
+    await act(() => {
+      document.dispatchEvent(
+        new MouseEvent("mouseup", { ...mouseInit, buttons: 0, clientX: x, clientY: targetY }),
+      );
+      mergeElement.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    vi.advanceTimersByTime(60);
+  }
+
+  await expect
+    .poll(() => JSON.parse(localStorage.getItem(PINNED_SKILLS_STORAGE_KEY) ?? "[]"))
+    .toEqual([{ name: "merge" }, { name: "ship" }]);
+  expect(onUseSkill).not.toHaveBeenCalled();
+
+  await shipButton.click();
+  expect(onUseSkill).toHaveBeenCalledExactlyOnceWith(skills[0], false);
+});
+
+it("keeps the popover open and skips running the skill when Escape cancels a pinned skill drag", async () => {
+  const skills: ReadonlyArray<ServerProviderSkill> = [
+    { name: "ship", path: "/skills/ship/SKILL.md", enabled: true },
+    { name: "merge", path: "/skills/merge/SKILL.md", enabled: true },
+  ];
+  const onUseSkill = vi.fn();
+  using fixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });
+  fixture.anchor.current.style.cssText =
+    "position:fixed;right:12px;top:12px;width:400px;height:24px";
+  localStorage.setItem(
+    PINNED_SKILLS_STORAGE_KEY,
+    JSON.stringify([{ name: "ship" }, { name: "merge" }]),
+  );
+  await using _screen = await render(
+    <Panel fixture={fixture} inline={false} providerSkills={skills} onUseSkill={onUseSkill} />,
+  );
+  await act(() => useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", true));
+
+  const mergeButton = page.getByRole("button", { name: "Merge", exact: true });
+  await expect.element(mergeButton).toBeVisible();
+  const mergeElement = mergeButton.element();
+  const rect = mergeElement.getBoundingClientRect();
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  const mouseInit = {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+    buttons: 1,
+  };
+  mergeElement.dispatchEvent(new MouseEvent("mousedown", { ...mouseInit, clientX: x, clientY: y }));
+  document.dispatchEvent(new MouseEvent("mousemove", { ...mouseInit, clientX: x, clientY: y - 8 }));
+  await expect.poll(() => mergeElement.parentElement?.hasAttribute("data-dragging")).toBe(true);
+
+  {
+    using _timers = fakeTimers();
+    await act(() => {
+      mergeElement.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          code: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      mergeElement.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          code: "Escape",
+          repeat: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    vi.advanceTimersByTime(60);
+    document.dispatchEvent(
+      new MouseEvent("mouseup", { ...mouseInit, buttons: 0, clientX: x, clientY: y }),
+    );
+    mergeElement.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  }
+
+  await expect.poll(() => mergeElement.parentElement?.hasAttribute("data-dragging")).toBe(false);
+  await expect.element(mergeButton).toBeVisible();
+  expect(onUseSkill).not.toHaveBeenCalled();
+
+  await mergeButton.click();
+  expect(onUseSkill).toHaveBeenCalledExactlyOnceWith(skills[1], false);
 });

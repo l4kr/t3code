@@ -1,7 +1,19 @@
+import {
+  DndContext,
+  type DragEndEvent,
+  MouseSensor,
+  TouchSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import type { EnvironmentId, ServerProviderSkill, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { LayersIcon, PlusIcon, ZapIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { type MouseEvent as ReactMouseEvent, useRef, useState } from "react";
 
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -23,6 +35,7 @@ import {
   SKILL_ICONS_STORAGE_KEY,
   SkillIcons,
   chosenSkillIcon,
+  movePinnedSkill,
   pickableSkills,
   resolvePinnedSkills,
   setPinnedSkillBackground,
@@ -39,6 +52,19 @@ import {
 } from "./threadDetailsPanelStyles";
 
 const SKILL_ICON_SIZE = 64;
+
+class PrimaryMouseSensor extends MouseSensor {
+  static override activators: typeof MouseSensor.activators = [
+    {
+      eventName: "onMouseDown",
+      handler: ({ nativeEvent: event }, { onActivation }) => {
+        if (event.button !== 0) return false;
+        onActivation?.({ event });
+        return true;
+      },
+    },
+  ];
+}
 
 function SkillIcon({
   environmentId,
@@ -104,6 +130,64 @@ async function readIconFile(file: File): Promise<string> {
   return canvas.toDataURL("image/png");
 }
 
+function SortableSkillRow({
+  environmentId,
+  threadId,
+  skill,
+  chosen,
+  background,
+  rescannedAt,
+  sortable,
+  onUse,
+  onContextMenu,
+}: {
+  environmentId: EnvironmentId;
+  threadId: ThreadId;
+  skill: ServerProviderSkill;
+  chosen: string | null;
+  background: boolean;
+  rescannedAt: string | undefined;
+  sortable: boolean;
+  onUse: () => void;
+  onContextMenu: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+}) {
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: skill.name,
+    disabled: !sortable,
+  });
+  return (
+    <div
+      ref={setNodeRef}
+      data-dragging={isDragging || undefined}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn("flex flex-col", isDragging && "relative z-10 rounded-lg bg-popover shadow-md")}
+      {...listeners}
+    >
+      <ThreadDetailsControl
+        size="sm"
+        variant="ghost"
+        part="row"
+        className={isDragging ? "cursor-grabbing active:scale-100" : undefined}
+        title={skill.shortDescription ?? skill.description}
+        onClick={onUse}
+        onContextMenu={onContextMenu}
+      >
+        <SkillIcon
+          environmentId={environmentId}
+          threadId={threadId}
+          skill={skill}
+          chosen={chosen}
+          background={background}
+          rescannedAt={rescannedAt}
+        />
+        <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+          {skillLabel(skill)}
+        </span>
+      </ThreadDetailsControl>
+    </div>
+  );
+}
+
 export function ThreadDetailsSkills({
   environmentId,
   threadId,
@@ -126,6 +210,7 @@ export function ThreadDetailsSkills({
   const [icons, setIcons] = useLocalStorage(SKILL_ICONS_STORAGE_KEY, NO_SKILL_ICONS, SkillIcons);
   const iconInput = useRef<HTMLInputElement>(null);
   const iconTarget = useRef<string | null>(null);
+  const suppressNextClickRef = useRef(false);
   const [query, setQuery] = useState("");
   const [rowMenu, setRowMenu] = useState<{
     name: string;
@@ -133,11 +218,22 @@ export function ThreadDetailsSkills({
     x: number;
     y: number;
   } | null>(null);
+  const sensors = useSensors(
+    useSensor(PrimaryMouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
+  );
   const shown = resolvePinnedSkills(pinned, skills);
+  const shownIds = shown.map(({ skill }) => skill.name);
   const options = query.trim() ? searchProviderSkills(skills, query) : pickableSkills(skills);
-  const pinnedNames = new Set(shown.map(({ skill }) => skill.name));
+  const pinnedNames = new Set(shownIds);
 
   if (shown.length === 0 && pickableSkills(skills).length === 0) return null;
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (over === null || active.id === over.id) return;
+    setPinned((current) => movePinnedSkill(current, String(active.id), String(over.id)));
+  };
 
   return (
     <ThreadDetailsSection
@@ -146,35 +242,62 @@ export function ThreadDetailsSkills({
       showHeading={false}
     >
       <div className="flex flex-col">
-        {shown.map(({ skill, background }) => {
-          return (
-            <ThreadDetailsControl
-              key={skill.name}
-              size="sm"
-              variant="ghost"
-              part="row"
-              title={skill.shortDescription ?? skill.description}
-              onClick={() => onUseSkill(skill, background)}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                setRowMenu({ name: skill.name, background, x: event.clientX, y: event.clientY });
-              }}
-            >
-              <SkillIcon
-                environmentId={environmentId}
-                threadId={threadId}
-                skill={skill}
-                chosen={chosenSkillIcon(icons, skill.name)}
-                background={background}
-                rescannedAt={rescannedAt}
-              />
-              <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                {skillLabel(skill)}
-              </span>
-            </ThreadDetailsControl>
-          );
-        })}
+        {shown.length > 0 ? (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            modifiers={[restrictToVerticalAxis, restrictToParentElement]}
+            onDragEnd={handleDragEnd}
+            onDragCancel={() => {
+              suppressNextClickRef.current = true;
+            }}
+          >
+            <SortableContext items={shownIds} strategy={verticalListSortingStrategy}>
+              <div
+                data-thread-details-skills-list
+                className="flex flex-col"
+                onPointerDownCapture={() => {
+                  suppressNextClickRef.current = false;
+                }}
+                onKeyDownCapture={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    suppressNextClickRef.current = false;
+                  }
+                }}
+              >
+                {shown.map(({ skill, background }) => (
+                  <SortableSkillRow
+                    key={skill.name}
+                    environmentId={environmentId}
+                    threadId={threadId}
+                    skill={skill}
+                    chosen={chosenSkillIcon(icons, skill.name)}
+                    background={background}
+                    rescannedAt={rescannedAt}
+                    sortable={shown.length > 1}
+                    onUse={() => {
+                      if (suppressNextClickRef.current) {
+                        suppressNextClickRef.current = false;
+                        return;
+                      }
+                      onUseSkill(skill, background);
+                    }}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setRowMenu({
+                        name: skill.name,
+                        background,
+                        x: event.clientX,
+                        y: event.clientY,
+                      });
+                    }}
+                  />
+                ))}
+              </div>
+            </SortableContext>
+          </DndContext>
+        ) : null}
         <Menu onOpenChange={(open) => !open && setQuery("")}>
           <MenuTrigger
             render={<ThreadDetailsControl size="sm" variant="ghost" part="row" tone="muted" />}

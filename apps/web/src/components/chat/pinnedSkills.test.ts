@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { ServerProviderSkill } from "@t3tools/contracts";
 
 import {
+  movePinnedSkill,
   pickableSkills,
   resolvePinnedSkills,
   setPinnedSkillBackground,
@@ -75,6 +76,29 @@ describe("pinned skills", () => {
     expect(setPinnedSkillBackground([{ name: "ship", background: true }], "ship", false)).toEqual([
       { name: "ship" },
     ]);
+  });
+
+  it("reorders pinned skills regardless of case while keeping hidden pins in place", () => {
+    const pinned = [
+      { name: "ship", background: true },
+      { name: "other-agent" },
+      { name: "merge" },
+      { name: "code-review" },
+    ];
+    expect(movePinnedSkill(pinned, "SHIP", "merge")).toEqual([
+      { name: "other-agent" },
+      { name: "merge" },
+      { name: "ship", background: true },
+      { name: "code-review" },
+    ]);
+    expect(movePinnedSkill(pinned, "code-review", "ship")).toEqual([
+      { name: "code-review" },
+      { name: "ship", background: true },
+      { name: "other-agent" },
+      { name: "merge" },
+    ]);
+    expect(movePinnedSkill(pinned, "ship", "ship")).toBe(pinned);
+    expect(movePinnedSkill(pinned, "missing", "merge")).toBe(pinned);
   });
 
   it("labels skills in sentence case, keeping a display name the skill sets itself", () => {

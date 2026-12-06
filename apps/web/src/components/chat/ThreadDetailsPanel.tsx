@@ -332,21 +332,24 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           machineLoad: visible.machineLoad ? (
             <ThreadDetailsMachineLoad environmentId={props.environmentId} />
           ) : null,
+          skills:
+            density !== "essential" &&
+            visible.skills &&
+            props.providerSkills &&
+            props.onUseSkill ? (
+              <ThreadDetailsSkills
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                skills={props.providerSkills}
+                rescannedAt={props.providerSkillsRescannedAt}
+                onUseSkill={props.onUseSkill}
+              />
+            ) : null,
         };
         return (
           <>
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
-
-              {density !== "essential" && props.providerSkills && props.onUseSkill ? (
-                <ThreadDetailsSkills
-                  environmentId={props.environmentId}
-                  threadId={props.threadId}
-                  skills={props.providerSkills}
-                  rescannedAt={props.providerSkillsRescannedAt}
-                  onUseSkill={props.onUseSkill}
-                />
-              ) : null}
 
               {/* Shown only when no section above has content, so an emptied card can be refilled. */}
               <div className="p-2 group-has-[[data-thread-details-block]:not(:empty)]/details-items:hidden">
