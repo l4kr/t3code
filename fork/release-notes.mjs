@@ -5,6 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 
 const DIFFERENCES_HEADING = "## How this fork differs from T3 Code";
+const MAX_RELEASE_BODY_LENGTH = 120_000;
 const TOOLING = (file) =>
   file.startsWith("fork/") ||
   file.startsWith(".github/") ||
@@ -43,13 +44,15 @@ export function releaseNotes({
   previousTag,
   previousUpstreamTag,
   upstreamTag,
+  upstreamRepo,
   forkChanges: changes,
   upstreamNotes,
   differences,
+  maxLength = MAX_RELEASE_BODY_LENGTH,
 }) {
-  const sections = [];
+  const before = [];
   if (changes.length > 0) {
-    sections.push(
+    before.push(
       [
         "## This fork",
         previousTag ? `Since ${previousTag}:` : null,
@@ -59,18 +62,27 @@ export function releaseNotes({
         .join("\n\n"),
     );
   }
-  const upstreamUnchanged = previousTag && previousUpstreamTag === upstreamTag;
-  sections.push(
-    `## Upstream T3 Code ${upstreamTag}\n\n${
-      upstreamUnchanged ? `Unchanged since ${previousTag}.` : upstreamNotes.trim()
-    }`,
-  );
+  const after = [];
   if (differences) {
-    sections.push(
+    after.push(
       `<details>\n<summary>Everything this fork changes from T3 Code</summary>\n\n${differences}\n\n</details>`,
     );
   }
-  return `${sections.join("\n\n")}\n`;
+  const upstreamUnchanged = previousTag && previousUpstreamTag === upstreamTag;
+  const upstreamHeader = `## Upstream T3 Code ${upstreamTag}\n\n`;
+  const upstreamBody = upstreamUnchanged ? `Unchanged since ${previousTag}.` : upstreamNotes.trim();
+  const assemble = (body) => `${[...before, `${upstreamHeader}${body}`, ...after].join("\n\n")}\n`;
+  const full = assemble(upstreamBody);
+  if (full.length <= maxLength) return full;
+  const suffix = upstreamRepo
+    ? `\n\n…\n\nFull upstream release notes: https://github.com/${upstreamRepo}/releases/tag/${upstreamTag}`
+    : "\n\n…";
+  const overhead = assemble(suffix).length;
+  const budget = Math.max(0, maxLength - overhead);
+  let trimmed = upstreamBody.slice(0, budget);
+  const lastNewline = trimmed.lastIndexOf("\n");
+  if (lastNewline > 0) trimmed = trimmed.slice(0, lastNewline);
+  return assemble(`${trimmed.trimEnd()}${suffix}`);
 }
 
 if (process.argv[1] === NodeURL.fileURLToPath(import.meta.url)) {
@@ -90,6 +102,7 @@ if (process.argv[1] === NodeURL.fileURLToPath(import.meta.url)) {
     previousTag,
     previousUpstreamTag: previousTag?.replace(/-l4kr\.\d+$/, "") ?? null,
     upstreamTag,
+    upstreamRepo: process.env.UPSTREAM,
     forkChanges: forkChanges(".", previousTag),
     upstreamNotes: gh(
       "release",

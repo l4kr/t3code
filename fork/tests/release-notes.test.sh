@@ -132,5 +132,28 @@ check(
   !upstreamOnly.includes("## This fork") && upstreamOnly.includes("## Upstream T3 Code v1.0.1"),
   upstreamOnly,
 );
+
+const hugeUpstream = Array.from({ length: 40 }, (_, i) => `- Change number ${i + 1} with detail`).join(
+  "\n",
+);
+const truncated = releaseNotes({
+  previousTag: "v1.0.0-l4kr.3",
+  previousUpstreamTag: "v1.0.0",
+  upstreamTag: "v1.0.1",
+  upstreamRepo: "pingdotgg/t3code",
+  forkChanges: changes,
+  upstreamNotes: hugeUpstream,
+  differences,
+  maxLength: 600,
+});
+check(
+  "truncates oversized upstream notes cleanly while keeping fork sections and upstream link",
+  truncated.length <= 600 &&
+    truncated.includes("## This fork") &&
+    truncated.includes("<summary>Everything this fork changes from T3 Code</summary>") &&
+    truncated.includes("https://github.com/pingdotgg/t3code/releases/tag/v1.0.1") &&
+    !truncated.includes("Change number 40"),
+  `len=${truncated.length}\n${truncated}`,
+);
 process.exit(failures === 0 ? 0 : 1);
 NODE
