@@ -194,6 +194,18 @@ describe("machineActivity client atoms", () => {
         expect(registry.get(demandAtom)?.demand).toBe("high");
 
         remount();
+        yield* waitForAtom(registry, demandAtom, (value) => value === null);
+        const remountSync = registry.mount(snapshotAtom);
+        yield* waitForAtom(registry, snapshotAtom, AsyncResult.isSuccess);
+        expect(registry.get(demandAtom)?.demand).toBe("high");
+
+        remountSync();
+        yield* waitForAtom(registry, demandAtom, (value) => value === null);
+        const remountDirect = registry.mount(snapshotAtom);
+        expect(AsyncResult.isSuccess(registry.get(snapshotAtom))).toBe(true);
+        expect(registry.get(demandAtom)?.demand).toBe("high");
+
+        remountDirect();
         unmountDemand();
         registry.dispose();
       }),

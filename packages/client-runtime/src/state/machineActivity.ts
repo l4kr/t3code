@@ -228,33 +228,6 @@ export function createMachineActivityEnvironmentAtoms<R, E>(
     refreshIntervalMs: MACHINE_ACTIVITY_REFRESH_MS,
   });
 
-  interface SessionProjectionState {
-    settledGeneration: number | null;
-    lastValue: MachineActivity | undefined;
-  }
-
-  const sessionStateByRegistry = new WeakMap<
-    AtomRegistry.AtomRegistry,
-    Map<EnvironmentId, SessionProjectionState>
-  >();
-
-  const sessionStateFor = (
-    registry: AtomRegistry.AtomRegistry,
-    environmentId: EnvironmentId,
-  ): SessionProjectionState => {
-    let byEnvironment = sessionStateByRegistry.get(registry);
-    if (byEnvironment === undefined) {
-      byEnvironment = new Map();
-      sessionStateByRegistry.set(registry, byEnvironment);
-    }
-    let state = byEnvironment.get(environmentId);
-    if (state === undefined) {
-      state = { settledGeneration: null, lastValue: undefined };
-      byEnvironment.set(environmentId, state);
-    }
-    return state;
-  };
-
   const snapshotByEnvironment = Atom.family((environmentId: EnvironmentId) => {
     const base = baseSnapshot({ environmentId, input: {} });
     type SnapshotResult = typeof base extends Atom.Atom<infer R> ? R : never;
@@ -262,9 +235,10 @@ export function createMachineActivityEnvironmentAtoms<R, E>(
     return Atom.transform(
       base,
       (get): SnapshotResult => {
-        const state = sessionStateFor(get.registry, environmentId);
         let currentGeneration = get.once(sessionGeneration);
         let awaitingFresh = true;
+        let mounted = false;
+        let initialResult = AsyncResult.initial(true) as SnapshotResult;
 
         const apply = (result: SnapshotResult): SnapshotResult => {
           if (awaitingFresh) {
@@ -273,14 +247,12 @@ export function createMachineActivityEnvironmentAtoms<R, E>(
               return AsyncResult.initial(true) as SnapshotResult;
             }
             awaitingFresh = false;
-            state.settledGeneration = currentGeneration;
           }
           if (AsyncResult.isFailure(result)) {
             clearEnvironment(get.registry, environmentId);
             return AsyncResult.failure(result.cause) as SnapshotResult;
           }
           if (AsyncResult.isSuccess(result)) {
-            state.lastValue = result.value;
             setEnvironment(get.registry, environmentId, result.value);
             return result;
           }
@@ -288,37 +260,39 @@ export function createMachineActivityEnvironmentAtoms<R, E>(
           return result;
         };
 
+        get.addFinalizer(() => {
+          clearEnvironment(get.registry, environmentId);
+        });
+
         get.subscribe(sessionGeneration, (generation) => {
           if (generation === currentGeneration) return;
           const hadSession = currentGeneration > 0;
           currentGeneration = generation;
-          if (!hadSession && !awaitingFresh) {
-            state.settledGeneration = generation;
-            return;
-          }
           if (hadSession) {
             awaitingFresh = true;
-            state.settledGeneration = null;
-            clearEnvironment(get.registry, environmentId);
-            get.setSelf(AsyncResult.initial(true) as SnapshotResult);
+            Atom.batch(() => {
+              clearEnvironment(get.registry, environmentId);
+              get.setSelf(AsyncResult.initial(true) as SnapshotResult);
+            });
           }
         });
 
         get.subscribe(base, (result) => {
-          get.setSelf(apply(result));
+          const next = apply(result);
+          if (mounted) {
+            get.setSelf(next);
+          } else {
+            initialResult = next;
+          }
         });
 
-        get.addFinalizer(() => {
-          state.settledGeneration = null;
-          clearEnvironment(get.registry, environmentId);
-        });
-
+        clearEnvironment(get.registry, environmentId);
         const initial = get.once(base);
         if (!AsyncResult.isInitial(initial) && !initial.waiting) {
           get.refresh(base);
         }
-        clearEnvironment(get.registry, environmentId);
-        return AsyncResult.initial(true) as SnapshotResult;
+        mounted = true;
+        return initialResult;
       },
       { initialValueTarget: base },
     ).pipe(Atom.setIdleTTL(0));
