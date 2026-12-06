@@ -30,6 +30,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpProtocol from "effect-acp/protocol";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { AgentScope, AgentScopeThreadId, RAISE_OOM_SCORE_LINE } from "@t3tools/shared/AgentScope";
+import { ThreadProcesses } from "@t3tools/shared/ThreadProcesses";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 
@@ -1521,6 +1522,8 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           });
         });
   const agentScope = yield* AgentScope;
+  const threadProcesses = yield* ThreadProcesses;
+  const agentThreadId = yield* AgentScopeThreadId;
   const scopedLaunch =
     linuxCgroupLease !== undefined || spawnCommand.shell
       ? undefined
@@ -1528,7 +1531,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           command: spawnCommand.command,
           args: spawnCommand.args,
           name: "acp",
-          threadId: yield* AgentScopeThreadId,
+          threadId: agentThreadId,
           env: commandLookupEnv,
         });
   const scopedSpawnCommand =
@@ -1580,7 +1583,20 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       ),
     );
 
-  // Detached children can keep stdout open, delaying protocol termination.
+  if (agentThreadId !== undefined) {
+    const releaseThreadProcess = threadProcesses.register({
+      threadId: agentThreadId,
+      pid: Number(child.pid),
+      source: "agent",
+    });
+    yield* Scope.addFinalizer(runtimeScope, Effect.sync(releaseThreadProcess));
+    yield* child.exitCode.pipe(
+      Effect.ensuring(Effect.sync(releaseThreadProcess)),
+      Effect.ignore,
+      Effect.forkIn(runtimeScope),
+    );
+  }
+
   if (scopeUnit !== undefined) {
     yield* child.exitCode.pipe(
       Effect.matchEffect({ onFailure: () => stopScope, onSuccess: () => stopScope }),

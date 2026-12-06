@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import { processSummary, threadActivityKey } from "@t3tools/client-runtime/state/machineActivity";
 import {
   type EnvironmentId,
   type HostPressureLevel,
+  type ThreadId,
   worstHostPressureLevel,
 } from "@t3tools/contracts";
 import { useGT, plural, part } from "gt-react";
@@ -9,7 +11,14 @@ import { useState } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
+import { machineActivityEnvironment } from "../../state/machineActivity";
+import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
+import { threadUsage } from "../sidebar/machineActivity.logic";
+import {
+  MachineActivityThreadControls,
+  threadUsageText,
+} from "../sidebar/SidebarThreadResourceIndicator";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { UsageRow, type UsageTone } from "./ThreadDetailsUsage";
 
@@ -21,11 +30,19 @@ const percent = (fraction: number) => Math.round(Math.max(0, Math.min(1, fractio
 /** CPU, memory and disk on the machine the thread runs on, colored by whether work there stalls. */
 export function ThreadDetailsMachineLoad({
   environmentId,
+  threadId,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
 }) {
   const gt = useGT();
   const result = useAtomValue(serverEnvironment.liveHostResources({ environmentId, input: {} }));
+  const gpu =
+    useEnvironmentQuery(machineActivityEnvironment.snapshot({ environmentId, input: {} })).data
+      ?.gpu ?? null;
+  const activity = useAtomValue(
+    machineActivityEnvironment.threadActivity(threadActivityKey(environmentId, threadId)),
+  );
   const pressure = useAtomValue(environmentHostPressureAtom, (pressures) =>
     pressures.get(environmentId),
   );
@@ -41,6 +58,14 @@ export function ThreadDetailsMachineLoad({
   if (!connected || sample === null || sample === staleSample) return null;
   const snapshot = sample;
   const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
+  const thread =
+    activity === null
+      ? null
+      : {
+          demand: activity.thread.demand,
+          usage: threadUsage(activity.thread, activity.cpuCount),
+          processes: processSummary(activity.thread.topProcesses),
+        };
   const diskFree = snapshot.diskFreeBytes ?? null;
   const diskTotal = snapshot.diskTotalBytes ?? null;
   // CPU and storage stalls both slow work down, so the CPU row carries the worse of the two.
@@ -110,7 +135,48 @@ export function ThreadDetailsMachineLoad({
             }
           />
         ) : null}
+        {gpu !== null && gpu.memoryTotalBytes > 0 ? (
+          <UsageRow
+            label={gt({ context: "machine load row label" })`GPU`}
+            fill={
+              gpu.utilizationPercent === null
+                ? percent(gpu.memoryUsedBytes / gpu.memoryTotalBytes)
+                : percent(gpu.utilizationPercent / 100)
+            }
+            tone={null}
+            muted
+            value={
+              gpu.utilizationPercent === null
+                ? `${formatBytes(gpu.memoryUsedBytes)} / ${formatBytes(gpu.memoryTotalBytes)}`
+                : `${percent(gpu.utilizationPercent / 100)}%`
+            }
+            tooltip={
+              <span className="text-foreground">
+                {gt`${{ used: formatBytes(gpu.memoryUsedBytes) }} of ${{ total: formatBytes(gpu.memoryTotalBytes) }} VRAM`}
+              </span>
+            }
+          />
+        ) : null}
+        {thread === null ? null : (
+          <UsageRow
+            label={gt({ context: "machine load row label" })`This thread`}
+            fill={thread.usage.cpuShare}
+            tone={thread.demand === "high" ? "warning" : null}
+            muted
+            value={threadUsageText(gt, thread.usage)}
+            tooltip={
+              <span className="text-foreground">
+                {thread.processes === "" ? threadUsageText(gt, thread.usage) : thread.processes}
+              </span>
+            }
+          />
+        )}
       </div>
+      {activity === null ? null : (
+        <div className="flex justify-end px-2.5 text-xs">
+          <MachineActivityThreadControls environmentId={environmentId} thread={activity.thread} />
+        </div>
+      )}
     </ThreadDetailsSection>
   );
 }

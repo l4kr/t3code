@@ -13,6 +13,7 @@ import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { ThreadProcesses } from "@t3tools/shared/ThreadProcesses";
 import {
   isOrchestrationV2WorkActive,
   defaultInstanceIdForDriver,
@@ -1110,6 +1111,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const runner = yield* CursorAgentSdk.CursorAgentSdkRunner;
   const platform = yield* HostProcess.Platform;
+  const threadProcesses = yield* ThreadProcesses;
   const host = yield* ProviderHost.ProviderHost;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
@@ -1169,6 +1171,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             readonly pid: number | undefined;
             readonly command: string;
             readonly stop: () => void;
+            readonly releaseThreadProcess: () => void;
             awaited: boolean;
           }
         >();
@@ -1267,18 +1270,30 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           const providerThreadId = turnInput.providerThread.id;
           if (shell.type === "started") {
             if (stoppedRuns.has(turnInput.runId)) return shell.stop();
+            const previous = backgroundShells.get(shell.id);
+            previous?.releaseThreadProcess();
+            const releaseThreadProcess =
+              shell.pid === undefined
+                ? () => {}
+                : threadProcesses.register({
+                    threadId: turnInput.threadId,
+                    pid: shell.pid,
+                    source: "agent",
+                  });
             backgroundShells.set(shell.id, {
               providerThreadId,
               runId: turnInput.runId,
               pid: shell.pid,
               command: shell.command,
               stop: shell.stop,
+              releaseThreadProcess,
               awaited: false,
             });
             return yield* publishBackgroundShells(providerThreadId);
           }
           const started = backgroundShells.get(shell.id);
           if (started === undefined) return;
+          started.releaseThreadProcess();
           backgroundShells.delete(shell.id);
           yield* publishBackgroundShells(providerThreadId);
           // Nobody waits to hear about a shell the agent or a Stop killed.
@@ -1327,6 +1342,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             wakeGeneration += 1;
             for (const shell of backgroundShells.values()) {
               if (providerThreadId === undefined || shell.providerThreadId === providerThreadId) {
+                shell.releaseThreadProcess();
                 shell.stop();
               }
             }

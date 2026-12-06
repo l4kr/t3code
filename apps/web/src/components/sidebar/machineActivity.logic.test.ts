@@ -7,6 +7,7 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import { processSummary } from "@t3tools/client-runtime/state/machineActivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -14,6 +15,8 @@ import {
   listedDevice,
   machineLoad,
   machineShare,
+  machineSummary,
+  threadUsage,
 } from "./machineActivity.logic";
 
 const activity: MachineActivity = {
@@ -49,6 +52,69 @@ describe("machineLoad", () => {
       memoryBytes: 5 * 1024 ** 3,
       deviceCount: 1,
     });
+  });
+});
+
+describe("machineSummary", () => {
+  it("leaves GPU out when the machine reports none", () => {
+    expect(machineSummary(activity)).toEqual({
+      cpuPercent: null,
+      cpuTone: null,
+      memoryUsedBytes: null,
+      memoryTotalBytes: 32 * 1024 ** 3,
+      memoryTone: null,
+      gpu: null,
+    });
+  });
+
+  it("warns on the strained resource and carries storage stalls on the CPU row", () => {
+    const gpu = {
+      utilizationPercent: 40,
+      memoryUsedBytes: 6 * 1024 ** 3,
+      memoryTotalBytes: 8 * 1024 ** 3,
+    };
+    expect(
+      machineSummary({
+        ...activity,
+        hostCpuPercent: 63,
+        memoryAvailableBytes: 2 * 1024 ** 3,
+        pressure: { memory: "severe", cpu: "none", io: "elevated", disk: "none" },
+        gpu,
+      }),
+    ).toEqual({
+      cpuPercent: 63,
+      cpuTone: "warning",
+      memoryUsedBytes: 30 * 1024 ** 3,
+      memoryTotalBytes: 32 * 1024 ** 3,
+      memoryTone: "error",
+      gpu,
+    });
+  });
+});
+
+describe("thread usage", () => {
+  const thread = {
+    threadId: "gantry" as ThreadId,
+    cpuPercent: 480,
+    memoryBytes: 3 * 1024 ** 3,
+    processCount: 5,
+    sources: ["agent", "terminal"] as const,
+    demand: "high" as const,
+    dominantResource: "cpu" as const,
+    topProcesses: [
+      { name: "rustc", count: 3, cpuPercent: 400, memoryBytes: 2 * 1024 ** 3 },
+      { name: "cargo", count: 1, cpuPercent: 80, memoryBytes: 1024 ** 3 },
+    ],
+  };
+
+  it("reads as a share of the machine with the busiest processes by name", () => {
+    expect(threadUsage(thread, 8)).toEqual({
+      cpuShare: 60,
+      memoryBytes: 3 * 1024 ** 3,
+      gpuMemoryBytes: null,
+    });
+    expect(threadUsage({ ...thread, gpuMemoryBytes: 1024 ** 3 }, 8).gpuMemoryBytes).toBe(1024 ** 3);
+    expect(processSummary(thread.topProcesses)).toBe("rustc ×3, cargo");
   });
 });
 

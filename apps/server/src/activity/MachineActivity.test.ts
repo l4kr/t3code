@@ -1,20 +1,31 @@
 import type {
   DeviceServiceState,
   DeviceShutdownInput,
+  MachineActivityPressure,
   ResourceTelemetryProcess,
   ResourceTelemetrySnapshot,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ThreadProcesses from "@t3tools/shared/ThreadProcesses";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as ResourceTelemetry from "../resourceTelemetry/ResourceTelemetry.ts";
 import * as MachineActivity from "./MachineActivity.ts";
+import {
+  buildThreadActivity,
+  gradeThreadDemand,
+  parseNvidiaSmiComputeApps,
+  parseNvidiaSmiGpu,
+  parsePsCommandLines,
+  parsePsEnvironmentSuffixThreadIds,
+} from "./threadActivity.ts";
 
 const UDID = "8A1A2FED-25E3-4595-9D23-8EE8C512794A";
 const ps = [
@@ -175,5 +186,414 @@ describe("MachineActivity", () => {
       expect(yield* Ref.get(shutdowns)).toEqual([]);
       expect((yield* Ref.get(commands)).some((command) => command.startsWith("kill"))).toBe(false);
     }),
+  );
+
+  it.effect(
+    "attributes agent and terminal process subtrees to their owning threads and coalesces concurrent snapshots",
+    () =>
+      Effect.gen(function* () {
+        const registry = ThreadProcesses.makeThreadProcesses();
+        const releaseGantry = registry.register({
+          threadId: "thread-gantry",
+          pid: 200,
+          source: "agent",
+        });
+        const releaseAssets = registry.register({
+          threadId: "thread-assets",
+          pid: 400,
+          source: "terminal",
+        });
+        const releaseCodex = registry.registerShared(500);
+
+        let refreshCalls = 0;
+        const processes = [
+          {
+            identity: { pid: 100, startTimeMs: 1_000 },
+            ppid: 1,
+            name: "node",
+            command: "node server",
+            category: "server",
+            cpuPercent: 4,
+            residentBytes: 120 * 1024 * 1024,
+          },
+          {
+            identity: { pid: 200, startTimeMs: 2_000 },
+            ppid: 100,
+            name: "claude",
+            command: "claude",
+            category: "server-child",
+            cpuPercent: 5,
+            residentBytes: 200 * 1024 * 1024,
+          },
+          {
+            identity: { pid: 201, startTimeMs: 3_000 },
+            ppid: 200,
+            name: "cargo",
+            command: "cargo build",
+            category: "server-child",
+            cpuPercent: 20,
+            residentBytes: 300 * 1024 * 1024,
+          },
+          {
+            identity: { pid: 202, startTimeMs: 4_000 },
+            ppid: 201,
+            name: "rustc",
+            command: "rustc --crate-name gantry",
+            category: "server-child",
+            cpuPercent: 420,
+            residentBytes: 2_500 * 1024 * 1024,
+          },
+          {
+            identity: { pid: 400, startTimeMs: 2_000 },
+            ppid: 100,
+            name: "zsh",
+            command: "zsh",
+            category: "server-child",
+            cpuPercent: 0,
+            residentBytes: 10 * 1024 * 1024,
+          },
+          {
+            identity: { pid: 401, startTimeMs: 5_000 },
+            ppid: 400,
+            name: "java",
+            command: "java -jar asset-builder.jar",
+            category: "server-child",
+            cpuPercent: 110,
+            residentBytes: 2_200 * 1024 * 1024,
+          },
+          {
+            identity: { pid: 500, startTimeMs: 2_000 },
+            ppid: 100,
+            name: "codex",
+            command: "codex app-server",
+            category: "server-child",
+            cpuPercent: 10,
+            residentBytes: 300 * 1024 * 1024,
+          },
+          {
+            identity: { pid: 501, startTimeMs: 6_000 },
+            ppid: 500,
+            name: "sh",
+            command: "sh -c npm test",
+            category: "server-child",
+            cpuPercent: 15,
+            residentBytes: 50 * 1024 * 1024,
+          },
+        ] as unknown as ReadonlyArray<ResourceTelemetryProcess>;
+
+        const activity = yield* MachineActivity.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(ResourceTelemetry.ResourceTelemetry)({
+                refresh: Effect.sync(() => {
+                  refreshCalls += 1;
+                  return { processes } as unknown as ResourceTelemetrySnapshot;
+                }),
+              }),
+              Layer.mock(HostResources.HostResources)({
+                read: Effect.succeed({
+                  sampledAt: 10_000,
+                  cpuUtilization: 0.68,
+                  cpuCount: 8,
+                  availableMemoryBytes: 4 * 1024 ** 3,
+                  totalMemoryBytes: 16 * 1024 ** 3,
+                }),
+                latestPressure: Effect.succeed({
+                  memory: "none",
+                  cpu: "elevated",
+                  io: "none",
+                  disk: "none",
+                } satisfies MachineActivityPressure),
+              }),
+              Layer.mock(DeviceService.DeviceService)({
+                state: Effect.succeed({ devices: [] } as unknown as DeviceServiceState),
+              }),
+              Layer.mock(ProcessRunner.ProcessRunner)({
+                run: (input) =>
+                  Effect.succeed({
+                    stdout:
+                      input.command === "ps" && input.args.includes("-p")
+                        ? input.args.includes("-E")
+                          ? "  501 sh -c npm test T3CODE_THREAD_ID=thread-codex\n"
+                          : "  501 sh -c npm test\n"
+                        : "",
+                    stderr: "",
+                    code: 0 as never,
+                    timedOut: false,
+                    stdoutTruncated: false,
+                    stderrTruncated: false,
+                    stdoutInvalidUtf8: false,
+                    stderrInvalidUtf8: false,
+                  }),
+              }),
+            ),
+          ),
+          Effect.provideService(HostProcess.Platform, "darwin"),
+          Effect.provideService(ThreadProcesses.ThreadProcesses, registry),
+        );
+
+        const [first, second] = yield* Effect.all([activity.snapshot, activity.snapshot], {
+          concurrency: "unbounded",
+        });
+        expect(refreshCalls).toBe(1);
+        expect(first).toEqual(second);
+        expect(first.hostCpuPercent).toBe(68);
+        expect(first.memoryAvailableBytes).toBe(4 * 1024 ** 3);
+        expect(first.pressure?.cpu).toBe("elevated");
+
+        const threads = first.threads ?? [];
+        expect(threads.map((thread) => thread.threadId)).toEqual([
+          "thread-gantry",
+          "thread-assets",
+          "thread-codex",
+        ]);
+
+        expect(threads[0]).toMatchObject({
+          threadId: "thread-gantry",
+          cpuPercent: 445,
+          memoryBytes: 3_000 * 1024 * 1024,
+          processCount: 3,
+          sources: ["agent"],
+          demand: "high",
+          dominantResource: "cpu",
+        });
+        expect(threads[0]?.topProcesses[0]).toMatchObject({ name: "rustc", count: 1 });
+
+        expect(threads[1]).toMatchObject({
+          threadId: "thread-assets",
+          cpuPercent: 110,
+          memoryBytes: 2_210 * 1024 * 1024,
+          processCount: 2,
+          sources: ["terminal"],
+          demand: "moderate",
+        });
+        expect(threads[1]?.topProcesses[0]).toMatchObject({ name: "java", count: 1 });
+
+        expect(threads[2]).toMatchObject({
+          threadId: "thread-codex",
+          cpuPercent: 15,
+          sources: ["agent"],
+          demand: "low",
+        });
+
+        yield* TestClock.adjust("3 seconds");
+        yield* activity.snapshot;
+        expect(refreshCalls).toBe(2);
+
+        releaseGantry();
+        releaseAssets();
+        releaseCodex();
+      }),
+  );
+});
+
+describe("threadActivity helpers", () => {
+  it("applies hysteresis, single-core saturation, and generation-safe PID reuse", () => {
+    const registry = ThreadProcesses.makeThreadProcesses();
+    const releaseOld = registry.register({ threadId: "old", pid: 777, source: "agent" });
+    const releaseNew = registry.register({ threadId: "new", pid: 777, source: "terminal" });
+    releaseOld();
+    expect(registry.snapshot().rootsByPid.get(777)).toEqual({
+      threadId: "new",
+      pid: 777,
+      source: "terminal",
+    });
+    releaseNew();
+    expect(registry.snapshot().rootsByPid.size).toBe(0);
+
+    const singleCoreHot = gradeThreadDemand({
+      cpuPercent: 95,
+      cpuCount: 32,
+      memoryBytes: 256 * 1024 * 1024,
+      memoryTotalBytes: 64 * 1024 ** 3,
+      gpuMemoryBytes: 0,
+      gpuTotalBytes: 0,
+      pressure: undefined,
+      previous: undefined,
+    });
+    expect(singleCoreHot.demand).toBe("moderate");
+
+    const heldHigh = gradeThreadDemand({
+      cpuPercent: 250,
+      cpuCount: 10,
+      memoryBytes: 512 * 1024 * 1024,
+      memoryTotalBytes: 32 * 1024 ** 3,
+      gpuMemoryBytes: 0,
+      gpuTotalBytes: 0,
+      pressure: undefined,
+      previous: "high",
+    });
+    expect(heldHigh.demand).toBe("high");
+
+    const cooledDown = gradeThreadDemand({
+      cpuPercent: 50,
+      cpuCount: 10,
+      memoryBytes: 256 * 1024 * 1024,
+      memoryTotalBytes: 32 * 1024 ** 3,
+      gpuMemoryBytes: 0,
+      gpuTotalBytes: 0,
+      pressure: undefined,
+      previous: "high",
+    });
+    expect(cooledDown.demand).toBe("low");
+  });
+
+  it("parses nvidia-smi output and attributes per-PID GPU memory to threads", () => {
+    const gpu = parseNvidiaSmiGpu("74, 6144, 16384\n");
+    expect(gpu).toEqual({
+      utilizationPercent: 74,
+      memoryUsedBytes: 6144 * 1024 * 1024,
+      memoryTotalBytes: 16384 * 1024 * 1024,
+    });
+    const apps = parseNvidiaSmiComputeApps("900, 4096\n901, 512\n");
+    expect(apps.get(900)).toBe(4096 * 1024 * 1024);
+
+    const { threads } = buildThreadActivity({
+      processes: [
+        {
+          identity: { pid: 900, startTimeMs: 1_000 },
+          ppid: 100,
+          name: "python",
+          command: "python train.py",
+          category: "server-child",
+          cpuPercent: 20,
+          residentBytes: 512 * 1024 * 1024,
+        } as unknown as ResourceTelemetryProcess,
+      ],
+      platform: "linux",
+      cpuCount: 8,
+      memoryTotalBytes: 32 * 1024 ** 3,
+      pressure: undefined,
+      gpu,
+      gpuMemoryByPid: apps,
+      rootsByPid: new Map([[900, { threadId: "thread-ml", pid: 900, source: "terminal" }]]),
+      sharedPids: new Set(),
+      envThreadByPid: new Map(),
+      previousDemand: new Map(),
+    });
+    expect(threads[0]?.gpuMemoryBytes).toBe(4096 * 1024 * 1024);
+
+    const vramHeavy = gradeThreadDemand({
+      cpuPercent: 5,
+      cpuCount: 8,
+      memoryBytes: 256 * 1024 * 1024,
+      memoryTotalBytes: 32 * 1024 ** 3,
+      gpuMemoryBytes: 15 * 1024 ** 3,
+      gpuTotalBytes: 16 * 1024 ** 3,
+      pressure: undefined,
+      previous: undefined,
+    });
+    expect(vramHeavy).toEqual({ demand: "high", dominantResource: "gpu" });
+  });
+
+  it("ignores thread markers inside macOS ps arguments and parses only the environment suffix", () => {
+    const argsOnly = parsePsCommandLines(
+      "  601 node script.js T3CODE_THREAD_ID=spoofed\n  602 node worker.js\n",
+    );
+    const withEnv = parsePsCommandLines(
+      "  601 node script.js T3CODE_THREAD_ID=spoofed PATH=/usr/bin T3CODE_THREAD_ID=real-thread\n" +
+        "  602 node worker.js PATH=/usr/bin\n",
+    );
+    const parsed = parsePsEnvironmentSuffixThreadIds(withEnv, argsOnly);
+    expect(parsed.get(601)).toBe("real-thread");
+    expect(parsed.has(602)).toBe(false);
+  });
+
+  it.effect(
+    "caches negative shared-descendant probes and covers 160 candidates without starvation",
+    () =>
+      Effect.gen(function* () {
+        const registry = ThreadProcesses.makeThreadProcesses();
+        const releaseShared = registry.registerShared(500);
+        const processes = [
+          {
+            identity: { pid: 500, startTimeMs: 1_000 },
+            ppid: 1,
+            name: "codex",
+            command: "codex app-server",
+            category: "server-child",
+            cpuPercent: 2,
+            residentBytes: 100 * 1024 * 1024,
+          },
+          ...Array.from({ length: 160 }, (_, index) => ({
+            identity: { pid: 1000 + index, startTimeMs: 2_000 },
+            ppid: 500,
+            name: "worker",
+            command: "worker",
+            category: "server-child",
+            cpuPercent: 1,
+            residentBytes: 10 * 1024 * 1024,
+          })),
+        ] as unknown as ReadonlyArray<ResourceTelemetryProcess>;
+
+        const activity = yield* MachineActivity.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(ResourceTelemetry.ResourceTelemetry)({
+                refresh: Effect.succeed({ processes } as unknown as ResourceTelemetrySnapshot),
+              }),
+              Layer.mock(HostResources.HostResources)({
+                read: Effect.succeed({
+                  sampledAt: 10_000,
+                  cpuUtilization: 0.2,
+                  cpuCount: 8,
+                  availableMemoryBytes: 8 * 1024 ** 3,
+                  totalMemoryBytes: 16 * 1024 ** 3,
+                }),
+              }),
+              Layer.mock(DeviceService.DeviceService)({
+                state: Effect.succeed({ devices: [] } as unknown as DeviceServiceState),
+              }),
+              Layer.mock(ProcessRunner.ProcessRunner)({
+                run: (input) => {
+                  if (input.command === "ps" && input.args.includes("-p")) {
+                    const pids = (input.args.at(-1) ?? "").split(",").map(Number);
+                    const withEnv = input.args.includes("-E");
+                    const stdout = pids
+                      .map((pid) =>
+                        pid === 1159 && withEnv
+                          ? `  ${pid} worker T3CODE_THREAD_ID=thread-160`
+                          : `  ${pid} worker`,
+                      )
+                      .join("\n");
+                    return Effect.succeed({
+                      stdout,
+                      stderr: "",
+                      code: 0 as never,
+                      timedOut: false,
+                      stdoutTruncated: false,
+                      stderrTruncated: false,
+                      stdoutInvalidUtf8: false,
+                      stderrInvalidUtf8: false,
+                    });
+                  }
+                  return Effect.succeed({
+                    stdout: "",
+                    stderr: "",
+                    code: 0 as never,
+                    timedOut: false,
+                    stdoutTruncated: false,
+                    stderrTruncated: false,
+                    stdoutInvalidUtf8: false,
+                    stderrInvalidUtf8: false,
+                  });
+                },
+              }),
+            ),
+          ),
+          Effect.provideService(HostProcess.Platform, "darwin"),
+          Effect.provideService(ThreadProcesses.ThreadProcesses, registry),
+        );
+
+        let found: ReadonlyArray<string> = [];
+        for (let sample = 0; sample < 5; sample++) {
+          if (sample > 0) yield* TestClock.adjust("5 seconds");
+          const snapshot = yield* activity.snapshot;
+          found = (snapshot.threads ?? []).map((thread) => thread.threadId);
+        }
+        expect(found).toEqual(["thread-160"]);
+
+        releaseShared();
+      }),
   );
 });

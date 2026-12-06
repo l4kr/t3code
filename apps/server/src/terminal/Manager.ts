@@ -47,6 +47,7 @@ import {
 import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { ThreadProcesses } from "@t3tools/shared/ThreadProcesses";
 import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution, mergePathEntries } from "@t3tools/shared/shell";
@@ -348,6 +349,7 @@ interface TerminalSessionState {
   shell: string | null;
   unsubscribeData: (() => void) | null;
   unsubscribeExit: (() => void) | null;
+  unregisterThreadProcess: (() => void) | null;
   hasRunningSubprocess: boolean;
   childCommandLabel: string | null;
   runtimeEnv: Record<string, string> | null;
@@ -555,6 +557,8 @@ function cleanupProcessHandles(session: TerminalSessionState): void {
   session.unsubscribeData = null;
   session.unsubscribeExit?.();
   session.unsubscribeExit = null;
+  session.unregisterThreadProcess?.();
+  session.unregisterThreadProcess = null;
 }
 
 function enqueueProcessEvent(
@@ -1977,6 +1981,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
   const agentScope = yield* AgentScope;
+  const threadProcesses = yield* ThreadProcesses;
   const resolveExecutable = yield* SpawnExecutableResolution;
   // Inherit the full environment minus createTerminalSpawnEnv's blocklist; allowlists silently drop user tooling variables.
   const baseEnv = options.env ?? process.env;
@@ -3262,6 +3267,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               session.shell = spawnResult.shell;
               session.pid = processPid;
               session.status = "running";
+              session.unregisterThreadProcess?.();
+              session.unregisterThreadProcess = threadProcesses.register({
+                threadId: session.threadId,
+                pid: processPid,
+                source: "terminal",
+              });
               // onExit may replay an exit immediately; accept it before subscribing.
               session.unsubscribeData = spawnResult.process.onData((data) => {
                 if (!enqueueProcessEvent(session, processPid, { type: "output", data })) {
@@ -3670,6 +3681,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         shell: null,
         unsubscribeData: null,
         unsubscribeExit: null,
+        unregisterThreadProcess: null,
         hasRunningSubprocess: false,
         childCommandLabel: null,
         runtimeEnv: normalizedRuntimeEnv(input.env),

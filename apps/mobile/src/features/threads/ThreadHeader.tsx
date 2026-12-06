@@ -1,6 +1,6 @@
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 
@@ -23,6 +23,11 @@ import {
   useThreadGitMenuDefinition,
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
+import {
+  threadUsageText,
+  useShowThreadResources,
+  useThreadResourceDemand,
+} from "./ThreadResourceIcon";
 
 export function ThreadHeader(props: {
   readonly title: string;
@@ -46,6 +51,9 @@ export function ThreadHeader(props: {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
+  const threadId = ThreadId.make(String(props.gitControls.threadId));
+  const resourceDemand = useThreadResourceDemand(environmentId, threadId, !props.draft);
+  const showResources = useShowThreadResources(environmentId, threadId, resourceDemand);
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const actions: AppBarAction[] = props.hasThreadCwd
     ? [
@@ -77,6 +85,14 @@ export function ThreadHeader(props: {
           Dialog.alert(gt`Open in ${{ editor: "Devin" }}`, String(Cause.squash(result.cause)));
         }
       },
+    });
+  }
+  if (resourceDemand !== null && showResources !== null) {
+    actions.unshift({
+      accessibilityLabel: threadUsageText(gt, resourceDemand),
+      icon: "cpu",
+      separateBackground: false,
+      onPress: showResources,
     });
   }
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);

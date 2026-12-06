@@ -37541,5 +37541,46 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "7ed687266bb96cfc": "GPU",
+  "082577aa919989bb": [
+    [
+      "used"
+    ],
+    " of ",
+    [
+      "total"
+    ],
+    " VRAM"
+  ],
+  "4f03be61e18d141e": "This thread",
+  "2f9e110382f6b634": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ]
+  ],
+  "d9adaf15ff757c1d": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ],
+    " · ",
+    [
+      "vram"
+    ],
+    " VRAM"
+  ],
+  "308343709b2e4a8c": "CPU",
+  "c083f42a2bd0eead": "Memory",
+  "56975a06e61a31a0": "GPU",
+  "0d2a85d48239cedd": "Unknown thread",
+  "5ebee7f5891d17cb": "All processes",
+  "e6dde9d2f3306f20": "Stop terminals"
 }

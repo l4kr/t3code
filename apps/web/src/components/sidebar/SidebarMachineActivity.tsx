@@ -3,12 +3,14 @@ import {
   type EnvironmentId,
   type MachineActivity,
   type MachineActivityDevice,
+  type MachineActivityThread,
 } from "@t3tools/contracts";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { processSummary } from "@t3tools/client-runtime/state/machineActivity";
 import { useRouter } from "@tanstack/react-router";
-import { Smartphone } from "lucide-react";
+import { ChevronRightIcon, Smartphone } from "lucide-react";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
@@ -17,20 +19,28 @@ import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { whileOpeningDevice } from "~/surfaceWindows/pendingDeviceOpens";
 import { deviceEnvironment, useDeviceState } from "~/state/device";
-import { readThreadShells } from "~/state/entities";
+import { readThreadShells, useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { machineActivityEnvironment } from "~/state/machineActivity";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
   deviceWindowThread,
   listedDevice,
   machineLoad,
   machineShare,
+  machineSummary,
+  type PressureTone,
+  threadUsage,
 } from "./machineActivity.logic";
+import {
+  MachineActivityThreadControls,
+  RESOURCE_ICONS,
+  threadUsageText,
+} from "./SidebarThreadResourceIndicator";
 
 export function SidebarMachineActivity() {
   const { environments } = useEnvironments();
@@ -81,6 +91,7 @@ function MachineActivityRow({
   const activity = query.data;
   if (activity === null) return null;
   const load = machineLoad(activity);
+  const summary = machineSummary(activity);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -98,16 +109,25 @@ function MachineActivityRow({
             {load.deviceCount}
           </span>
         ) : null}
-        <span className={cn("shrink-0 tabular-nums", load.cpuShare >= 50 && "text-warning")}>
+        <span
+          className={cn(
+            "shrink-0 tabular-nums",
+            (load.cpuShare >= 50 || summary.cpuTone !== null) && "text-warning",
+          )}
+        >
           {load.cpuShare}%
         </span>
-        <span className="shrink-0 tabular-nums">{formatBytes(load.memoryBytes)}</span>
+        <span
+          className={cn("shrink-0 tabular-nums", summary.memoryTone !== null && "text-warning")}
+        >
+          {formatBytes(load.memoryBytes)}
+        </span>
       </PopoverTrigger>
-      <PopoverPopup side="top" align="start" padding="compact" width="sm">
+      <PopoverPopup side="top" align="start" padding="compact" width="md">
         <MachineActivityDetails
           environmentId={environmentId}
           activity={activity}
-          onOpenedDevice={() => setOpen(false)}
+          onClose={() => setOpen(false)}
         />
       </PopoverPopup>
     </Popover>
@@ -117,11 +137,11 @@ function MachineActivityRow({
 function MachineActivityDetails({
   environmentId,
   activity,
-  onOpenedDevice,
+  onClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly activity: MachineActivity;
-  readonly onOpenedDevice: () => void;
+  readonly onClose: () => void;
 }) {
   const gt = useGT();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -207,7 +227,7 @@ function MachineActivityDetails({
       setError(formatEnvironmentQueryError(opened.cause));
       return;
     }
-    onOpenedDevice();
+    onClose();
   };
 
   const stop = async (devices: ReadonlyArray<MachineActivityDevice>) => {
@@ -231,24 +251,45 @@ function MachineActivityDetails({
     if (failure?._tag === "Failure") setError(formatEnvironmentQueryError(failure.cause));
   };
 
+  const threads = activity.threads ?? [];
+  const processRows = activity.processes.map((process) => (
+    <div key={process.name} className="flex items-center justify-between gap-3">
+      <span className="min-w-0 truncate">
+        {process.name}
+        {process.count > 1 ? (
+          <span className="text-muted-foreground tabular-nums"> ×{process.count}</span>
+        ) : null}
+      </span>
+      <Usage {...process} cpuCount={activity.cpuCount} />
+    </div>
+  ));
+
   return (
     <div className="flex flex-col gap-1 text-xs">
-      {activity.processes.map((process) => (
-        <div key={process.name} className="flex items-center justify-between gap-3">
-          <span className="min-w-0 truncate">
-            {process.name}
-            {process.count > 1 ? (
-              <span className="text-muted-foreground tabular-nums"> ×{process.count}</span>
-            ) : null}
-          </span>
-          <Usage {...process} cpuCount={activity.cpuCount} />
-        </div>
-      ))}
+      <MachineSummary activity={activity} />
+      {threads.length > 0 ? (
+        <ul className="flex flex-col gap-1.5 not-first:border-t not-first:pt-1.5">
+          {threads.map((thread) => (
+            <MachineActivityThreadRow
+              key={thread.threadId}
+              environmentId={environmentId}
+              thread={thread}
+              cpuCount={activity.cpuCount}
+              onNavigated={onClose}
+            />
+          ))}
+        </ul>
+      ) : null}
+      {threads.length === 0 ? (
+        processRows
+      ) : activity.processes.length > 0 ? (
+        <AllProcesses>{processRows}</AllProcesses>
+      ) : null}
       {activity.devices.length > 0 ? (
         <div
           className={cn(
             "flex flex-col gap-1",
-            activity.processes.length > 0 && "mt-1 border-t pt-1",
+            (activity.processes.length > 0 || threads.length > 0) && "mt-1 border-t pt-1",
           )}
         >
           {activity.devices.map((device) => (
@@ -300,5 +341,135 @@ function MachineActivityDetails({
         </div>
       ) : null}
     </div>
+  );
+}
+
+const TONE_CLASS_NAME = {
+  error: "text-destructive",
+  warning: "text-warning",
+} as const;
+
+function Stat(props: {
+  readonly label: string;
+  readonly value: string;
+  readonly tone: PressureTone;
+}) {
+  return (
+    <span className="flex min-w-0 items-baseline gap-1">
+      <span className="text-muted-foreground">{props.label}</span>
+      <span className={cn("tabular-nums", props.tone !== null && TONE_CLASS_NAME[props.tone])}>
+        {props.value}
+      </span>
+    </span>
+  );
+}
+
+function MachineSummary({ activity }: { readonly activity: MachineActivity }) {
+  const gt = useGT();
+  const summary = machineSummary(activity);
+  const gpu = summary.gpu;
+  if (summary.cpuPercent === null && summary.memoryUsedBytes === null && gpu === null) {
+    return null;
+  }
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 pb-0.5">
+      {summary.cpuPercent === null ? null : (
+        <Stat
+          label={gt({ context: "machine load label" })`CPU`}
+          value={`${summary.cpuPercent}%`}
+          tone={summary.cpuTone}
+        />
+      )}
+      {summary.memoryUsedBytes === null ? null : (
+        <Stat
+          label={gt({ context: "machine load label" })`Memory`}
+          value={`${formatBytes(summary.memoryUsedBytes)} / ${formatBytes(summary.memoryTotalBytes)}`}
+          tone={summary.memoryTone}
+        />
+      )}
+      {gpu === null ? null : (
+        <Stat
+          label={gt({ context: "machine load label" })`GPU`}
+          value={
+            gpu.utilizationPercent === null
+              ? `${formatBytes(gpu.memoryUsedBytes)} / ${formatBytes(gpu.memoryTotalBytes)}`
+              : `${Math.round(gpu.utilizationPercent)}% · ${formatBytes(gpu.memoryUsedBytes)} / ${formatBytes(gpu.memoryTotalBytes)}`
+          }
+          tone={null}
+        />
+      )}
+    </div>
+  );
+}
+
+function AllProcesses({ children }: { readonly children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col gap-1 border-t pt-1">
+      <InlineButton
+        tone="muted"
+        aria-expanded={open}
+        className="self-start"
+        onClick={() => setOpen((current) => !current)}
+      >
+        <ChevronRightIcon
+          aria-hidden
+          className={cn("size-3 transition-transform", open && "rotate-90")}
+        />
+        <T>All processes</T>
+      </InlineButton>
+      {open ? children : null}
+    </div>
+  );
+}
+
+const DEMAND_ICON_CLASS_NAME = {
+  low: "text-muted-foreground/50",
+  moderate: "text-icon-muted",
+  high: "text-warning-foreground",
+} as const;
+
+function MachineActivityThreadRow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly thread: MachineActivityThread;
+  readonly cpuCount: number;
+  readonly onNavigated: () => void;
+}) {
+  const gt = useGT();
+  const router = useRouter();
+  const threadRef = scopeThreadRef(props.environmentId, props.thread.threadId);
+  const shell = useThreadShell(threadRef);
+  const title = shell?.title ?? gt`Unknown thread`;
+  const Icon = RESOURCE_ICONS[props.thread.dominantResource];
+  const processes = processSummary(props.thread.topProcesses);
+  return (
+    <li className="flex min-w-0 flex-col gap-0.5" data-demand={props.thread.demand}>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Icon
+          aria-hidden
+          className={cn("size-3 shrink-0", DEMAND_ICON_CLASS_NAME[props.thread.demand])}
+        />
+        <span className="min-w-0 flex-1 truncate">
+          <InlineButton
+            onClick={() => {
+              void router.navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(threadRef),
+              });
+              props.onNavigated();
+            }}
+          >
+            {title}
+          </InlineButton>
+        </span>
+        <span className="shrink-0 text-muted-foreground tabular-nums">
+          {threadUsageText(gt, threadUsage(props.thread, props.cpuCount))}
+        </span>
+      </div>
+      <div className="flex min-w-0 items-center gap-2 pl-4.5 text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate">{processes}</span>
+        <MachineActivityThreadControls environmentId={props.environmentId} thread={props.thread} />
+      </div>
+    </li>
   );
 }

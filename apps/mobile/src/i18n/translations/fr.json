@@ -1081,6 +1081,7 @@
     " (partagé)"
   ],
   "c1063e828b48acfd": "Impossible de forcer l’arrêt de l’agent",
+  "cb58917ed1ffbb5c": "Un nouveau tour a commencé, donc rien n’a été arrêté de force",
   "64fc680292b5ee66": "Forcer l’arrêt de l’agent ?",
   "55ea72d3bd6f2b84": [
     "Forcer l’arrêt tue les processus de ",
@@ -23252,5 +23253,30 @@
       "mode"
     ]
   ],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "2f9e110382f6b634": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ]
+  ],
+  "d9adaf15ff757c1d": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ],
+    " · ",
+    [
+      "vram"
+    ],
+    " VRAM"
+  ],
+  "1ab9e1fdb6eaefe7": "Arrêter les terminaux",
+  "855265fcf61e9ab8": "Impossible d’arrêter les terminaux"
 }

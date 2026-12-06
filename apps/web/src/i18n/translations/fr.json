@@ -37328,5 +37328,46 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "7ed687266bb96cfc": "GPU",
+  "082577aa919989bb": [
+    [
+      "used"
+    ],
+    " sur ",
+    [
+      "total"
+    ],
+    " de VRAM"
+  ],
+  "4f03be61e18d141e": "Ce fil",
+  "2f9e110382f6b634": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ]
+  ],
+  "d9adaf15ff757c1d": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ],
+    " · ",
+    [
+      "vram"
+    ],
+    " VRAM"
+  ],
+  "308343709b2e4a8c": "CPU",
+  "c083f42a2bd0eead": "Mémoire",
+  "56975a06e61a31a0": "GPU",
+  "0d2a85d48239cedd": "Fil inconnu",
+  "5ebee7f5891d17cb": "Tous les processus",
+  "e6dde9d2f3306f20": "Arrêter les terminaux"
 }

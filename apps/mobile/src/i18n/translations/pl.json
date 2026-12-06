@@ -1331,6 +1331,7 @@
     " (współdzielony)"
   ],
   "c1063e828b48acfd": "Nie udało się wymusić zatrzymania agenta",
+  "cb58917ed1ffbb5c": "Rozpoczęła się nowa wymiana, więc nic nie zostało zatrzymane na siłę",
   "64fc680292b5ee66": "Wymusić zatrzymanie agenta?",
   "55ea72d3bd6f2b84": [
     "Wymuszone zatrzymanie kończy procesy ",
@@ -28523,5 +28524,30 @@
       "mode"
     ]
   ],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "2f9e110382f6b634": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ]
+  ],
+  "d9adaf15ff757c1d": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ],
+    " · ",
+    [
+      "vram"
+    ],
+    " VRAM"
+  ],
+  "1ab9e1fdb6eaefe7": "Zatrzymaj terminale",
+  "855265fcf61e9ab8": "Nie udało się zatrzymać terminali"
 }

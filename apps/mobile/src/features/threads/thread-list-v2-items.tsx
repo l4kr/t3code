@@ -104,6 +104,7 @@ import {
   showThreadHostPressureNote,
   useThreadHostPressureNote,
 } from "./ThreadHostPressureIcon";
+import { ThreadResourceIcon, useThreadResourceDemand } from "./ThreadResourceIcon";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
@@ -1048,6 +1049,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const { snoozeWakeLabelText } = props;
   const liveHostPressure = useThreadHostPressureNote(thread.environmentId, thread.id);
   const hostPressure = props.preview ? null : liveHostPressure;
+  const liveResourceDemand = useThreadResourceDemand(
+    thread.environmentId,
+    thread.id,
+    !props.preview,
+  );
+  const resourceDemand = hostPressure ? null : liveResourceDemand;
   const firstIssue = thread.issues?.[0];
   const issueCount = thread.issues?.length ?? 0;
   const issueBadgeLabel =
@@ -1664,7 +1671,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   };
   const showsError =
     (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
-  const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || hostPressure);
+  const hasTopTrailing = Boolean(
+    props.hasQueuedMessages || pinnedRow || hostPressure || resourceDemand,
+  );
   const cardContent = (
     <ThreadRowLines
       content={rowItemContent}
@@ -1702,6 +1711,20 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 note={hostPressure}
                 tintColorClassName={
                   selected ? selectedThreadRowColors.iconTintClassName : "accent-warning-foreground"
+                }
+              />
+            ) : null}
+            {resourceDemand ? (
+              <ThreadResourceIcon
+                environmentId={thread.environmentId}
+                threadId={thread.id}
+                demand={resourceDemand}
+                tintColorClassName={
+                  selected
+                    ? selectedThreadRowColors.iconTintClassName
+                    : resourceDemand.demand === "high"
+                      ? "accent-warning-foreground"
+                      : rowAppearance.mutedIconTintClassName
                 }
               />
             ) : null}
@@ -1898,6 +1921,20 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               note={hostPressure}
               tintColorClassName={
                 selected ? selectedThreadRowColors.iconTintClassName : "accent-warning-foreground"
+              }
+            />
+          ) : null}
+          {resourceDemand ? (
+            <ThreadResourceIcon
+              environmentId={thread.environmentId}
+              threadId={thread.id}
+              demand={resourceDemand}
+              tintColorClassName={
+                selected
+                  ? selectedThreadRowColors.iconTintClassName
+                  : resourceDemand.demand === "high"
+                    ? "accent-warning-foreground"
+                    : rowAppearance.mutedIconTintClassName
               }
             />
           ) : null}

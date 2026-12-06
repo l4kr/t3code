@@ -1,10 +1,18 @@
-import { EnvironmentId, ThreadId, type DeviceSummary } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  RunId,
+  ThreadId,
+  type DeviceSummary,
+  type MachineActivity,
+} from "@t3tools/contracts";
 import { page } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { formatBytes } from "~/lib/formatBytes";
 import { render } from "../../../test/render";
 
 import { SidebarMachineActivity } from "./SidebarMachineActivity";
+import { SidebarThreadResourceIndicator } from "./SidebarThreadResourceIndicator";
 import "~/index.css";
 
 const environmentId = EnvironmentId.make("mac");
@@ -21,12 +29,60 @@ const simulator = {
 } as DeviceSummary;
 const session = { hostId: "local", deviceId: udid };
 
+const GiB = 1024 ** 3;
+const gantry = ThreadId.make("gantry");
+const assets = ThreadId.make("assets");
+const baseActivity: MachineActivity = {
+  cpuCount: 8,
+  memoryTotalBytes: 16 * GiB,
+  t3: { cpuPercent: 10, memoryBytes: GiB },
+  processes: [],
+  devices: [
+    { platform: "ios", id: udid, name: "iPhone", pid: 1, cpuPercent: 1, memoryBytes: 1024 },
+  ],
+};
+const busyActivity: MachineActivity = {
+  ...baseActivity,
+  hostCpuPercent: 71,
+  memoryAvailableBytes: 4 * GiB,
+  processes: [{ name: "rustc", count: 3, cpuPercent: 400, memoryBytes: 2 * GiB }],
+  threads: [
+    {
+      threadId: gantry,
+      cpuPercent: 480,
+      memoryBytes: 3 * GiB,
+      processCount: 5,
+      sources: ["agent", "terminal"],
+      demand: "high",
+      dominantResource: "cpu",
+      topProcesses: [
+        { name: "rustc", count: 3, cpuPercent: 400, memoryBytes: 2 * GiB },
+        { name: "cargo", count: 1, cpuPercent: 80, memoryBytes: GiB },
+      ],
+    },
+    {
+      threadId: assets,
+      cpuPercent: 80,
+      memoryBytes: 2 * GiB,
+      processCount: 1,
+      sources: ["terminal"],
+      demand: "moderate",
+      dominantResource: "memory",
+      topProcesses: [{ name: "java", count: 1, cpuPercent: 80, memoryBytes: 2 * GiB }],
+    },
+  ],
+};
+
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   open: vi.fn(),
+  close: vi.fn(),
+  forceStopThread: vi.fn(),
+  activity: null as unknown,
   openDevice: vi.fn(),
   navigate: vi.fn(),
   pathname: "/mac/thread-1",
+  shells: {} as Record<string, unknown>,
   known: [] as ReadonlyArray<unknown>,
   sessions: [] as ReadonlyArray<unknown>,
 }));
@@ -36,28 +92,48 @@ vi.mock("~/state/environments", () => ({
     environments: [{ environmentId, label: "Mac", connection: { phase: "connected" } }],
   }),
 }));
-vi.mock("~/state/machineActivity", () => ({
-  machineActivityEnvironment: { snapshot: () => "snapshot", stopDevice: "stop" },
-}));
+const demands = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("~/state/machineActivity", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    machineActivityEnvironment: {
+      snapshot: () => "snapshot",
+      stopDevice: "stop",
+      threadDemand: (key: string) => Atom.make(demands.get(key) ?? null),
+    },
+  };
+});
+vi.mock("~/state/presentation", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    environmentHostPressureAtom: Atom.make(new Map()),
+    environmentPresentations: {
+      presentationsAtom: Atom.make(new Map([["mac", { connection: { phase: "connected" } }]])),
+    },
+  };
+});
 vi.mock("~/state/query", () => ({
   formatEnvironmentQueryError: () => "Device failed",
-  useEnvironmentQuery: () => ({
-    data: {
-      cpuCount: 8,
-      memoryTotalBytes: 16 * 1024 ** 3,
-      t3: { cpuPercent: 10, memoryBytes: 1024 ** 3 },
-      processes: [],
-      devices: [
-        { platform: "ios", id: udid, name: "iPhone", pid: 1, cpuPercent: 1, memoryBytes: 1024 },
-      ],
-    },
+  useEnvironmentQuery: () => ({ data: mocks.activity }),
+}));
+vi.mock("~/state/terminal", () => ({ terminalEnvironment: { close: "close" } }));
+vi.mock("../chat/useForceStopThread", () => ({
+  useForceStopThread: () => ({
+    canForceStop: true,
+    stoppingThreadId: null,
+    forceStopThread: mocks.forceStopThread,
   }),
 }));
 vi.mock("~/state/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/state/session")>()),
   useEnvironmentScope: () => true,
 }));
-vi.mock("~/state/entities", () => ({ readThreadShells: () => [] }));
+vi.mock("~/state/entities", () => ({
+  readThreadShells: () => [],
+  useThreadShell: (ref: { threadId: string }) =>
+    ({ gantry: { title: "Gantry" }, assets: { title: "4K assets" } })[ref.threadId] ?? null,
+  useQuietThreadShell: (ref: { threadId: string }) => mocks.shells[ref.threadId] ?? null,
+}));
 vi.mock("~/state/device", () => ({
   deviceEnvironment: { list: "list", open: "open" },
   useDeviceState: () => ({
@@ -66,7 +142,8 @@ vi.mock("~/state/device", () => ({
   }),
 }));
 vi.mock("~/state/use-atom-command", () => ({
-  useAtomCommand: (command: string) => (command === "list" ? mocks.list : mocks.open),
+  useAtomCommand: (command: string) =>
+    command === "list" ? mocks.list : command === "close" ? mocks.close : mocks.open,
 }));
 vi.mock("~/rightPanelStore", () => ({
   useRightPanelStore: { getState: () => ({ openDevice: mocks.openDevice }) },
@@ -86,11 +163,18 @@ vi.mock("~/hooks/useThreadRouteTarget", () => ({
   useThreadRouteTarget: () => ({ kind: "server", threadRef }),
 }));
 
-function setup(known: ReadonlyArray<DeviceSummary>) {
+function setup(known: ReadonlyArray<DeviceSummary>, activity: MachineActivity = baseActivity) {
   vi.resetAllMocks();
+  mocks.activity = activity;
   mocks.known = known;
   mocks.sessions = [];
   mocks.pathname = "/mac/thread-1";
+  mocks.shells = {
+    gantry: {
+      runtime: { activeRunId: "gantry-run" },
+      latestRun: { runId: "gantry-follow-up", status: "queued" },
+    },
+  };
   mocks.list.mockResolvedValue({
     _tag: "Success",
     value: { devices: [simulator], sessions: [] },
@@ -178,5 +262,96 @@ describe("opening a running simulator from the activity view", () => {
     await page.getByRole("button", { name: "iPhone" }).click();
     opening.resolve({ _tag: "Failure", cause: new Error("boom") });
     await expect.element(page.getByText("Device failed")).toBeVisible();
+  });
+});
+
+describe("seeing which thread is weighing on the machine", () => {
+  const rows = () =>
+    page
+      .getByRole("listitem")
+      .elements()
+      .map((element) => element.textContent ?? "");
+
+  it("lists each busy thread heaviest first with what it runs", async () => {
+    setup([], busyActivity);
+    await using screen = await render(<SidebarMachineActivity />);
+    await screen.getByRole("button", { name: /Mac/ }).click();
+    await expect.element(page.getByRole("button", { name: "Gantry" })).toBeVisible();
+    expect(rows()).toEqual([
+      `Gantry60% CPU · ${formatBytes(3 * GiB)}rustc ×3, cargoForce stopStop terminals`,
+      `4K assets10% CPU · ${formatBytes(2 * GiB)}javaStop terminals`,
+    ]);
+    await expect.element(page.getByText("71%")).toBeVisible();
+    await expect.element(page.getByText("GPU")).not.toBeInTheDocument();
+  });
+
+  it("shows the GPU only when the machine reports one", async () => {
+    setup([], {
+      ...busyActivity,
+      gpu: { utilizationPercent: 40, memoryUsedBytes: 6 * GiB, memoryTotalBytes: 8 * GiB },
+    });
+    await using screen = await render(<SidebarMachineActivity />);
+    await screen.getByRole("button", { name: /Mac/ }).click();
+    await expect
+      .element(page.getByText(`40% · ${formatBytes(6 * GiB)} / ${formatBytes(8 * GiB)}`))
+      .toBeVisible();
+  });
+
+  it("goes to a thread from its row", async () => {
+    setup([], busyActivity);
+    await using screen = await render(<SidebarMachineActivity />);
+    await screen.getByRole("button", { name: /Mac/ }).click();
+    await page.getByRole("button", { name: "4K assets" }).click();
+    expect(mocks.navigate.mock.calls).toEqual([
+      [{ to: "/$environmentId/$threadId", params: { environmentId, threadId: assets } }],
+    ]);
+    await expect.element(page.getByRole("button", { name: "4K assets" })).not.toBeInTheDocument();
+  });
+
+  it("stops a thread's agent or its terminals, whichever it runs", async () => {
+    setup([], busyActivity);
+    mocks.close.mockResolvedValue({ _tag: "Success", value: undefined });
+    await using screen = await render(<SidebarMachineActivity />);
+    await screen.getByRole("button", { name: /Mac/ }).click();
+    expect(page.getByRole("button", { name: "Force stop" }).elements()).toHaveLength(1);
+    await page.getByRole("button", { name: "Force stop" }).click();
+    expect(mocks.forceStopThread.mock.calls).toEqual([[gantry, RunId.make("gantry-run")]]);
+    await page.getByRole("button", { name: "Stop terminals" }).last().click();
+    expect(mocks.close.mock.calls).toEqual([[{ environmentId, input: { threadId: assets } }]]);
+  });
+
+  it("offers no Force stop while the thread's running turn is unknown", async () => {
+    setup([], busyActivity);
+    mocks.shells = {
+      gantry: { runtime: null, latestRun: { runId: "gantry-next", status: "queued" } },
+    };
+    await using screen = await render(<SidebarMachineActivity />);
+    await screen.getByRole("button", { name: /Mac/ }).click();
+    await expect.element(page.getByRole("button", { name: "Gantry" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Force stop" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Stop terminals" }).elements()).toHaveLength(2);
+  });
+
+  it("leaves a quiet thread's sidebar row untouched and marks a demanding one", async () => {
+    demands.clear();
+    demands.set(`${environmentId}\u0000${gantry}`, {
+      demand: "high",
+      dominantResource: "cpu",
+      cpuShare: 60,
+      memoryBytes: 3 * GiB,
+      gpuMemoryBytes: null,
+      processCount: 5,
+      sources: ["agent"],
+    });
+    await using screen = await render(
+      <>
+        <SidebarThreadResourceIndicator environmentId={environmentId} threadId={assets} />
+        <SidebarThreadResourceIndicator environmentId={environmentId} threadId={gantry} />
+      </>,
+    );
+    await expect
+      .element(screen.getByRole("img", { name: `60% CPU · ${formatBytes(3 * GiB)}` }))
+      .toHaveAttribute("data-demand", "high");
+    expect(screen.getByTestId(`sidebar-thread-resource-${assets}`).elements()).toHaveLength(0);
   });
 });

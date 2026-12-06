@@ -1086,6 +1086,7 @@
     " (geteilt)"
   ],
   "c1063e828b48acfd": "Der Agent konnte nicht zwangsweise gestoppt werden",
+  "cb58917ed1ffbb5c": "Eine neue Runde hat begonnen, daher wurde nichts zwangsweise gestoppt",
   "64fc680292b5ee66": "Agent erzwungen stoppen?",
   "55ea72d3bd6f2b84": [
     "Stopp erzwingen beendet die Prozesse von ",
@@ -23295,5 +23296,30 @@
       "mode"
     ]
   ],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "2f9e110382f6b634": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ]
+  ],
+  "d9adaf15ff757c1d": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ],
+    " · ",
+    [
+      "vram"
+    ],
+    " VRAM"
+  ],
+  "1ab9e1fdb6eaefe7": "Terminals stoppen",
+  "855265fcf61e9ab8": "Die Terminals konnten nicht gestoppt werden"
 }

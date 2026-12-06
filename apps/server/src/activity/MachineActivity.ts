@@ -2,18 +2,24 @@ import {
   LOCAL_DEVICE_HOST_ID,
   MachineActivityError,
   type MachineActivity as MachineActivitySnapshot,
+  type MachineActivityDemandLevel,
   type MachineActivityDevice,
-  type MachineActivityProcess,
+  type MachineActivityGpu,
   type MachineActivityStopDeviceInput,
   type ResourceTelemetryProcess,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { ThreadProcesses } from "@t3tools/shared/ThreadProcesses";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
+import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Scope from "effect/Scope";
 
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -28,9 +34,28 @@ import {
   parseWindowsProcessTable,
   type ProcessRow,
 } from "./deviceProcesses.ts";
+import {
+  buildThreadActivity,
+  parseNvidiaSmiComputeApps,
+  parseNvidiaSmiGpu,
+  parseProcEnvironThreadId,
+  parsePsCommandLines,
+  parsePsEnvironmentSuffixThreadIds,
+  topProcesses,
+  unresolvedSharedDescendantPids,
+} from "./threadActivity.ts";
+
+export { processName } from "./threadActivity.ts";
 
 const TOP_PROCESSES = 5;
 const PROCESS_TABLE_BYTES = 16 * 1024 * 1024;
+const SNAPSHOT_CACHE_TTL = "2 seconds";
+const GPU_REFRESH_INTERVAL_MS = 10_000;
+const GPU_TRANSIENT_BACKOFF_MS = 60_000;
+const GPU_MISSING_BACKOFF_MS = 600_000;
+const GPU_STALE_MS = 30_000;
+const MAX_ENV_PROBES_PER_SAMPLE = 32;
+const ENV_NEGATIVE_CACHE_TTL_MS = 15_000;
 
 export class MachineActivity extends Context.Service<
   MachineActivity,
@@ -42,32 +67,29 @@ export class MachineActivity extends Context.Service<
   }
 >()("t3/activity/MachineActivity") {}
 
-export function processName(process: ResourceTelemetryProcess, platform: NodeJS.Platform) {
-  const executable =
-    platform === "linux" ? (/^\S+/.exec(process.command.trim())?.[0].split("/").pop() ?? "") : "";
-  return (executable || process.name).replace(/\.exe$/i, "").trim() || "process";
+interface GpuCacheState {
+  readonly gpu: MachineActivityGpu | null;
+  readonly byPid: ReadonlyMap<number, number>;
+  readonly updatedAt: number;
+  readonly nextProbeAt: number;
+  readonly refreshing: boolean;
 }
 
-function topProcesses(
-  processes: ReadonlyArray<ResourceTelemetryProcess>,
-  platform: NodeJS.Platform,
-  limit = TOP_PROCESSES,
-): ReadonlyArray<MachineActivityProcess> {
-  const groups = new Map<string, { count: number; cpuPercent: number; memoryBytes: number }>();
-  for (const process of processes) {
-    const name = processName(process, platform);
-    const group = groups.get(name) ?? { count: 0, cpuPercent: 0, memoryBytes: 0 };
-    groups.set(name, {
-      count: group.count + 1,
-      cpuPercent: group.cpuPercent + process.cpuPercent,
-      memoryBytes: group.memoryBytes + process.residentBytes,
-    });
-  }
-  return [...groups.entries()]
-    .map(([name, group]) => ({ name, ...group }))
-    .toSorted((a, b) => b.cpuPercent - a.cpuPercent || b.memoryBytes - a.memoryBytes)
-    .slice(0, limit);
+const INITIAL_GPU_STATE: GpuCacheState = {
+  gpu: null,
+  byPid: new Map(),
+  updatedAt: 0,
+  nextProbeAt: 0,
+  refreshing: false,
+};
+
+interface EnvProbeEntry {
+  readonly threadId: string | null;
+  readonly checkedAt: number;
 }
+
+const pidIdentityKey = (process: ResourceTelemetryProcess) =>
+  `${process.identity.pid}:${process.identity.startTimeMs ?? 0}`;
 
 export const make = Effect.gen(function* () {
   const telemetry = yield* ResourceTelemetry.ResourceTelemetry;
@@ -76,10 +98,19 @@ export const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const platform = yield* HostProcess.Platform;
   const environment = yield* HostProcess.Environment;
+  const threadProcesses = yield* ThreadProcesses;
+  const fileSystem = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
+  const serviceScope = Option.getOrUndefined(yield* Effect.serviceOption(Scope.Scope));
+
   const lastLook = yield* Ref.make<{
     readonly at: number;
     readonly cpuTimeMs: ReadonlyMap<number, number>;
   }>({ at: 0, cpuTimeMs: new Map() });
+  const envThreadCache = yield* Ref.make<ReadonlyMap<string, EnvProbeEntry>>(new Map());
+  const demandByThread = yield* Ref.make<ReadonlyMap<string, MachineActivityDemandLevel>>(
+    new Map(),
+  );
+  const gpuState = yield* Ref.make<GpuCacheState>(INITIAL_GPU_STATE);
 
   const readRows: Effect.Effect<ReadonlyArray<ProcessRow>> = (
     platform === "win32"
@@ -117,12 +148,11 @@ export const make = Effect.gen(function* () {
     Effect.map(
       (state) =>
         new Map(
-          state.devices
-            .filter((device) => device.hostId === LOCAL_DEVICE_HOST_ID)
-            .flatMap((device) => [
-              [device.id, device.name] as const,
-              [device.name, device.name] as const,
-            ]),
+          state.devices.flatMap((device) =>
+            device.hostId === LOCAL_DEVICE_HOST_ID
+              ? [[device.id, device.name] as const, [device.name, device.name] as const]
+              : [],
+          ),
         ),
     ),
   );
@@ -156,28 +186,255 @@ export const make = Effect.gen(function* () {
     return found;
   });
 
-  const snapshot: MachineActivity["Service"]["snapshot"] = Effect.gen(function* () {
-    const [tree, resources, found] = yield* Effect.all(
+  const probeGpuOnce = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    if (platform === "darwin") {
+      yield* Ref.set(gpuState, {
+        ...INITIAL_GPU_STATE,
+        nextProbeAt: Number.POSITIVE_INFINITY,
+      });
+      return;
+    }
+    const gpuQuery = yield* runner
+      .run({
+        command: "nvidia-smi",
+        args: [
+          "--query-gpu=utilization.gpu,memory.used,memory.total",
+          "--format=csv,noheader,nounits",
+        ],
+        timeout: "1500 millis",
+        maxOutputBytes: 64 * 1024,
+      })
+      .pipe(Effect.result);
+    if (gpuQuery._tag === "Failure") {
+      const missingBinary = /ENOENT|not found|not recognized/i.test(gpuQuery.failure.message);
+      yield* Ref.update(gpuState, (current) => ({
+        ...current,
+        nextProbeAt: now + (missingBinary ? GPU_MISSING_BACKOFF_MS : GPU_TRANSIENT_BACKOFF_MS),
+        refreshing: false,
+      }));
+      return;
+    }
+    if (gpuQuery.success.code !== 0) {
+      yield* Ref.update(gpuState, (current) => ({
+        ...current,
+        nextProbeAt: now + GPU_TRANSIENT_BACKOFF_MS,
+        refreshing: false,
+      }));
+      return;
+    }
+    const parsedGpu = parseNvidiaSmiGpu(gpuQuery.success.stdout);
+    const appsQuery = yield* runner
+      .run({
+        command: "nvidia-smi",
+        args: ["--query-compute-apps=pid,used_gpu_memory", "--format=csv,noheader,nounits"],
+        timeout: "1500 millis",
+        maxOutputBytes: 256 * 1024,
+      })
+      .pipe(Effect.option);
+    const byPid =
+      appsQuery._tag === "Some" && appsQuery.value.code === 0
+        ? parseNvidiaSmiComputeApps(appsQuery.value.stdout)
+        : new Map<number, number>();
+    const finishedAt = yield* Clock.currentTimeMillis;
+    yield* Ref.set(gpuState, {
+      gpu: parsedGpu,
+      byPid,
+      updatedAt: finishedAt,
+      nextProbeAt:
+        finishedAt + (parsedGpu === null ? GPU_TRANSIENT_BACKOFF_MS : GPU_REFRESH_INTERVAL_MS),
+      refreshing: false,
+    });
+  }).pipe(
+    Effect.ensuring(
+      Ref.update(gpuState, (current) =>
+        current.refreshing ? { ...current, refreshing: false } : current,
+      ),
+    ),
+  );
+
+  const maybeRefreshGpu = Effect.gen(function* () {
+    if (serviceScope === undefined || platform === "darwin") return;
+    const now = yield* Clock.currentTimeMillis;
+    const shouldStart = yield* Ref.modify(gpuState, (current) => {
+      if (current.refreshing || now < current.nextProbeAt) {
+        return [false, current] as const;
+      }
+      return [true, { ...current, refreshing: true }] as const;
+    });
+    if (shouldStart) {
+      yield* probeGpuOnce.pipe(Effect.ignore, Effect.forkIn(serviceScope));
+    }
+  });
+
+  const resolveSharedEnvThreads = Effect.fnUntraced(function* (
+    candidates: ReadonlyArray<ResourceTelemetryProcess>,
+    liveKeys: ReadonlySet<string>,
+    now: number,
+  ) {
+    const cached = yield* Ref.get(envThreadCache);
+    const nextCache = new Map<string, EnvProbeEntry>();
+    for (const [key, entry] of cached) {
+      if (liveKeys.has(key)) nextCache.set(key, entry);
+    }
+
+    const byPid = new Map<number, string>();
+    const uncached: Array<{
+      readonly process: ResourceTelemetryProcess;
+      readonly checkedAt: number;
+    }> = [];
+    for (const process of candidates) {
+      const key = pidIdentityKey(process);
+      const hit = nextCache.get(key);
+      if (hit !== undefined) {
+        if (hit.threadId !== null) {
+          byPid.set(process.identity.pid, hit.threadId);
+          continue;
+        }
+        if (now - hit.checkedAt < ENV_NEGATIVE_CACHE_TTL_MS) {
+          continue;
+        }
+      }
+      uncached.push({ process, checkedAt: hit === undefined ? -1 : hit.checkedAt });
+    }
+
+    uncached.sort(
+      (left, right) =>
+        left.checkedAt - right.checkedAt || left.process.identity.pid - right.process.identity.pid,
+    );
+    const toProbe = uncached.slice(0, MAX_ENV_PROBES_PER_SAMPLE).map((entry) => entry.process);
+
+    if (toProbe.length > 0) {
+      if (platform === "linux" && fileSystem !== undefined) {
+        const probed = yield* Effect.forEach(
+          toProbe,
+          (process) =>
+            fileSystem.readFileString(`/proc/${process.identity.pid}/environ`).pipe(
+              Effect.map((raw) => [process, parseProcEnvironThreadId(raw)] as const),
+              Effect.orElseSucceed(() => [process, null] as const),
+            ),
+          { concurrency: 8 },
+        );
+        for (const [process, threadId] of probed) {
+          nextCache.set(pidIdentityKey(process), { threadId, checkedAt: now });
+          if (threadId !== null) {
+            byPid.set(process.identity.pid, threadId);
+          }
+        }
+      } else if (platform === "darwin") {
+        const pidCsv = toProbe.map((process) => String(process.identity.pid)).join(",");
+        const readPs = (withEnv: boolean) =>
+          runner
+            .run({
+              command: "ps",
+              args: [...(withEnv ? ["-E"] : []), "-ww", "-o", "pid=,command=", "-p", pidCsv],
+              timeout: "2 seconds",
+              maxOutputBytes: 2 * 1024 * 1024,
+            })
+            .pipe(
+              Effect.map((result) =>
+                result.code === 0 ? parsePsCommandLines(result.stdout) : new Map<number, string>(),
+              ),
+              Effect.orElseSucceed(() => new Map<number, string>()),
+            );
+        const [withEnv, argsOnly] = yield* Effect.all([readPs(true), readPs(false)], {
+          concurrency: 2,
+        });
+        const output = parsePsEnvironmentSuffixThreadIds(withEnv, argsOnly);
+        for (const process of toProbe) {
+          const threadId = output.get(process.identity.pid) ?? null;
+          nextCache.set(pidIdentityKey(process), { threadId, checkedAt: now });
+          if (threadId !== null) {
+            byPid.set(process.identity.pid, threadId);
+          }
+        }
+      }
+    }
+
+    yield* Ref.set(envThreadCache, nextCache);
+    return byPid;
+  });
+
+  const computeSnapshot: Effect.Effect<MachineActivitySnapshot> = Effect.gen(function* () {
+    yield* maybeRefreshGpu;
+    const [tree, resources, found, pressure] = yield* Effect.all(
       [
         telemetry.refresh.pipe(Effect.catch(() => telemetry.latest)),
         hostResources.read,
         readDevices,
+        Effect.sync(() => hostResources.latestPressure).pipe(
+          Effect.flatMap((effect) => effect ?? Effect.undefined),
+          Effect.catchDefect(() => Effect.undefined),
+        ),
       ],
       { concurrency: "unbounded" },
     );
+    const now = yield* Clock.currentTimeMillis;
     const devicePids = new Set(found.flatMap(({ pids }) => [...pids]));
     const t3Processes = tree.processes.filter((process) => !devicePids.has(process.identity.pid));
-    return {
-      cpuCount: Math.max(1, resources.cpuCount),
+
+    const { rootsByPid, sharedPids } = threadProcesses.snapshot();
+    const sharedCandidates = unresolvedSharedDescendantPids({
+      processes: t3Processes,
+      rootsByPid,
+      sharedPids,
+    });
+    const liveKeys = new Set(t3Processes.map(pidIdentityKey));
+    const envThreadByPid = yield* resolveSharedEnvThreads(sharedCandidates, liveKeys, now);
+
+    const currentGpu = yield* Ref.get(gpuState);
+    const gpuFresh =
+      currentGpu.gpu !== null &&
+      currentGpu.updatedAt > 0 &&
+      now - currentGpu.updatedAt <= GPU_STALE_MS;
+    const activeGpu = gpuFresh ? currentGpu.gpu : null;
+    const gpuMemoryByPid = gpuFresh ? currentGpu.byPid : new Map<number, number>();
+
+    const cpuCount = Math.max(1, resources.cpuCount);
+    const previousDemand = yield* Ref.get(demandByThread);
+    const { threads, nextDemand } = buildThreadActivity({
+      processes: t3Processes,
+      platform,
+      cpuCount,
       memoryTotalBytes: resources.totalMemoryBytes,
+      pressure,
+      gpu: activeGpu,
+      gpuMemoryByPid,
+      rootsByPid,
+      sharedPids,
+      envThreadByPid,
+      previousDemand,
+    });
+    yield* Ref.set(demandByThread, nextDemand);
+
+    return {
+      cpuCount,
+      memoryTotalBytes: resources.totalMemoryBytes,
+      memoryAvailableBytes: resources.availableMemoryBytes,
+      hostCpuPercent:
+        resources.cpuUtilization === null
+          ? null
+          : Math.max(0, Math.min(100, Math.round(resources.cpuUtilization * 100))),
+      sampledAt: now,
+      ...(pressure === undefined ? {} : { pressure }),
+      ...(activeGpu === null ? {} : { gpu: activeGpu }),
       t3: {
         cpuPercent: t3Processes.reduce((sum, process) => sum + process.cpuPercent, 0),
         memoryBytes: t3Processes.reduce((sum, process) => sum + process.residentBytes, 0),
       },
-      processes: topProcesses(t3Processes, platform),
+      threads,
+      processes: topProcesses(t3Processes, platform, TOP_PROCESSES),
       devices: found.map(({ device }) => device),
     };
   }).pipe(Effect.withSpan("MachineActivity.snapshot"));
+
+  const snapshotCache = yield* Cache.make({
+    capacity: 1,
+    timeToLive: SNAPSHOT_CACHE_TTL,
+    lookup: (_key: "snapshot") => computeSnapshot,
+  });
+
+  const snapshot: MachineActivity["Service"]["snapshot"] = Cache.get(snapshotCache, "snapshot");
 
   const terminate = (pid: number) =>
     (platform === "win32"

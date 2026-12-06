@@ -1,7 +1,8 @@
 import * as Schema from "effect/Schema";
 
-import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { DevicePlatform } from "./device.ts";
+import { HostPressureLevel } from "./resourceTelemetry.ts";
 
 export const MachineActivityUsage = Schema.Struct({
   cpuPercent: Schema.Number,
@@ -25,10 +26,52 @@ export const MachineActivityDevice = Schema.Struct({
 });
 export type MachineActivityDevice = typeof MachineActivityDevice.Type;
 
+export const MachineActivityDemandLevel = Schema.Literals(["low", "moderate", "high"]);
+export type MachineActivityDemandLevel = typeof MachineActivityDemandLevel.Type;
+
+export const MachineActivityResourceKind = Schema.Literals(["cpu", "memory", "gpu"]);
+export type MachineActivityResourceKind = typeof MachineActivityResourceKind.Type;
+
+export const MachineActivityThreadSource = Schema.Literals(["agent", "terminal"]);
+export type MachineActivityThreadSource = typeof MachineActivityThreadSource.Type;
+
+export const MachineActivityPressure = Schema.Struct({
+  memory: HostPressureLevel,
+  cpu: HostPressureLevel,
+  io: HostPressureLevel,
+  disk: HostPressureLevel,
+});
+export type MachineActivityPressure = typeof MachineActivityPressure.Type;
+
+export const MachineActivityGpu = Schema.Struct({
+  utilizationPercent: Schema.NullOr(Schema.Number),
+  memoryUsedBytes: NonNegativeInt,
+  memoryTotalBytes: NonNegativeInt,
+});
+export type MachineActivityGpu = typeof MachineActivityGpu.Type;
+
+export const MachineActivityThread = Schema.Struct({
+  ...MachineActivityUsage.fields,
+  threadId: ThreadId,
+  gpuMemoryBytes: Schema.optionalKey(NonNegativeInt),
+  processCount: PositiveInt,
+  sources: Schema.Array(MachineActivityThreadSource),
+  demand: MachineActivityDemandLevel,
+  dominantResource: MachineActivityResourceKind,
+  topProcesses: Schema.Array(MachineActivityProcess),
+});
+export type MachineActivityThread = typeof MachineActivityThread.Type;
+
 export const MachineActivity = Schema.Struct({
   cpuCount: PositiveInt,
   memoryTotalBytes: NonNegativeInt,
+  memoryAvailableBytes: Schema.optionalKey(NonNegativeInt),
+  hostCpuPercent: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  sampledAt: Schema.optionalKey(NonNegativeInt),
+  pressure: Schema.optionalKey(MachineActivityPressure),
+  gpu: Schema.optionalKey(Schema.NullOr(MachineActivityGpu)),
   t3: MachineActivityUsage,
+  threads: Schema.optionalKey(Schema.Array(MachineActivityThread)),
   processes: Schema.Array(MachineActivityProcess),
   devices: Schema.Array(MachineActivityDevice),
 });

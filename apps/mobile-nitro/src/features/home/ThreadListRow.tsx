@@ -72,6 +72,7 @@ import {
   ThreadHostPressureIcon,
   useThreadHostPressureNote,
 } from "../thread/ThreadHostPressureIcon.tsx";
+import { ThreadResourceIcon, useThreadResourceDemand } from "../thread/ThreadResourceIcon.tsx";
 import * as Actions from "./threadListActions.ts";
 import { threadPrBadge } from "./threadPrBadge.ts";
 import { ThreadRowLines } from "./ThreadRowLines.tsx";
@@ -656,6 +657,8 @@ function ThreadListRowView(props: ThreadRowData) {
   };
 
   const hostPressure = useThreadHostPressureNote(thread.environmentId, thread.id);
+  const liveResourceDemand = useThreadResourceDemand(thread.environmentId, thread.id);
+  const resourceDemand = hostPressure === null ? liveResourceDemand : null;
   const projectTitle = project?.title ?? "";
   const recedeOpacity = recede ? RECEDE_OPACITY : 1;
   const recedeStyle = recede ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE;
@@ -855,6 +858,14 @@ function ThreadListRowView(props: ThreadRowData) {
             ) : null}
             {hostPressure === null ? null : (
               <ThreadHostPressureIcon note={hostPressure} opacity={recedeOpacity} />
+            )}
+            {resourceDemand === null ? null : (
+              <ThreadResourceIcon
+                environmentId={thread.environmentId}
+                threadId={thread.id}
+                demand={resourceDemand}
+                opacity={recedeOpacity}
+              />
             )}
             <Pressable
               isUserInteractionEnabled={showsWoke}

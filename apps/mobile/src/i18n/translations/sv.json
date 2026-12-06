@@ -1080,6 +1080,7 @@
     " (delad)"
   ],
   "c1063e828b48acfd": "Kunde inte tvångsstoppa agenten",
+  "cb58917ed1ffbb5c": "En ny omgång har startat, så inget tvångsstoppades",
   "64fc680292b5ee66": "Tvångsstoppa agenten?",
   "55ea72d3bd6f2b84": [
     "Tvångsstopp avslutar processerna för ",
@@ -23331,5 +23332,30 @@
       "mode"
     ]
   ],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "2f9e110382f6b634": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ]
+  ],
+  "d9adaf15ff757c1d": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ],
+    " · ",
+    [
+      "vram"
+    ],
+    " VRAM"
+  ],
+  "1ab9e1fdb6eaefe7": "Stoppa terminaler",
+  "855265fcf61e9ab8": "Det gick inte att stoppa terminalerna"
 }

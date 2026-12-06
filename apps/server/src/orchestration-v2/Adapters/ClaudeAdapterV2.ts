@@ -86,6 +86,7 @@ import {
   mcpAppToolResourceUri,
 } from "@t3tools/shared/mcpApp";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { ThreadProcesses } from "@t3tools/shared/ThreadProcesses";
 import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
@@ -1712,6 +1713,7 @@ export const layerQueryRunner: Layer.Layer<
     const path = yield* Path.Path;
     const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
     const agentScope = yield* AgentScope;
+    const threadProcesses = yield* ThreadProcesses;
     const providerProcesses = yield* ProviderProcesses.ProviderProcesses;
     const platform = yield* HostProcess.Platform;
     const runFork = Effect.runForkWith(yield* Effect.context<never>());
@@ -1927,11 +1929,40 @@ export const layerQueryRunner: Layer.Layer<
         stderrTail = (stderrTail + text).slice(-CLAUDE_STDERR_TAIL_LENGTH);
       };
       let descendants: ReturnType<typeof trackDescendants> | undefined;
+      let releaseThreadProcess = () => {};
+      const trackThreadChild = (child: {
+        readonly pid?: number | undefined;
+        readonly exitCode?: number | null;
+        readonly signalCode?: NodeJS.Signals | null;
+        once(event: "spawn", listener: () => void): unknown;
+        once(event: "exit", listener: () => void): unknown;
+        on(event: "error", listener: () => void): unknown;
+      }) => {
+        const release = () => {
+          releaseThreadProcess();
+          releaseThreadProcess = () => {};
+        };
+        const register = (pid: number | undefined) => {
+          if (pid === undefined || child.exitCode != null || child.signalCode != null) return;
+          releaseThreadProcess();
+          releaseThreadProcess = threadProcesses.register({
+            threadId: input.threadId,
+            pid,
+            source: "agent",
+          });
+        };
+        register(child.pid);
+        if (child.pid === undefined) {
+          child.once("spawn", () => register(child.pid));
+        }
+        child.once("exit", release);
+        child.on("error", release);
+        if (child.exitCode != null || child.signalCode != null) release();
+      };
       const spawnProcess =
         options.spawnClaudeCodeProcess ??
         ((spawnOptions: ClaudeSpawnOptions) => {
           if (platform !== "win32") {
-            // Node can report "exit" before it has read the stderr the CLI wrote.
             let stderrDone = () => {};
             stderrClosed = new Promise((resolve) => (stderrDone = resolve));
             const cliId = NodeCrypto.randomUUID();
@@ -1945,6 +1976,7 @@ export const layerQueryRunner: Layer.Layer<
               providerProcesses.register,
               launchChild,
             );
+            trackThreadChild(child);
             if (unit === undefined) {
               const track = (pid: number) => {
                 const tracker = trackDescendants(pid, `${CLAUDE_CLI_MARKER_ENV}=${cliId}`);
@@ -1962,6 +1994,7 @@ export const layerQueryRunner: Layer.Layer<
             signal: spawnOptions.signal,
             windowsHide: true,
           });
+          trackThreadChild(child);
           child.stderr.setEncoding("utf8").on("data", (chunk: string) => options.stderr?.(chunk));
           return child;
         });
@@ -1971,7 +2004,6 @@ export const layerQueryRunner: Layer.Layer<
       const spawnClaudeCodeProcess = (spawnOptions: ClaudeSpawnOptions) => {
         const child = spawnProcess(spawnOptions);
         spawnedProcess = child;
-        // A spawn that fails emits only "error".
         const releaseAgent = portDiscovery.trackAgent();
         child.once("exit", releaseAgent);
         child.on("error", releaseAgent);

@@ -1,6 +1,7 @@
 import type { AgentMessage, InteractionUpdate, RunResult, SteerAckOutcome } from "@cursor/sdk";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { ThreadProcesses } from "@t3tools/shared/ThreadProcesses";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -133,6 +134,7 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
   }) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const agentScope = yield* AgentScope;
+    const threadProcesses = yield* ThreadProcesses;
     const hostEnvironment = yield* HostProcess.Environment;
     const runnerContext = yield* Effect.context<never>();
     const activeCleanups = new Set<Effect.Effect<void>>();
@@ -217,6 +219,10 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
           }).pipe(Effect.onError(() => teardownScope()));
           yield* Scope.addFinalizer(workerScope, Effect.sync(unregister));
         }
+        yield* Scope.addFinalizer(
+          workerScope,
+          Effect.sync(threadProcesses.registerShared(Number(handle.pid))),
+        );
 
         const writeMutex = yield* Semaphore.make(1);
         const closed = yield* Ref.make(false);

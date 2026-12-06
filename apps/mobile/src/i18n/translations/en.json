@@ -1082,6 +1082,7 @@
     " (shared)"
   ],
   "c1063e828b48acfd": "Could not force stop the agent",
+  "cb58917ed1ffbb5c": "A new turn started, so nothing was force stopped",
   "64fc680292b5ee66": "Force stop the agent?",
   "55ea72d3bd6f2b84": [
     "Force stop kills ",
@@ -23350,5 +23351,30 @@
     ],
     " appearance"
   ],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "2f9e110382f6b634": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ]
+  ],
+  "d9adaf15ff757c1d": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ],
+    " · ",
+    [
+      "vram"
+    ],
+    " VRAM"
+  ],
+  "1ab9e1fdb6eaefe7": "Stop terminals",
+  "855265fcf61e9ab8": "Could not stop the terminals"
 }

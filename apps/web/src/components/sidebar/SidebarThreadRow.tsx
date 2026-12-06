@@ -145,6 +145,10 @@ import {
   SidebarThreadHostPressureIcon,
   SidebarThreadHostPressureLine,
 } from "./SidebarThreadHostPressure";
+import {
+  SidebarThreadResourceIndicator,
+  SidebarThreadResourceLine,
+} from "./SidebarThreadResourceIndicator";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import {
   resolveSidebarRowLines,
@@ -397,6 +401,7 @@ function SidebarThreadTooltip({
           </div>
         ) : null}
         <SidebarThreadHostPressureLine environmentId={thread.environmentId} threadId={thread.id} />
+        <SidebarThreadResourceLine environmentId={thread.environmentId} threadId={thread.id} />
         {branchMismatch ? (
           <div className="flex min-w-0 items-start gap-2 text-warning">
             <CircleAlertIcon aria-hidden className="mt-0.5 size-3 shrink-0 stroke-current" />
@@ -1415,7 +1420,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : null;
 
   const hostPressureIcon = (
-    <SidebarThreadHostPressureIcon environmentId={thread.environmentId} threadId={thread.id} />
+    <>
+      <SidebarThreadHostPressureIcon environmentId={thread.environmentId} threadId={thread.id} />
+      <SidebarThreadResourceIndicator environmentId={thread.environmentId} threadId={thread.id} />
+    </>
   );
 
   const environmentIcon = (

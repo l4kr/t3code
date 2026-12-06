@@ -117,6 +117,11 @@ import {
   showThreadHostPressureNote,
   useThreadHostPressureNote,
 } from "./ThreadHostPressureIcon.tsx";
+import {
+  showThreadResources,
+  useThreadResourceDemand,
+  useThreadResourceTitle,
+} from "./ThreadResourceIcon.tsx";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow.tsx";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet.tsx";
 import { useCanMoveThreadWorkspace, useMissingWorkspace } from "./useThreadWorkspace.ts";
@@ -379,6 +384,9 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     shell.lineage.relationshipToParent !== "subagent" &&
     threadCanStartHandoff(shell.handoff);
   const hostPressure = useThreadHostPressureNote(environmentId, threadId);
+  const liveResourceDemand = useThreadResourceDemand(environmentId, threadId);
+  const resourceDemand = hostPressure === null ? liveResourceDemand : null;
+  const resourceTitle = useThreadResourceTitle(resourceDemand);
   const guestShare = useThreadGuestShare(threadRef);
   const pendingGuestMessages = useMemo(
     () => guestShare?.messages.filter((message) => message.status === "pending") ?? [],
@@ -794,6 +802,15 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             id: "host-pressure",
             title: hostPressure.title,
             systemImage: "exclamationmark.triangle",
+          },
+        ]),
+    ...(resourceTitle === null
+      ? []
+      : [
+          {
+            id: "resources",
+            title: resourceTitle,
+            systemImage: "cpu",
           },
         ]),
     ...(devicePreviewCount > 0 && inspectorPreview === undefined
@@ -1224,6 +1241,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                         inspectorPreview?.onMaximize();
                       } else if (id === "host-pressure" && hostPressure !== null) {
                         showThreadHostPressureNote(hostPressure);
+                      } else if (id === "resources" && resourceDemand !== null) {
+                        void showThreadResources(environmentId, threadId, resourceDemand);
                       } else if (id === "devices") {
                         openDevicePreview();
                       } else if (id === "browser") {

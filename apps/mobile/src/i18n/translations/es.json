@@ -1083,6 +1083,7 @@
     " (compartido)"
   ],
   "c1063e828b48acfd": "No se pudo forzar la detención del agente",
+  "cb58917ed1ffbb5c": "Empezó un turno nuevo, así que no se forzó la detención de nada",
   "64fc680292b5ee66": "¿Forzar la detención del agente?",
   "55ea72d3bd6f2b84": [
     "Forzar la detención termina los procesos de ",
@@ -23384,5 +23385,30 @@
       "mode"
     ]
   ],
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "2f9e110382f6b634": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ]
+  ],
+  "d9adaf15ff757c1d": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ],
+    " · ",
+    [
+      "vram"
+    ],
+    " VRAM"
+  ],
+  "1ab9e1fdb6eaefe7": "Detener terminales",
+  "855265fcf61e9ab8": "No se pudieron detener los terminales"
 }

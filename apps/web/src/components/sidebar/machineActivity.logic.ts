@@ -3,14 +3,52 @@ import {
   type DeviceSession,
   type DeviceSummary,
   type EnvironmentId,
+  type HostPressureLevel,
   type MachineActivity,
   type MachineActivityDevice,
+  type MachineActivityThread,
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
 
 export const machineShare = (cpuPercent: number, cpuCount: number) =>
   Math.min(100, Math.round(cpuPercent / Math.max(1, cpuCount)));
+
+export type PressureTone = "warning" | "error" | null;
+
+const PRESSURE_RANK = { none: 0, elevated: 1, severe: 2 } as const;
+
+const pressureTone = (level: HostPressureLevel | undefined): PressureTone =>
+  level === "severe" ? "error" : level === "elevated" ? "warning" : null;
+
+export function machineSummary(activity: MachineActivity) {
+  const pressure = activity.pressure;
+  const cpuLevel =
+    pressure === undefined
+      ? undefined
+      : PRESSURE_RANK[pressure.io] > PRESSURE_RANK[pressure.cpu]
+        ? pressure.io
+        : pressure.cpu;
+  return {
+    cpuPercent: activity.hostCpuPercent ?? null,
+    cpuTone: pressureTone(cpuLevel),
+    memoryUsedBytes:
+      activity.memoryAvailableBytes === undefined
+        ? null
+        : Math.max(0, activity.memoryTotalBytes - activity.memoryAvailableBytes),
+    memoryTotalBytes: activity.memoryTotalBytes,
+    memoryTone: pressureTone(pressure?.memory),
+    gpu: activity.gpu ?? null,
+  };
+}
+
+export function threadUsage(thread: MachineActivityThread, cpuCount: number) {
+  return {
+    cpuShare: machineShare(thread.cpuPercent, cpuCount),
+    memoryBytes: thread.memoryBytes,
+    gpuMemoryBytes: thread.gpuMemoryBytes ?? null,
+  };
+}
 
 export function machineLoad(activity: MachineActivity) {
   const devices = activity.devices.reduce(

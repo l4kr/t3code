@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { ThreadProcesses } from "@t3tools/shared/ThreadProcesses";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
@@ -91,6 +92,7 @@ export interface PiRpcSpawnOptions {
   readonly args: ReadonlyArray<string>;
   readonly cwd: string | undefined;
   readonly env: NodeJS.ProcessEnv;
+  readonly threadId?: string | undefined;
 }
 
 export interface PiRpcConnection {
@@ -213,6 +215,7 @@ const terminatePiProcess = Effect.fn("PiRpc.terminatePiProcess")(function* (
 export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSpawnOptions) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const platform = yield* HostProcess.Platform;
+  const threadProcesses = yield* ThreadProcesses;
   const scope = yield* Effect.scope;
 
   const spawnCommand = yield* resolveSpawnCommand(options.command, [...options.args], {
@@ -231,6 +234,20 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
       }),
     )
     .pipe(Effect.mapError((cause) => new PiRpcError({ operation: "spawn", cause })));
+
+  if (options.threadId !== undefined) {
+    const releaseThreadProcess = threadProcesses.register({
+      threadId: options.threadId,
+      pid: Number(child.pid),
+      source: "agent",
+    });
+    yield* Scope.addFinalizer(scope, Effect.sync(releaseThreadProcess));
+    yield* child.exitCode.pipe(
+      Effect.ensuring(Effect.sync(releaseThreadProcess)),
+      Effect.ignore,
+      Effect.forkIn(scope),
+    );
+  }
 
   let childExited = false;
   let diagnosingStdoutClose = false;

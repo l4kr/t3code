@@ -1085,6 +1085,7 @@
     " (compartilhado)"
   ],
   "c1063e828b48acfd": "Não foi possível forçar a parada do agente",
+  "cb58917ed1ffbb5c": "Um novo turno começou, então nada foi parado à força",
   "64fc680292b5ee66": "Forçar a parada do agente?",
   "55ea72d3bd6f2b84": [
     "Forçar a parada encerra os processos de ",
@@ -23369,5 +23370,30 @@
       "mode"
     ]
   ],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "2f9e110382f6b634": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ]
+  ],
+  "d9adaf15ff757c1d": [
+    [
+      "cpu"
+    ],
+    "% CPU · ",
+    [
+      "memory"
+    ],
+    " · ",
+    [
+      "vram"
+    ],
+    " VRAM"
+  ],
+  "1ab9e1fdb6eaefe7": "Parar terminais",
+  "855265fcf61e9ab8": "Não foi possível parar os terminais"
 }
