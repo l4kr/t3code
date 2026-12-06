@@ -94,4 +94,16 @@ echo 'return <ClerkProvider publishableKey={key} tokenCache={cache}>{children}</
 check "a mobile Clerk mount that keeps Clerk's telemetry fails" 1 "apps/mobile/src/Auth\.tsx" "$dir"
 rm -rf "$dir"
 
+dir="$(fixture)"
+mkdir -p "$dir/apps/mobile-nitro/src" "$dir/apps/mobile-nitro/Modules/T3Clerk/ios"
+echo 'Clerk.configure(publishableKey: key, options: .init(telemetryEnabled: false))' > "$dir/apps/mobile-nitro/Modules/T3Clerk/ios/HybridT3Clerk.swift"
+check "a native Swift Clerk configure with telemetry off passes" 0 "No telemetry" "$dir"
+echo 'Clerk.configure(publishableKey: key)' > "$dir/apps/mobile-nitro/Modules/T3Clerk/ios/HybridT3Clerk.swift"
+check "a native Swift Clerk configure that keeps Clerk's telemetry fails" 1 "HybridT3Clerk\.swift.*Clerk\.configure" "$dir"
+echo 'Clerk.configure(publishableKey: key, options: .init(redirectConfig: .init(redirectUrl: "t3://auth")))' > "$dir/apps/mobile-nitro/Modules/T3Clerk/ios/HybridT3Clerk.swift"
+check "a nested Swift Clerk configure that keeps Clerk's telemetry fails" 1 "HybridT3Clerk\.swift.*Clerk\.configure" "$dir"
+echo 'Clerk.configure(publishableKey: key, options: .init(redirectConfig: .init(redirectUrl: "t3://auth"), telemetryEnabled: false))' > "$dir/apps/mobile-nitro/Modules/T3Clerk/ios/HybridT3Clerk.swift"
+check "a nested Swift Clerk configure with telemetry off passes" 0 "No telemetry" "$dir"
+rm -rf "$dir"
+
 [ "$failures" -eq 0 ]

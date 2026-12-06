@@ -166,8 +166,8 @@ function MachineActivityDetails({
       setOpening(null);
       setError(
         target
-          ? gt("Start a thread on this machine to open its devices.")
-          : gt("T3 Code cannot open this device."),
+          ? gt`Start a thread on this machine to open its devices.`
+          : gt`T3 Code cannot open this device.`,
       );
       return;
     }
@@ -278,7 +278,7 @@ function MachineActivityDetails({
                     disabled={stopping.has(device.pid)}
                     onClick={() => void stop([device])}
                   >
-                    {gt("Stop", { $context: "verb, powers off a running device" })}
+                    {gt({ context: "verb, powers off a running device" })`Stop`}
                   </Button>
                 ) : null}
               </span>

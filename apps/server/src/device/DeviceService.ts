@@ -116,6 +116,22 @@ export type DeviceUseLookup = (threadId: ThreadId) => Effect.Effect<DeviceUse>;
 
 const isSshCommandError = Schema.is(SshCommandError);
 
+// Only these lines, printed by the bootstrap script itself, are safe to expose from stderr.
+const sshProbePrerequisites = new Map([
+  [
+    "Node is missing from the non-interactive SSH PATH",
+    "Connected over SSH, but Node is not on this host's PATH for non-interactive SSH commands.",
+  ],
+  [
+    "Node 22.12 or newer is required on the device host.",
+    "Connected over SSH, but this host's Node is older than 22.12. Install Node 22.12 or newer.",
+  ],
+  [
+    "npm is missing from the non-interactive SSH PATH.",
+    "Connected over SSH, but npm is not on this host's PATH for non-interactive SSH commands.",
+  ],
+]);
+
 const sshProbeFailureMessage = (error: DeviceHost.DeviceHostError): string => {
   if (SshDeviceHost.isSshConnectError(error.cause)) return error.cause.message;
   const windows = SshDeviceHost.isSshWindowsHostError(error.cause) ? error.cause : null;
@@ -128,14 +144,14 @@ const sshProbeFailureMessage = (error: DeviceHost.DeviceHostError): string => {
   )
     return "Could not connect to this host over SSH.";
 
-  // Only the known bootstrap diagnostic is safe to expose as Node guidance.
-  if (
-    cause.exitCode === 1 &&
-    cause.stderr
-      .split(/\r?\n/u)
-      .some((line) => line.trim() === "Node is missing from the non-interactive SSH PATH")
-  )
-    return "Connected over SSH, but Node is not on this host's PATH for non-interactive SSH commands.";
+  const prerequisite =
+    cause.exitCode === 1
+      ? cause.stderr
+          .split(/\r?\n/u)
+          .map((line) => sshProbePrerequisites.get(line.trim()))
+          .find((message) => message !== undefined)
+      : undefined;
+  if (prerequisite) return prerequisite;
   if (windows) return windows.message;
 
   return `Connected over SSH, but the device host check failed (exit code ${cause.exitCode}).`;
@@ -290,6 +306,23 @@ export class DeviceService extends Context.Service<
     ) => Effect.Effect<DeviceAgentReadiness | null, DeviceError>;
     readonly currentReadiness: (hostId?: DeviceHostId) => Effect.Effect<DeviceReadiness | null>;
     readonly sessionsForThread: (threadId: ThreadId) => Effect.Effect<ReadonlyArray<DeviceSession>>;
+    /**
+     * Other threads' sessions on a device that were handed their own agent-device session, so
+     * they may hold the daemon's claim on it. A session the host leases to every thread never is.
+     */
+    readonly agentClaims: (input: {
+      readonly threadId: ThreadId;
+      readonly hostId: DeviceHostId;
+      readonly deviceId: DeviceId;
+    }) => Effect.Effect<ReadonlyArray<DeviceSession>>;
+    /**
+     * Retires `claim` only if it is still live and `idle` holds when checked under the lifecycle
+     * lock. Returns whether it did. Run starts do not take this lock.
+     */
+    readonly releaseIdleClaim: (
+      claim: DeviceSession,
+      idle: Effect.Effect<boolean>,
+    ) => Effect.Effect<boolean, DeviceError>;
   }
 >()("t3/device/DeviceService") {}
 
@@ -357,6 +390,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   const ownershipLock = yield* Semaphore.make(1);
   /** When each device T3 owns was last seen with nothing open on it. */
   const unclaimedSince = new Map<string, number>();
+  const inProgressBooted = new Map<symbol, string>();
   const lastReapAt = new Map<DeviceHostId, number>();
   /** Bumped on every change, so a listing acts only on records it started with. */
   const ownedVersions = new Map<string, number>();
@@ -390,6 +424,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           bootedFor: _bootedFor,
           bootedAt: _bootedAt,
           bootInstance: _bootInstance,
+          bootInstanceUnverified: _bootInstanceUnverified,
           ...rest
         } = current;
         return rest;
@@ -449,24 +484,29 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     }),
   );
 
-  const releaseLaunchers = (sessions: ReadonlyArray<DeviceSession>) =>
+  const releaseLaunchers = (sessions: ReadonlyArray<DeviceSession>, prune = false) =>
     launcherLock.withPermit(
-      Effect.forEach(
-        sessions,
-        (session) =>
-          Effect.gen(function* () {
-            const name = yield* agentDeviceSession(
-              session.threadId,
-              session.hostId,
-              session.deviceId,
-            ).pipe(Effect.provideService(Digest.Digest, digest));
-            const launcher = boundLaunchers.get(name);
-            if (!launcher || hostSessionLaunchers.has(name) || !launchers?.release) return;
-            yield* launchers.release(launcher);
-            boundLaunchers.delete(name);
-          }),
-        { discard: true },
-      ),
+      Effect.gen(function* () {
+        yield* Effect.forEach(
+          sessions,
+          (session) =>
+            Effect.gen(function* () {
+              const name = yield* agentDeviceSession(
+                session.threadId,
+                session.hostId,
+                session.deviceId,
+              ).pipe(Effect.provideService(Digest.Digest, digest));
+              const launcher = boundLaunchers.get(name);
+              if (!launcher || hostSessionLaunchers.has(name)) return;
+              if (launchers?.release) yield* launchers.release(launcher);
+              boundLaunchers.delete(name);
+            }),
+          { discard: true },
+        );
+        if (prune && launchers) {
+          yield* launchers.prune(new Set(boundLaunchers.keys()));
+        }
+      }),
     );
 
   // Uninterruptible so a committed retirement always prunes, even if its caller is cancelled.
@@ -908,130 +948,189 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
 
   const open: DeviceService["Service"]["open"] = Effect.fn("DeviceService.open")(
     function* (input, context) {
-      const host = yield* resolveHost(input.hostId);
-      const known = findDevice(
-        (yield* SynchronizedRef.get(stateRef)).state,
-        host.id,
-        input.deviceId,
-      );
-      if (known) yield* publishOpening(known, input.threadId);
-      yield* ensurePlatform(host, input.platform);
-      const ready = yield* readiness(host.id);
-      let state = yield* refresh(ready);
-      let device = findDevice(state, host.id, input.deviceId);
-      if (!device) {
-        return yield* new DeviceNotFoundError({ hostId: host.id, deviceId: input.deviceId });
-      }
-      yield* publishOpening(device, input.threadId);
-      // Hosts that route their own streams never encode emulator video with serve-emu's ffmpeg.
-      if (device.platform === "android" && !device.physical && !ready.upstream) {
-        // Resolve the override on the device host the way its hub does.
-        const encoders = yield* ready.run(ready.nodePath, [
-          "-e",
-          `const { spawnSync } = require("node:child_process");
+      const openToken = Symbol();
+      return yield* Effect.gen(function* () {
+        const host = yield* resolveHost(input.hostId);
+        const known = findDevice(
+          (yield* SynchronizedRef.get(stateRef)).state,
+          host.id,
+          input.deviceId,
+        );
+        if (known) yield* publishOpening(known, input.threadId);
+        yield* ensurePlatform(host, input.platform);
+        const ready = yield* readiness(host.id);
+        let state = yield* refresh(ready);
+        let device = findDevice(state, host.id, input.deviceId);
+        if (!device) {
+          return yield* new DeviceNotFoundError({ hostId: host.id, deviceId: input.deviceId });
+        }
+        yield* publishOpening(device, input.threadId);
+        // Hosts that route their own streams never encode emulator video with serve-emu's ffmpeg.
+        if (device.platform === "android" && !device.physical && !ready.upstream) {
+          // Resolve the override on the device host the way its hub does.
+          const encoders = yield* ready.run(ready.nodePath, [
+            "-e",
+            `const { spawnSync } = require("node:child_process");
   const result = spawnSync(process.env.SERVE_EMU_FFMPEG?.trim() || "ffmpeg", ["-hide_banner", "-encoders"], {
     stdio: "inherit", timeout: 10000, killSignal: "SIGKILL",
   });
   process.exitCode = result.error ? 1 : (result.status ?? 1);`,
-        ]);
-        if (encoders.code !== 0) {
-          return yield* new DevicePlatformUnavailableError({
-            hostId: host.id,
-            platform: "android",
-            reason:
-              "Android emulator video needs working ffmpeg with the libx264 encoder. Install it on the device host's PATH or set SERVE_EMU_FFMPEG there, then retry opening the emulator. After changing PATH or SERVE_EMU_FFMPEG, turn device support off and on for SSH hosts, or restart the local environment server.",
-          });
-        }
-        if (!/^\s*V\S*[ \t]+libx264(?:[ \t]|$)/m.test(`${encoders.stdout}\n${encoders.stderr}`)) {
-          return yield* new DevicePlatformUnavailableError({
-            hostId: host.id,
-            platform: "android",
-            reason:
-              "Android emulator video needs the libx264 encoder. Install an ffmpeg build that includes libx264 on the device host, then retry opening the emulator. After changing PATH or SERVE_EMU_FFMPEG, turn device support off and on for SSH hosts, or restart the local environment server.",
-          });
-        }
-      }
-      if (!device.booted && input.boot !== false) {
-        const bootedId = DeviceId.make(yield* ready.devices.boot(device, context));
-        // Recorded before anything else can fail, so a running device is never left untracked.
-        const bootedAt = DateTime.formatIso(yield* DateTime.now);
-        const platform = device.platform;
-        yield* updateOwned(host.id, bootedId, (current) => ({
-          ...(current ?? { hostId: host.id, deviceId: bootedId, platform }),
-          bootedFor: input.threadId,
-          bootedAt,
-        }));
-        const instance = ready.devices.instance
-          ? yield* ready.devices
-              .instance({ id: bootedId, platform, name: device.name })
-              .pipe(Effect.orElseSucceed(() => null))
-          : null;
-        if (instance)
-          yield* updateOwned(host.id, bootedId, (current) =>
-            current?.bootedAt === bootedAt ? { ...current, bootInstance: instance } : current,
-          );
-        state = yield* refresh(ready);
-        // Retained entries predate the boot, so only a complete listing confirms the booted device.
-        device = state.hostStatuses[host.id]?.incompletePlatforms?.includes(device.platform)
-          ? undefined
-          : (findDevice(state, host.id, bootedId) ?? findDevice(state, host.id, device.id));
-        if (!device) {
-          return yield* new DeviceNotFoundError({ hostId: host.id, deviceId: bootedId });
-        }
-      } else if (device.booted) {
-        yield* ready.devices.attach(device);
-      }
-      if (hosts.get(host.id) !== host)
-        return yield* new DeviceHostUnavailableError({
-          hostId: host.id,
-          hostLabel: host.label,
-          reason: "Host configuration changed. Retry the operation.",
-        });
-      const openedAt = DateTime.formatIso(yield* DateTime.now);
-      // A running emulator is listed by its serial; the AVD it runs is owned under its name.
-      const avd = device.platform === "android" && !device.physical ? [device.name] : [];
-      for (const id of new Set([input.deviceId, device.id, ...avd]))
-        yield* updateOwned(host.id, id, (current) =>
-          !current?.createdFor ||
-          current.createdFor === input.threadId ||
-          current.usedBy?.includes(input.threadId)
-            ? current
-            : { ...current, usedBy: [...(current.usedBy ?? []), input.threadId] },
-        );
-      const opened = {
-        threadId: input.threadId,
-        hostId: host.id,
-        deviceId: device.id,
-        platform: device.platform,
-        openedAt,
-      };
-      return yield* lifecycleLock.withPermit(
-        Effect.gen(function* () {
-          if (!(yield* readDeviceSettings).enabled)
-            return yield* new DeviceHostUnavailableError({
+          ]);
+          if (encoders.code !== 0) {
+            return yield* new DevicePlatformUnavailableError({
               hostId: host.id,
-              hostLabel: host.label,
-              reason: "Device support was turned off while the device was opening.",
+              platform: "android",
+              reason:
+                "Android emulator video needs working ffmpeg with the libx264 encoder. Install it on the device host's PATH or set SERVE_EMU_FFMPEG there, then retry opening the emulator. After changing PATH or SERVE_EMU_FFMPEG, turn device support off and on for SSH hosts, or restart the local environment server.",
             });
-          const same = (existing: DeviceSession) =>
-            existing.threadId === opened.threadId &&
-            existing.hostId === opened.hostId &&
-            existing.deviceId === opened.deviceId;
-          const { state: latest } = yield* SynchronizedRef.get(stateRef);
-          const session: DeviceSession = {
-            ...opened,
-            // A user's claim stands until they close it, even when an agent opens the same device.
-            openedBy:
-              latest.sessions.find(same)?.openedBy === "user"
-                ? "user"
-                : (context?.openedBy ?? "user"),
-          };
-          yield* publish((current) => ({
-            ...current,
-            sessions: [...current.sessions.filter((existing) => !same(existing)), session],
-          }));
-          return session;
-        }),
+          }
+          if (!/^\s*V\S*[ \t]+libx264(?:[ \t]|$)/m.test(`${encoders.stdout}\n${encoders.stderr}`)) {
+            return yield* new DevicePlatformUnavailableError({
+              hostId: host.id,
+              platform: "android",
+              reason:
+                "Android emulator video needs the libx264 encoder. Install an ffmpeg build that includes libx264 on the device host, then retry opening the emulator. After changing PATH or SERVE_EMU_FFMPEG, turn device support off and on for SSH hosts, or restart the local environment server.",
+            });
+          }
+        }
+        if (!device.booted && input.boot !== false) {
+          const platform = device.platform;
+          const deviceName = device.name;
+          const recorded: {
+            current?: {
+              readonly id: DeviceId;
+              readonly bootedAt: string;
+              readonly bootInstance: string | null;
+            };
+          } = {};
+          const captureInstance = (id: DeviceId) =>
+            ready.devices.instance
+              ? ready.devices.instance({ id, platform, name: deviceName }).pipe(
+                  Effect.map((value) =>
+                    value ? { _tag: "verified" as const, value } : { _tag: "missing" as const },
+                  ),
+                  Effect.orElseSucceed(() => ({ _tag: "failed" as const })),
+                )
+              : Effect.succeed({ _tag: "unsupported" as const });
+          const recordBooted = (rawId: string) =>
+            Effect.uninterruptible(
+              Effect.gen(function* () {
+                const id = DeviceId.make(rawId);
+                inProgressBooted.set(openToken, deviceKey(host.id, id));
+                const bootedAt = DateTime.formatIso(yield* DateTime.now);
+                const captured = yield* captureInstance(id);
+                const bootInstance = captured._tag === "verified" ? captured.value : null;
+                const bootInstanceUnverified =
+                  captured._tag === "failed" || (captured._tag === "missing" && platform === "ios");
+                yield* updateOwned(host.id, id, (current) => {
+                  const base = current ?? { hostId: host.id, deviceId: id, platform };
+                  const {
+                    bootInstance: _previous,
+                    bootInstanceUnverified: _previousUnverified,
+                    ...rest
+                  } = base;
+                  return {
+                    ...rest,
+                    bootedFor: input.threadId,
+                    bootedAt,
+                    ...(bootInstance ? { bootInstance } : {}),
+                    ...(bootInstanceUnverified ? { bootInstanceUnverified: true } : {}),
+                  };
+                });
+                const entry = { id, bootedAt, bootInstance };
+                recorded.current = entry;
+                return entry;
+              }),
+            );
+          const bootedId = DeviceId.make(
+            yield* ready.devices.boot(device, {
+              ...context,
+              onBooted: (rawId) => Effect.asVoid(recordBooted(rawId)),
+            }),
+          );
+          const currentRecorded =
+            recorded.current && recorded.current.id === bootedId
+              ? recorded.current
+              : yield* recordBooted(bootedId);
+          if (!currentRecorded.bootInstance) {
+            const captured = yield* captureInstance(bootedId);
+            if (captured._tag === "verified") {
+              yield* updateOwned(host.id, bootedId, (current) => {
+                if (current?.bootedAt !== currentRecorded.bootedAt) return current;
+                const { bootInstanceUnverified: _previousUnverified, ...rest } = current;
+                return { ...rest, bootInstance: captured.value };
+              });
+            }
+          }
+          state = yield* refresh(ready);
+          // Retained entries predate the boot, so only a complete listing confirms the booted device.
+          device = state.hostStatuses[host.id]?.incompletePlatforms?.includes(device.platform)
+            ? undefined
+            : (findDevice(state, host.id, bootedId) ?? findDevice(state, host.id, device.id));
+          if (!device) {
+            return yield* new DeviceNotFoundError({ hostId: host.id, deviceId: bootedId });
+          }
+        } else if (device.booted) {
+          yield* ready.devices.attach(device);
+        }
+        if (hosts.get(host.id) !== host)
+          return yield* new DeviceHostUnavailableError({
+            hostId: host.id,
+            hostLabel: host.label,
+            reason: "Host configuration changed. Retry the operation.",
+          });
+        const openedAt = DateTime.formatIso(yield* DateTime.now);
+        // A running emulator is listed by its serial; the AVD it runs is owned under its name.
+        const avd = device.platform === "android" && !device.physical ? [device.name] : [];
+        for (const id of new Set([input.deviceId, device.id, ...avd]))
+          yield* updateOwned(host.id, id, (current) =>
+            !current?.createdFor ||
+            current.createdFor === input.threadId ||
+            current.usedBy?.includes(input.threadId)
+              ? current
+              : { ...current, usedBy: [...(current.usedBy ?? []), input.threadId] },
+          );
+        const opened = {
+          threadId: input.threadId,
+          hostId: host.id,
+          deviceId: device.id,
+          platform: device.platform,
+          openedAt,
+        };
+        return yield* lifecycleLock.withPermit(
+          Effect.gen(function* () {
+            if (!(yield* readDeviceSettings).enabled)
+              return yield* new DeviceHostUnavailableError({
+                hostId: host.id,
+                hostLabel: host.label,
+                reason: "Device support was turned off while the device was opening.",
+              });
+            const same = (existing: DeviceSession) =>
+              existing.threadId === opened.threadId &&
+              existing.hostId === opened.hostId &&
+              existing.deviceId === opened.deviceId;
+            const { state: latest } = yield* SynchronizedRef.get(stateRef);
+            const session: DeviceSession = {
+              ...opened,
+              // A user's claim stands until they close it, even when an agent opens the same device.
+              openedBy:
+                latest.sessions.find(same)?.openedBy === "user"
+                  ? "user"
+                  : (context?.openedBy ?? "user"),
+            };
+            yield* publish((current) => ({
+              ...current,
+              sessions: [...current.sessions.filter((existing) => !same(existing)), session],
+            }));
+            return session;
+          }),
+        );
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            inProgressBooted.delete(openToken);
+          }),
+        ),
       );
     },
     (effect, input) =>
@@ -1277,6 +1376,10 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
 
   /** Whether anything has the device open or opening; an AVD by any emulator running it. */
   const claimedIn = (state: DeviceServiceState, record: OwnedDevice) => {
+    const key = deviceKey(record.hostId, record.deviceId);
+    for (const openingKey of inProgressBooted.values()) {
+      if (openingKey === key) return true;
+    }
     const isRecord = (deviceId: string, name?: string) =>
       deviceId === record.deviceId || (record.platform === "android" && name === record.deviceId);
     return (
@@ -1370,6 +1473,14 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
                 }
                 const expired = dataExpired(current);
                 if (device?.booted && current.bootedFor) {
+                  if (current.bootInstanceUnverified) {
+                    yield* Effect.logInfo("Could not verify who booted a running device", {
+                      hostId,
+                      deviceId: record.deviceId,
+                    });
+                    yield* forgetBoot(hostId, record.deviceId);
+                    return;
+                  }
                   const instance =
                     current.bootInstance && ready.devices.instance
                       ? yield* ready.devices.instance({
@@ -1506,6 +1617,56 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     SynchronizedRef.get(stateRef).pipe(
       Effect.map(({ state }) => state.sessions.filter((session) => session.threadId === threadId)),
     );
+
+  const agentClaims: DeviceService["Service"]["agentClaims"] = Effect.fn(
+    "DeviceService.agentClaims",
+  )(function* (input) {
+    const { state } = yield* SynchronizedRef.get(stateRef);
+    return yield* Effect.filter(
+      state.sessions.filter(
+        (session) =>
+          session.threadId !== input.threadId &&
+          session.hostId === input.hostId &&
+          session.deviceId === input.deviceId,
+      ),
+      (session) =>
+        agentDeviceSession(session.threadId, session.hostId, session.deviceId).pipe(
+          Effect.provideService(Digest.Digest, digest),
+          Effect.map((name) => boundLaunchers.has(name) && !hostSessionLaunchers.has(name)),
+        ),
+    );
+  });
+
+  const releaseIdleClaim: DeviceService["Service"]["releaseIdleClaim"] = Effect.fn(
+    "DeviceService.releaseIdleClaim",
+  )(function* (claim, idle) {
+    return yield* lifecycleLock.withPermit(
+      Effect.gen(function* () {
+        const { state } = yield* SynchronizedRef.get(stateRef);
+        // Identity, not thread/host/device: a reopened session is a new claim.
+        if (!state.sessions.includes(claim)) return false;
+        if (!(yield* idle)) return false;
+        const host = yield* resolveHost(claim.hostId);
+        const ready = yield* host.current;
+        if (!ready && (yield* host.summary).kind === "ssh") return false;
+        if (ready?.releaseAgentSession) {
+          const name = yield* agentDeviceSession(claim.threadId, claim.hostId, claim.deviceId).pipe(
+            Effect.provideService(Digest.Digest, digest),
+          );
+          yield* ready.releaseAgentSession(name, claim.deviceId);
+        }
+        if (claim.openedBy === "user") {
+          yield* releaseLaunchers([claim], true);
+          return true;
+        }
+        yield* publish((current) => ({
+          ...current,
+          sessions: current.sessions.filter((session) => session !== claim),
+        }));
+        return true;
+      }),
+    );
+  });
 
   const locate = <T extends { readonly hostId: DeviceHostId }>(
     state: DeviceServiceState,
@@ -1705,6 +1866,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       agentReadinessIfSupported,
       currentReadiness,
       sessionsForThread,
+      agentClaims,
+      releaseIdleClaim,
     }),
     setHostStatus,
     withLifecycleLock: lifecycleLock.withPermit,
@@ -1974,10 +2137,15 @@ export const make = Effect.gen(function* () {
           const hostScope = yield* Scope.fork(scope);
           if (host.kind === "simlock") {
             // Closing this scope releases the host's leases back to the pool.
-            const instance = yield* SimlockDeviceHost.make(host, simlockAgentCli(host.id)).pipe(
-              Effect.provideService(Scope.Scope, hostScope),
-              Effect.provide(simlockContext),
-            );
+            const instance = yield* SimlockDeviceHost.make(
+              host,
+              simlockAgentCli(host.id),
+              settings.getSettings.pipe(
+                Effect.map((current) =>
+                  current.simlockDeviceHosts.find((saved) => saved.id === host.id),
+                ),
+              ),
+            ).pipe(Effect.provideService(Scope.Scope, hostScope), Effect.provide(simlockContext));
             hosts.set(host.id, instance);
             configured.set(host.id, { config: host, scope: hostScope });
             // Ask the gateway now, so a refused token shows in Settings before anyone opens a device.

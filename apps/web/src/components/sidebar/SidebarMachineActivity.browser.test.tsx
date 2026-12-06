@@ -53,7 +53,10 @@ vi.mock("~/state/query", () => ({
     },
   }),
 }));
-vi.mock("~/state/session", () => ({ useEnvironmentScope: () => true }));
+vi.mock("~/state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/session")>()),
+  useEnvironmentScope: () => true,
+}));
 vi.mock("~/state/entities", () => ({ readThreadShells: () => [] }));
 vi.mock("~/state/device", () => ({
   deviceEnvironment: { list: "list", open: "open" },

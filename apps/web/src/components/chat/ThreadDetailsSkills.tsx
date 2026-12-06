@@ -142,7 +142,7 @@ export function ThreadDetailsSkills({
   return (
     <ThreadDetailsSection
       headingId="thread-details-skills-heading"
-      title={gt("Skills")}
+      title={gt`Skills`}
       showHeading={false}
     >
       <div className="flex flex-col">
@@ -181,7 +181,7 @@ export function ThreadDetailsSkills({
           >
             <PlusIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
             <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-              {gt("Pick skills")}
+              {gt`Pick skills`}
             </span>
           </MenuTrigger>
           <MenuPopup align="start" className="w-72">
@@ -189,8 +189,8 @@ export function ThreadDetailsSkills({
               autoFocus
               value={query}
               onChange={(event) => setQuery(event.currentTarget.value)}
-              placeholder={gt("Search skills")}
-              aria-label={gt("Search skills")}
+              placeholder={gt`Search skills`}
+              aria-label={gt`Search skills`}
             />
             {options.map((skill) => (
               <MenuCheckboxItem
@@ -224,7 +224,7 @@ export function ThreadDetailsSkills({
                 setRowMenu({ ...rowMenu, background: checked });
               }}
             >
-              {gt("Start in background")}
+              {gt`Start in background`}
             </MenuCheckboxItem>
             <MenuItem
               onClick={() => {
@@ -233,13 +233,13 @@ export function ThreadDetailsSkills({
                 iconInput.current?.click();
               }}
             >
-              {gt("Change icon")}
+              {gt`Change icon`}
             </MenuItem>
             {rowMenu && chosenSkillIcon(icons, rowMenu.name) !== null && (
               <MenuItem
                 onClick={() => setIcons((current) => setSkillIcon(current, rowMenu.name, null))}
               >
-                {gt("Reset icon")}
+                {gt`Reset icon`}
               </MenuItem>
             )}
             <MenuItem
@@ -248,7 +248,7 @@ export function ThreadDetailsSkills({
                 setPinned((current) => togglePinnedSkill(current, rowMenu.name, false));
               }}
             >
-              {gt("Unpin")}
+              {gt`Unpin`}
             </MenuItem>
           </MenuPopup>
         </Menu>

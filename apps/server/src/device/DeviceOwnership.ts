@@ -20,6 +20,7 @@ export const OwnedDevice = Schema.Struct({
   bootedAt: Schema.optional(Schema.String),
   /** The boot T3 started, such as its launchd_sim's pid; a different one is someone else's. */
   bootInstance: Schema.optional(Schema.String),
+  bootInstanceUnverified: Schema.optional(Schema.Boolean),
   /** T3 created it for this thread, which owns its data. */
   createdFor: Schema.optional(ThreadId),
   createdAt: Schema.optional(Schema.String),

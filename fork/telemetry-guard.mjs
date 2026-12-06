@@ -41,7 +41,9 @@ const DEPENDENCY_FIELDS = [
 ];
 const BUNDLE = /\.(m?js|cjs|html|json)$/;
 const SOURCE = /(?<!\.test)\.(tsx?|jsx?)$/;
+const SWIFT_SOURCE = /\.swift$/;
 const CLERK_MOUNT = /<ClerkProvider\b(?:[^>{]|\{[^}]*\})*>/g;
+const SWIFT_CLERK_CONFIGURE_START = /\bClerk\.configure\s*\(/g;
 
 const args = process.argv.slice(2);
 const option = (name) =>
@@ -97,8 +99,8 @@ function shippedPackages() {
 }
 
 function scanSources() {
-  return shippedPackages().flatMap((pkg) =>
-    walk(NodePath.join(root, pkg, "src"))
+  return shippedPackages().flatMap((pkg) => {
+    const jsFindings = walk(NodePath.join(root, pkg, "src"))
       .filter((file) => SOURCE.test(file))
       .flatMap((file) => {
         const text = NodeFS.readFileSync(file, "utf8");
@@ -108,8 +110,55 @@ function scanSources() {
             ([tag]) =>
               `${NodePath.relative(root, file)}: ${tag.replace(/\s+/g, " ")} keeps Clerk's own telemetry; pass telemetry={false}`,
           );
-      }),
-  );
+      });
+    const modulesDir = NodePath.join(root, pkg, "Modules");
+    const swiftFindings = NodeFS.existsSync(modulesDir)
+      ? walk(modulesDir)
+          .filter((file) => SWIFT_SOURCE.test(file))
+          .flatMap((file) => {
+            const text = NodeFS.readFileSync(file, "utf8");
+            return findSwiftClerkConfigureCalls(text)
+              .filter((call) => !/\btelemetryEnabled\s*:\s*false\b/.test(call))
+              .map(
+                (call) =>
+                  `${NodePath.relative(root, file)}: ${call.replace(/\s+/g, " ")} keeps Clerk's own telemetry; pass telemetryEnabled: false`,
+              );
+          })
+      : [];
+    return [...jsFindings, ...swiftFindings];
+  });
+}
+
+function findSwiftClerkConfigureCalls(text) {
+  const calls = [];
+  for (const match of text.matchAll(SWIFT_CLERK_CONFIGURE_START)) {
+    const start = match.index;
+    let index = start + match[0].length;
+    let depth = 1;
+    let inString = false;
+    let escaped = false;
+    while (index < text.length && depth > 0) {
+      const ch = text[index];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+      } else if (ch === '"') {
+        inString = true;
+      } else if (ch === "(") {
+        depth++;
+      } else if (ch === ")") {
+        depth--;
+      }
+      index++;
+    }
+    calls.push(text.slice(start, index));
+  }
+  return calls;
 }
 
 function scanBundle(dir) {

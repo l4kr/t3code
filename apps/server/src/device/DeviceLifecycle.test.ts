@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { DeviceId, LOCAL_DEVICE_HOST_ID, ThreadId } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -80,6 +81,7 @@ const makeMac = Effect.fn("makeMac")(function* (
     deleted: [] as Array<string>,
     /** Runs once, during the next device listing. */
     onList: undefined as Effect.Effect<unknown> | undefined,
+    onAttach: undefined as Effect.Effect<unknown> | undefined,
   };
   const powerOff = (udid: string) => {
     const simulator = simulators.get(DeviceId.make(udid));
@@ -117,8 +119,14 @@ const makeMac = Effect.fn("makeMac")(function* (
         startProcesses(body.id!);
         return HttpClientResponse.fromWeb(request, Response.json({ ok: true, id: body.id }));
       }
-      if (path === "/vendor/serve-sim/grid/api/start")
+      if (path === "/vendor/serve-sim/grid/api/start") {
+        if (behaviour.onAttach) {
+          const hook = behaviour.onAttach;
+          behaviour.onAttach = undefined;
+          yield* hook;
+        }
         return HttpClientResponse.fromWeb(request, Response.json({ ok: true }));
+      }
       if (path === "/vendor/serve-sim/grid/api/shutdown") {
         behaviour.shutdowns.push(body.udid!);
         if (behaviour.shutdown === "hang") return yield* Effect.never;
@@ -514,16 +522,30 @@ describe("releasing never takes a device back from someone using it", () => {
     }).pipe(Effect.provide(settings)),
   );
 
-  it.effect("leaves alone a simulator someone else restarted after T3 booted it", () =>
-    Effect.gen(function* () {
-      const mac = yield* makeMac();
-      yield* open(mac.service, agentThread, PHONE, "agent");
-      yield* mac.service.close({ threadId: agentThread, deviceId: PHONE });
-      mac.externalReboot(PHONE);
-      yield* sweep(mac.service, () => Effect.succeed({ _tag: "active" }));
-      expect(mac.behaviour.shutdowns).toEqual([]);
-      expect(mac.isOn(PHONE)).toBe(true);
-    }).pipe(Effect.provide(settings)),
+  it.effect.each(["closed", "cancelled", "cancelled-unverified"] as const)(
+    "leaves alone a simulator someone else restarted after T3 booted it (%s open)",
+    (mode) =>
+      Effect.gen(function* () {
+        const mac = yield* makeMac();
+        if (mode === "closed") {
+          yield* open(mac.service, agentThread, PHONE, "agent");
+          yield* mac.service.close({ threadId: agentThread, deviceId: PHONE });
+        } else {
+          if (mode === "cancelled-unverified") mac.behaviour.psFails = true;
+          const attaching = yield* Deferred.make<void>();
+          mac.behaviour.onAttach = Deferred.succeed(attaching, undefined).pipe(
+            Effect.andThen(Effect.never),
+          );
+          const opening = yield* Effect.forkChild(open(mac.service, agentThread, PHONE, "agent"));
+          yield* Deferred.await(attaching);
+          yield* Fiber.interrupt(opening);
+          mac.behaviour.psFails = false;
+        }
+        mac.externalReboot(PHONE);
+        yield* sweep(mac.service, () => Effect.succeed({ _tag: "active" }));
+        expect(mac.behaviour.shutdowns).toEqual([]);
+        expect(mac.isOn(PHONE)).toBe(true);
+      }).pipe(Effect.provide(settings)),
   );
 
   it.effect("a shutdown that names no open device fails instead of succeeding", () =>
