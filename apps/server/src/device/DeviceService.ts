@@ -49,6 +49,7 @@ import {
   ensureAgentDeviceShim,
   pruneAgentDeviceLaunchers,
 } from "./AgentDeviceShim.ts";
+import { isApplePhoneId } from "./ApplePhones.ts";
 import * as ServerConfig from "../config.ts";
 import {
   agentDeviceConfigPath,
@@ -1212,11 +1213,11 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     const device = state.devices.find(
       (candidate) => candidate.hostId === target.hostId && candidate.id === target.deviceId,
     );
-    if (!device?.physical) return;
+    if (!(device ? device.physical : isApplePhoneId(target.deviceId))) return;
     if ((yield* (yield* resolveHost(target.hostId)).summary).kind === "simlock") return;
     return yield* new DevicePlatformUnavailableError({
-      hostId: device.hostId,
-      platform: device.platform,
+      hostId: target.hostId,
+      platform: device?.platform ?? "ios",
       reason: "A physical device cannot be shut down from T3 Code.",
     });
   });

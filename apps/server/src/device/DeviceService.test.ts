@@ -501,6 +501,11 @@ describe("device setup consent", () => {
       const threadId = ThreadId.make("plugged-phone-shutdown");
       const input = { deviceId: "00008110-00060C6A0EC0401E", platform: "ios" } as const;
       const session = yield* service.open({ threadId, ...input });
+      devices.splice(
+        devices.findIndex((device) => device.id === input.deviceId),
+        1,
+      );
+      yield* service.list;
 
       const closed = yield* service.close({ threadId, shutdown: true }).pipe(Effect.flip);
       const shutdown = yield* service
