@@ -3,7 +3,7 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
   releases: null as unknown,
@@ -78,20 +78,54 @@ const twoMerges = [
   },
 ];
 
-it("shows how many merges wait to ship since the latest release", async () => {
-  releases({ unshippedCount: 2, commits: twoMerges });
+it("marks the latest release shipped when nothing waits, with no list to open", async () => {
+  using _timers = fakeTimers();
+  vi.setSystemTime(NOW);
+  releases({ unshippedCount: 0, commits: [] });
+  setLocalStorageItem(THREAD_DETAILS_MERGES_EXPANDED_KEY, true, Schema.Boolean);
   await using _screen = await render(
     <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
   );
-  await expect.element(page.getByRole("button", { name: "2 merges since v1.2.3" })).toBeVisible();
+  await expect.element(page.getByText("v1.2.3", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Shipped", { exact: true })).toBeInTheDocument();
+  await expect.element(page.getByText("3d", { exact: true })).toBeVisible();
+  await expect.element(page.getByRole("button", { expanded: false })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("list")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Fetch merges and releases" }))
+    .toBeInTheDocument();
 });
 
-it("shows zero right after a release", async () => {
-  releases({ unshippedCount: 0, commits: [] });
+it("offers a fetch instead of claiming no releases when it found neither merges nor a release", async () => {
+  releases({ latestReleaseTag: null, latestReleaseAt: null, unshippedCount: 0, commits: [] });
+  {
+    await using _screen = await render(
+      <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
+    );
+    await expect
+      .element(page.getByRole("button", { name: "Fetch merges and releases" }))
+      .toBeVisible();
+    await expect.element(page.getByText("No releases")).not.toBeInTheDocument();
+  }
+  releases(
+    { latestReleaseTag: null, latestReleaseAt: null, unshippedCount: 0, commits: [] },
+    { canFetch: false },
+  );
+  await using screen = await render(
+    <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
+  );
+  expect(screen.container.textContent).toBe("");
+});
+
+it("shows how many merges wait to ship apart from the release tag they follow", async () => {
+  releases({ unshippedCount: 2, commits: twoMerges, latestReleaseTag: "v0.1.14-l4kr.3" });
   await using _screen = await render(
     <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
   );
-  await expect.element(page.getByRole("button", { name: "0 merges since v1.2.3" })).toBeVisible();
+  const summary = page.getByRole("button", { name: "2 merges since v0.1.14-l4kr.3" });
+  await expect.element(summary).toBeVisible();
+  await expect.element(summary.getByText("2 merges", { exact: true })).toBeVisible();
+  await expect.element(summary.getByText("v0.1.14-l4kr.3", { exact: true })).toBeVisible();
 });
 
 it("counts every merge when the project was never released", async () => {
@@ -111,7 +145,7 @@ it("counts every merge when the project was never released", async () => {
   await expect.element(page.getByText("v1.2.3")).not.toBeInTheDocument();
 });
 
-it("lists what waits to ship with short SHAs, ages and the release it follows", async () => {
+it("lists what waits to ship and the release it follows", async () => {
   releases({ unshippedCount: 2, commits: twoMerges });
   await using _screen = await render(
     <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
@@ -122,11 +156,78 @@ it("lists what waits to ship with short SHAs, ages and the release it follows", 
   await expect.element(summary).toHaveAttribute("aria-expanded", "true");
   const list = page.getByRole("list", { name: "Unshipped merges" });
   await expect.element(list.getByText("feat(web): merge tracker")).toBeVisible();
-  await expect.element(list.getByText("a1b2c3d")).toBeVisible();
   await expect.element(list.getByText("fix(server): watch tags")).toBeVisible();
   await expect.element(list.getByText("v1.2.3")).toBeVisible();
   await summary.click();
   await expect.element(page.getByText("feat(web): merge tracker")).not.toBeInTheDocument();
+});
+
+it("names each merge's short SHA when the user hovers it", async () => {
+  releases({ unshippedCount: 2, commits: twoMerges });
+  setLocalStorageItem(THREAD_DETAILS_MERGES_EXPANDED_KEY, true, Schema.Boolean);
+  await using _screen = await render(
+    <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
+  );
+  await userEvent.hover(page.getByText("feat(web): merge tracker"));
+  await expect.element(page.getByText("a1b2c3d")).toBeVisible();
+});
+
+it("names each merge's short SHA to keyboard users", async () => {
+  releases({ unshippedCount: 2, commits: twoMerges });
+  setLocalStorageItem(THREAD_DETAILS_MERGES_EXPANDED_KEY, true, Schema.Boolean);
+  await using _screen = await render(
+    <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
+  );
+  const merge = page.getByRole("button", { name: /feat\(web\): merge tracker/ });
+  await userEvent.tab();
+  await userEvent.tab();
+  await userEvent.tab();
+  await expect.element(merge).toHaveFocus();
+  await expect.element(page.getByText("a1b2c3d")).toBeVisible();
+});
+
+it("opens a merge in place to show its full subject and short SHA without hovering", async () => {
+  releases({ unshippedCount: 2, commits: twoMerges });
+  setLocalStorageItem(THREAD_DETAILS_MERGES_EXPANDED_KEY, true, Schema.Boolean);
+  await using _screen = await render(
+    <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
+  );
+  const list = page.getByRole("list", { name: "Unshipped merges" });
+  const merge = list.getByRole("button", { name: /feat\(web\): merge tracker/ });
+  await expect.element(merge).toHaveAttribute("aria-expanded", "false");
+  await merge.click();
+  await expect.element(merge).toHaveAttribute("aria-expanded", "true");
+  await expect.element(list.getByText("a1b2c3d")).toBeVisible();
+  await merge.click();
+  await expect.element(list.getByText("a1b2c3d")).not.toBeInTheDocument();
+});
+
+it("keeps the release and its age in view while the user reaches for fetch", async () => {
+  using _timers = fakeTimers();
+  vi.setSystemTime(NOW);
+  releases({ unshippedCount: 0, commits: [] });
+  {
+    await using _screen = await render(
+      <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
+    );
+    const fetchButton = page.getByRole("button", { name: "Fetch merges and releases" });
+    await userEvent.hover(fetchButton);
+    await expect.element(page.getByText("v1.2.3", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("3d", { exact: true })).toBeVisible();
+  }
+  releases({ unshippedCount: 2, commits: twoMerges });
+  await using _screen = await render(
+    <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
+  );
+  const summary = page.getByRole("button", { name: "2 merges since v1.2.3" });
+  await userEvent.hover(summary);
+  await expect.element(summary.getByText("v1.2.3", { exact: true })).toBeVisible();
+  await userEvent.tab();
+  await userEvent.tab();
+  await expect
+    .element(page.getByRole("button", { name: "Fetch merges and releases" }))
+    .toHaveFocus();
+  await expect.element(summary.getByText("v1.2.3", { exact: true })).toBeVisible();
 });
 
 it("shows how long ago each merge and the release landed", async () => {
@@ -138,11 +239,7 @@ it("shows how long ago each merge and the release landed", async () => {
     <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
   );
   const rows = Array.from(screen.container.querySelectorAll("li"), (row) => row.textContent);
-  expect(rows).toEqual([
-    "a1b2c3dfeat(web): merge tracker2h",
-    "0f9e8d7fix(server): watch tags5h",
-    "v1.2.33d",
-  ]);
+  expect(rows).toEqual(["feat(web): merge tracker2h", "fix(server): watch tags5h", "v1.2.33d"]);
 });
 
 it("keeps the list open where the user left it", async () => {

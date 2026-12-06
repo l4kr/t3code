@@ -431,7 +431,8 @@ it("shows the merges waiting to ship in a Git project", async () => {
     releasesIsRepo: true,
   });
   await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
-  await expect.element(page.getByRole("button", { name: "3 merges since v1.0.0" })).toBeVisible();
+  const merges = page.getByRole("region", { name: "Unshipped merges" });
+  await expect.element(merges.getByRole("button", { name: "3 merges since v1.0.0" })).toBeVisible();
 });
 
 it("shows no merges in a No project thread", async () => {
@@ -442,14 +443,18 @@ it("shows no merges in a No project thread", async () => {
   });
   await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
   await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
-  await expect.element(page.getByRole("button", { name: /merges since/ })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("region", { name: "Unshipped merges" }))
+    .not.toBeInTheDocument();
 });
 
 it("shows no merges in a folder that is not a Git repository", async () => {
   using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
   await using _screen = await render(<Panel fixture={fixture} />);
   await expect.element(page.getByRole("button", { name: "Initialize Git" })).toBeVisible();
-  await expect.element(page.getByRole("button", { name: /merges since/ })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("region", { name: "Unshipped merges" }))
+    .not.toBeInTheDocument();
 });
 
 it("reorders the Skills block and individual pinned skills without running them on drop", async () => {

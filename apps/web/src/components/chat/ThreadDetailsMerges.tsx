@@ -4,11 +4,15 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, VcsProjectReleaseStatusResult } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  VcsProjectReleaseCommit,
+  VcsProjectReleaseStatusResult,
+} from "@t3tools/contracts";
 import { msg, part, plural, T, useGT, Var } from "gt-react";
-import { ChevronDownIcon, RefreshCwIcon, TagIcon } from "lucide-react";
+import { ChevronDownIcon, PackageCheckIcon, RefreshCwIcon, TagIcon } from "lucide-react";
 import { Schema } from "effect";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
@@ -29,13 +33,99 @@ import {
   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
+  THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
 } from "./threadDetailsPanelStyles";
 
 export const THREAD_DETAILS_MERGES_EXPANDED_KEY = "t3code:fork:thread-details-merges-expanded";
 
+const PENDING_ICON_CLASS = "text-merged-foreground";
+const SHIPPED_ICON_CLASS = "text-success-foreground";
+const RAIL_LINE_CLASS = "absolute left-1/2 w-px -translate-x-1/2 bg-merged/25";
+const LIST_ROW_CLASS = "relative flex min-h-7 w-full min-w-0 gap-2.5 rounded-lg px-2.5 text-xs";
+const FOCUS_RING_CLASS =
+  "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+const ROW_HOVER_CLASS = "hover:bg-black/[0.035] dark:hover:bg-white/[0.08]";
+const LINE_CLASS = "flex h-7 shrink-0 items-center";
+
 function Age({ timestamp }: { timestamp: string }) {
   const relative = useRelativeTimeState(timestamp);
   return relative.status === "relative" ? relative.value : null;
+}
+
+function Rail({ children, line }: { children?: ReactNode; line: string }) {
+  return (
+    <span aria-hidden className="relative flex w-4 shrink-0 justify-center self-stretch">
+      <span className={cn(RAIL_LINE_CLASS, line)} />
+      <span className={cn("relative", LINE_CLASS)}>{children}</span>
+    </span>
+  );
+}
+
+function MergeRow({
+  commit,
+  first,
+  last,
+}: {
+  commit: VcsProjectReleaseCommit;
+  first: boolean;
+  last: boolean;
+}) {
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const [open, setOpen] = useState(false);
+  const details = (
+    <>
+      <span className="font-mono">{commit.shortSha}</span> ·{" "}
+      {formatFullTimestamp(commit.committedAt, timestampFormat)}
+    </>
+  );
+  return (
+    <li className="flex min-w-0">
+      <SharedTooltipTrigger
+        disabled={open}
+        render={
+          <button
+            type="button"
+            aria-expanded={open}
+            className={cn(
+              LIST_ROW_CLASS,
+              FOCUS_RING_CLASS,
+              ROW_HOVER_CLASS,
+              "cursor-pointer text-left",
+            )}
+            onClick={() => setOpen(!open)}
+          />
+        }
+        label={
+          <span className="flex max-w-80 flex-col gap-0.5">
+            <span className="whitespace-normal break-words">{commit.subject}</span>
+            <span className="text-muted-foreground">{details}</span>
+          </span>
+        }
+        side="left"
+      >
+        <Rail
+          line={cn(first ? "-top-1" : "top-0", last ? (first ? "h-[18px]" : "h-3.5") : "bottom-0")}
+        >
+          <span className="size-1.5 rounded-full bg-merged" />
+        </Rail>
+        {open ? (
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-1.5">
+            <span className="whitespace-normal break-words text-foreground/80">
+              {commit.subject}
+            </span>
+            <span className="text-muted-foreground">{details}</span>
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate leading-7 text-foreground/80">
+            {commit.subject}
+          </span>
+        )}
+        <span className={cn(LINE_CLASS, "tabular-nums text-muted-foreground")}>
+          <Age timestamp={commit.committedAt} />
+        </span>
+      </SharedTooltipTrigger>
+    </li>
+  );
 }
 
 function MergeList({ releases }: { releases: VcsProjectReleaseStatusResult }) {
@@ -44,40 +134,30 @@ function MergeList({ releases }: { releases: VcsProjectReleaseStatusResult }) {
   const leftOut = releases.hasMoreCommits
     ? Math.max(0, releases.unshippedCount - releases.commits.length)
     : 0;
-  const rowClass = "flex h-7 min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-xs";
+  const hasTag = releases.latestReleaseTag !== null;
   return (
     <ul
       aria-label={gt`Unshipped merges`}
       data-thread-details-merge-list
       className="m-0 flex list-none flex-col p-0"
     >
-      {releases.commits.map((commit) => (
-        <SharedTooltipTrigger
+      {releases.commits.map((commit, index) => (
+        <MergeRow
           key={commit.sha}
-          render={<li className={rowClass} />}
-          label={
-            <span className="flex max-w-80 flex-col gap-0.5">
-              <span className="whitespace-normal break-words">{commit.subject}</span>
-              <span className="text-muted-foreground">
-                {formatFullTimestamp(commit.committedAt, timestampFormat)}
-              </span>
-            </span>
-          }
-          side="left"
-        >
-          <span className="w-12 shrink-0 font-mono text-2xs text-muted-foreground">
-            {commit.shortSha}
-          </span>
-          <span className="min-w-0 flex-1 truncate text-foreground/80">{commit.subject}</span>
-          <span className="shrink-0 tabular-nums text-muted-foreground">
-            <Age timestamp={commit.committedAt} />
-          </span>
-        </SharedTooltipTrigger>
+          commit={commit}
+          first={index === 0}
+          last={index === releases.commits.length - 1 && leftOut === 0 && !hasTag}
+        />
       ))}
       {leftOut > 0 ? (
-        <li className={rowClass}>
-          <span className="w-12 shrink-0" />
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+        <li className={LIST_ROW_CLASS}>
+          <Rail
+            line={cn(
+              "top-0 w-0 border-l border-dashed border-merged/40 bg-transparent",
+              hasTag ? "bottom-0" : "bottom-1/2",
+            )}
+          />
+          <span className="min-w-0 flex-1 truncate leading-7 text-muted-foreground">
             <T>
               +<Var>{leftOut}</Var> more
             </T>
@@ -85,29 +165,60 @@ function MergeList({ releases }: { releases: VcsProjectReleaseStatusResult }) {
         </li>
       ) : null}
       {releases.latestReleaseTag !== null ? (
-        <SharedTooltipTrigger
-          render={<li className={rowClass} />}
-          label={
-            releases.latestReleaseAt === null
-              ? releases.latestReleaseTag
-              : formatFullTimestamp(releases.latestReleaseAt, timestampFormat)
-          }
-          side="left"
-        >
-          <span className="flex w-12 shrink-0 items-center">
-            <TagIcon aria-hidden className="size-3.5 text-muted-foreground" />
-          </span>
-          <span className="min-w-0 flex-1 truncate font-medium text-muted-foreground">
-            {releases.latestReleaseTag}
-          </span>
-          {releases.latestReleaseAt !== null ? (
-            <span className="shrink-0 tabular-nums text-muted-foreground">
-              <Age timestamp={releases.latestReleaseAt} />
+        <li className="flex min-w-0">
+          <SharedTooltipTrigger
+            render={<div tabIndex={0} className={cn(LIST_ROW_CLASS, FOCUS_RING_CLASS)} />}
+            label={
+              releases.latestReleaseAt === null
+                ? releases.latestReleaseTag
+                : formatFullTimestamp(releases.latestReleaseAt, timestampFormat)
+            }
+            side="left"
+          >
+            <Rail line="top-0 h-1">
+              <TagIcon className="size-3.5 text-muted-foreground" />
+            </Rail>
+            <span className="min-w-0 flex-1 truncate leading-7 font-medium text-muted-foreground">
+              {releases.latestReleaseTag}
             </span>
-          ) : null}
-        </SharedTooltipTrigger>
+            {releases.latestReleaseAt !== null ? (
+              <span className={cn(LINE_CLASS, "tabular-nums text-muted-foreground")}>
+                <Age timestamp={releases.latestReleaseAt} />
+              </span>
+            ) : null}
+          </SharedTooltipTrigger>
+        </li>
       ) : null}
     </ul>
+  );
+}
+
+function FetchButton({ fetching, onFetch }: { fetching: boolean; onFetch: () => void }) {
+  const gt = useGT();
+  return (
+    <div className="flex w-8 shrink-0 items-center justify-center">
+      <SharedTooltipTrigger
+        render={
+          <ThreadDetailsControl
+            size="icon-xs"
+            variant="ghost"
+            part="icon"
+            tone="muted"
+            aria-label={gt`Fetch merges and releases`}
+            disabled={fetching}
+            onClick={onFetch}
+          />
+        }
+        label={<T>Fetch merges and releases</T>}
+        side="left"
+      >
+        {fetching ? (
+          <Spinner aria-hidden size="xs" />
+        ) : (
+          <RefreshCwIcon aria-hidden className="size-3.5" />
+        )}
+      </SharedTooltipTrigger>
+    </div>
   );
 }
 
@@ -119,6 +230,7 @@ export function ThreadDetailsMerges({
   cwd: string;
 }) {
   const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const query = useEnvironmentQuery(
     vcsEnvironment.projectReleases({ environmentId, input: { cwd } }),
   );
@@ -149,8 +261,11 @@ export function ThreadDetailsMerges({
       });
     }
   };
+  const onFetch = () => void fetchReleases();
+  const count = releases.unshippedCount;
+  const tag = releases.latestReleaseTag;
 
-  if (releases.targetRef === null) {
+  if (releases.targetRef === null || (count === 0 && tag === null)) {
     if (!canFetch) return null;
     return (
       <ThreadDetailsSection
@@ -165,7 +280,7 @@ export function ThreadDetailsMerges({
             part="row"
             tone="muted"
             disabled={fetching}
-            onClick={() => void fetchReleases()}
+            onClick={onFetch}
           >
             {fetching ? (
               <Spinner aria-hidden size="xs" />
@@ -181,11 +296,13 @@ export function ThreadDetailsMerges({
     );
   }
 
-  const count = releases.unshippedCount;
-  const tag = releases.latestReleaseTag;
+  const countLabel = gt`${plural(
+    { count },
+    { one: part`${{ count }} merge`, other: part`${{ count }} merges` },
+  )}`;
   const summary =
     tag === null
-      ? gt`${plural({ count }, { one: part`${{ count }} merge`, other: part`${{ count }} merges` })}`
+      ? countLabel
       : gt`${plural(
           { count },
           {
@@ -194,6 +311,54 @@ export function ThreadDetailsMerges({
           },
         )}`;
 
+  if (count === 0 && tag !== null) {
+    return (
+      <ThreadDetailsSection
+        headingId="thread-details-merges-heading"
+        title={gt`Unshipped merges`}
+        showHeading={false}
+      >
+        <div className="flex items-center">
+          <SharedTooltipTrigger
+            render={
+              <div
+                tabIndex={0}
+                className={cn(
+                  "flex flex-1 items-center",
+                  THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
+                  FOCUS_RING_CLASS,
+                )}
+              />
+            }
+            label={
+              <span className="flex flex-col gap-0.5">
+                <span>{gt({ context: "release state" })`Shipped`}</span>
+                {releases.latestReleaseAt !== null ? (
+                  <span className="text-muted-foreground">
+                    {formatFullTimestamp(releases.latestReleaseAt, timestampFormat)}
+                  </span>
+                ) : null}
+              </span>
+            }
+            side="left"
+          >
+            <PackageCheckIcon aria-hidden className={cn("size-4 shrink-0", SHIPPED_ICON_CLASS)} />
+            <span className="sr-only">{gt({ context: "release state" })`Shipped`}</span>
+            <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+              {tag}
+            </span>
+            {releases.latestReleaseAt !== null ? (
+              <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+                <Age timestamp={releases.latestReleaseAt} />
+              </span>
+            ) : null}
+          </SharedTooltipTrigger>
+          {canFetch ? <FetchButton fetching={fetching} onFetch={onFetch} /> : null}
+        </div>
+      </ThreadDetailsSection>
+    );
+  }
+
   return (
     <ThreadDetailsSection
       headingId="thread-details-merges-heading"
@@ -201,23 +366,25 @@ export function ThreadDetailsMerges({
       showHeading={false}
     >
       <div className="flex flex-col">
-        <div className="group relative flex items-center">
+        <div className="flex items-center">
           <ThreadDetailsControl
             size="sm"
             variant="ghost"
             part="row"
+            aria-label={summary}
             aria-expanded={expanded}
+            className="flex-1"
             onClick={() => setExpanded(!expanded)}
           >
-            <PullRequestGlyph.merged aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-            <span
-              className={cn(
-                "min-w-0 flex-1 truncate tabular-nums",
-                canFetch && "pe-7",
-                THREAD_DETAILS_PANEL_LABEL_CLASS,
-              )}
-            >
-              {summary}
+            <PullRequestGlyph.merged
+              aria-hidden
+              className={cn("size-4 shrink-0", PENDING_ICON_CLASS)}
+            />
+            <span className="flex h-5 shrink-0 items-center rounded-md bg-merged-surface px-1.5 text-xs tabular-nums text-merged-foreground">
+              {countLabel}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-end text-xs font-normal text-muted-foreground">
+              {expanded ? null : tag}
             </span>
             <ChevronDownIcon
               aria-hidden
@@ -228,36 +395,7 @@ export function ThreadDetailsMerges({
               )}
             />
           </ThreadDetailsControl>
-          {canFetch ? (
-            <div
-              className={cn(
-                "absolute right-8 top-1/2 flex -translate-y-1/2 items-center",
-                !fetching &&
-                  "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
-              )}
-            >
-              <SharedTooltipTrigger
-                render={
-                  <ThreadDetailsControl
-                    size="icon-xs"
-                    variant="ghost"
-                    part="icon"
-                    aria-label={gt`Fetch merges and releases`}
-                    disabled={fetching}
-                    onClick={() => void fetchReleases()}
-                  />
-                }
-                label={<T>Fetch merges and releases</T>}
-                side="left"
-              >
-                {fetching ? (
-                  <Spinner aria-hidden size="xs" />
-                ) : (
-                  <RefreshCwIcon aria-hidden className="size-3.5" />
-                )}
-              </SharedTooltipTrigger>
-            </div>
-          ) : null}
+          {canFetch ? <FetchButton fetching={fetching} onFetch={onFetch} /> : null}
         </div>
         {expanded ? <MergeList releases={releases} /> : null}
       </div>

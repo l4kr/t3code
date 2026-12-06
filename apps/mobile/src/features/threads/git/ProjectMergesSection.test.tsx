@@ -3,9 +3,10 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-type Row = { icon?: string; label: string; meta?: ReactNode };
+type Row = { icon?: string; leading?: ReactNode; label: string; meta?: ReactNode };
+type SymbolProps = { name: string; tintColorClassName?: string };
 const state = vi.hoisted(() => ({
-  section: null as { title?: string; footer?: string } | null,
+  section: null as { title?: string; titleIcon?: ReactNode; footer?: string } | null,
   rows: [] as Row[],
 }));
 
@@ -13,8 +14,13 @@ vi.mock("react-native", () => ({
   View: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("../../../components/ui/ListSection", () => ({
-  ListSection: (props: { title?: string; footer?: string; children: ReactNode }) => {
-    state.section = { title: props.title, footer: props.footer };
+  ListSection: (props: {
+    title?: string;
+    titleIcon?: ReactNode;
+    footer?: string;
+    children: ReactNode;
+  }) => {
+    state.section = { title: props.title, titleIcon: props.titleIcon, footer: props.footer };
     return props.children;
   },
 }));
@@ -23,6 +29,9 @@ vi.mock("../../../components/ui/ListRowLayout", () => ({
     state.rows.push(props);
     return null;
   },
+}));
+vi.mock("../../../components/ui/AppSymbol", () => ({
+  SymbolView: (props: SymbolProps) => `symbol:${props.name}:${props.tintColorClassName}`,
 }));
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: { children: ReactNode }) => children,
@@ -58,7 +67,7 @@ function renderSection(input: Partial<VcsProjectReleaseStatusResult>) {
   return () => act(() => root.unmount());
 }
 
-function metaText(meta: ReactNode) {
+function text(meta: ReactNode) {
   const host = document.createElement("div");
   const root = createRoot(host);
   act(() => root.render(meta));
@@ -67,18 +76,21 @@ function metaText(meta: ReactNode) {
   return text;
 }
 
-it("titles the section with the merges waiting since the latest release", () => {
+it("titles waiting merges with a violet merge glyph and the release they follow", () => {
   const unmount = renderSection({ unshippedCount: 2, commits: merges });
   expect(state.section?.title).toBe("2 merges since v1.2.3");
+  expect(text(state.section?.titleIcon)).toBe(
+    "symbol:arrow.triangle.merge:accent-adaptive-violet-600-400",
+  );
   unmount();
 });
 
 it("lists each unshipped merge with its short SHA and age, then the release", () => {
   const unmount = renderSection({ unshippedCount: 2, commits: merges });
   expect(state.rows.map((row) => row.label)).toEqual(["feat: tracker", "fix: tags", "v1.2.3"]);
-  expect(metaText(state.rows[0]!.meta)).toBe("a1b2c3d · age:t1");
+  expect(text(state.rows[0]!.meta)).toBe("a1b2c3d · age:t1");
   expect(state.rows[2]!.icon).toBe("tag");
-  expect(metaText(state.rows[2]!.meta)).toBe("age:t0");
+  expect(text(state.rows[2]!.meta)).toBe("age:t0");
   unmount();
 });
 
@@ -100,10 +112,14 @@ it("counts every merge when nothing was released yet", () => {
   unmount();
 });
 
-it("shows zero right after a release", () => {
+it("marks the latest release shipped in emerald when nothing waits", () => {
   const unmount = renderSection({});
-  expect(state.section?.title).toBe("0 merges since v1.2.3");
+  expect(state.section?.title).toBeUndefined();
   expect(state.rows.map((row) => row.label)).toEqual(["v1.2.3"]);
+  expect(text(state.rows[0]!.leading)).toBe(
+    "symbol:checkmark.circle:accent-adaptive-emerald-600-400",
+  );
+  expect(text(state.rows[0]!.meta)).toBe("Shipped · age:t0");
   unmount();
 });
 
