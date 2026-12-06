@@ -53,7 +53,6 @@ import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts"
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
-import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 
 const TITLEBAR_HEIGHT = 40;
 
@@ -510,6 +509,7 @@ export const make = Effect.gen(function* () {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        spellcheck: false,
         webviewTag: true,
         // Guest fullscreen propagates to the embedder; both must opt out to keep it inside the webview.
         // The app's own fullscreen elements reach OS fullscreen through syncHtmlFullscreen.
@@ -650,6 +650,7 @@ export const make = Effect.gen(function* () {
       webPreferences.nodeIntegration = false;
       webPreferences.nodeIntegrationInSubFrames = false;
       webPreferences.contextIsolation = true;
+      webPreferences.spellcheck = false;
       webPreferences.disableHtmlFullscreenWindowResize = true;
       // Default mode keys zoom by host across the partition and resets it to app zoom on every
       // cross-document commit; isolated keeps each tab's zoom on its own frame across navigations.
@@ -694,21 +695,6 @@ export const make = Effect.gen(function* () {
             },
             { type: "separator" },
           );
-        }
-
-        if (params.misspelledWord) {
-          for (const suggestion of params.dictionarySuggestions.slice(0, 5)) {
-            menuTemplate.push({
-              label: suggestion,
-              click: () => {
-                if (!contents.isDestroyed()) contents.replaceMisspelling(suggestion);
-              },
-            });
-          }
-          if (params.dictionarySuggestions.length === 0) {
-            menuTemplate.push({ label: m(msg("No suggestions")), enabled: false });
-          }
-          menuTemplate.push({ type: "separator" });
         }
 
         if (Option.isSome(ElectronShell.parseSafeExternalUrl(params.linkURL))) {
@@ -816,6 +802,7 @@ export const make = Effect.gen(function* () {
           contextIsolation: true,
           nodeIntegration: false,
           sandbox: true,
+          spellcheck: false,
           webviewTag: true,
           disableHtmlFullscreenWindowResize: true,
         },
@@ -832,16 +819,7 @@ export const make = Effect.gen(function* () {
     window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) =>
       callback(permission !== "openExternal"),
     );
-    // macOS's native checker follows the system languages; elsewhere Chromium keeps en-US.
-    if (environment.platform !== "darwin") {
-      const session = window.webContents.session;
-      const spellCheckerLanguages = resolveSpellCheckerLanguages(
-        session.getSpellCheckerLanguages(),
-        yield* electronApp.preferredSystemLanguages,
-        session.availableSpellCheckerLanguages,
-      );
-      if (spellCheckerLanguages) session.setSpellCheckerLanguages(spellCheckerLanguages);
-    }
+    window.webContents.session.setSpellCheckerEnabled(false);
     window.webContents.on("will-navigate", (event, url) => {
       if (
         isSameOriginRendererNavigation({
@@ -1201,6 +1179,7 @@ export const make = Effect.gen(function* () {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        spellcheck: false,
       },
     });
     if (yield* Ref.get(desktopState.quitting)) {

@@ -22,9 +22,7 @@ const { fromPartition, sessions } = vi.hoisted(() => ({
       readonly setPermissionRequestHandler: ReturnType<typeof vi.fn>;
       readonly setPermissionCheckHandler: ReturnType<typeof vi.fn>;
       readonly setUserAgent: ReturnType<typeof vi.fn>;
-      readonly getSpellCheckerLanguages: ReturnType<typeof vi.fn<() => string[]>>;
-      readonly availableSpellCheckerLanguages: string[];
-      readonly setSpellCheckerLanguages: ReturnType<typeof vi.fn>;
+      readonly setSpellCheckerEnabled: ReturnType<typeof vi.fn>;
       readonly webRequest: { readonly onBeforeSendHeaders: ReturnType<typeof vi.fn> };
     }
   >(),
@@ -185,10 +183,7 @@ describe("BrowserSession", () => {
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
         setUserAgent: vi.fn(),
-        // Like Electron, a new session starts on the packaged en-US dictionary.
-        getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
-        availableSpellCheckerLanguages: ["de-DE", "en-GB", "en-US", "fr-FR"],
-        setSpellCheckerLanguages: vi.fn(),
+        setSpellCheckerEnabled: vi.fn(),
         webRequest: { onBeforeSendHeaders: vi.fn() },
       };
       sessions.set(partition, browserSession);
@@ -207,6 +202,7 @@ describe("BrowserSession", () => {
       assert.strictEqual(partition, "persist:t3code-preview-f051bb2c68cb7b2fe969");
       assert.strictEqual(first, second);
       assert.strictEqual(fromPartition.mock.calls.length, 1);
+      assert.deepStrictEqual(sessions.get(partition)?.setSpellCheckerEnabled.mock.calls, [[false]]);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -248,9 +244,7 @@ describe("BrowserSession", () => {
           setPermissionRequestHandler: vi.fn(),
           setPermissionCheckHandler: vi.fn(),
           setUserAgent: vi.fn(),
-          getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
-          availableSpellCheckerLanguages: ["en-US"],
-          setSpellCheckerLanguages: vi.fn(),
+          setSpellCheckerEnabled: vi.fn(),
           webRequest: { onBeforeSendHeaders: vi.fn() },
         };
         sessions.set(partition, browserSession);

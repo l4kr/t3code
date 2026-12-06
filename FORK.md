@@ -16,6 +16,9 @@ here must appear there. In detail:
 - **Branch cleanup**: when storage cleanup removes a settled thread's worktree, it also deletes the
   thread's branch if every commit is on the default branch or its pull request merged.
 - **Windows smooth scrolling off**: Chromium smooth scrolling is turned off on Windows.
+- **No spell check**: Chromium's spellchecker and right-click spelling suggestions are turned off in
+  desktop windows and preview tabs, and the web app disables spell check on its root document,
+  composer, and form controls. Mobile keeps upstream's spell check.
 - **Browser and device windows**: a browser tab or a simulator opens in its own window instead of
   the right panel or the floating player, and opening it again brings that window forward. The
   panel keeps its tabs as launchers. Closing the window hands a browser tab back to the main window,

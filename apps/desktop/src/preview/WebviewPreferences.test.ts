@@ -26,4 +26,8 @@ describe("PREVIEW_WEBVIEW_PREFERENCES", () => {
   it("keeps the renderer sandbox enabled (so the page cannot reach Node APIs)", () => {
     expect(parsed["sandbox"]).toBe("true");
   });
+
+  it("disables spellcheck on preview webviews", () => {
+    expect(parsed["spellcheck"]).toBe("false");
+  });
 });

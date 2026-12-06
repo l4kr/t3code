@@ -41,6 +41,7 @@ function Input({
         className={inputClassName}
         data-slot="input"
         size={typeof size === "number" ? size : undefined}
+        spellCheck={false}
         style={nativeStyle}
         {...(nativeInputProps as React.ComponentProps<"input">)}
       />
@@ -51,6 +52,7 @@ function Input({
         className={inputClassName}
         data-slot="input"
         size={typeof size === "number" ? size : undefined}
+        spellCheck={false}
         {...props}
       />
     );

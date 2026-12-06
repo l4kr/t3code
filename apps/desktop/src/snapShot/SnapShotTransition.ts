@@ -121,6 +121,7 @@ function createWindow(
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      spellcheck: false,
     },
   });
   if (alwaysOnTopLevel) window.setAlwaysOnTop(true, alwaysOnTopLevel);

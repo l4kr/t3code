@@ -293,6 +293,7 @@ export const listen: Effect.Effect<
             contextIsolation: true,
             nodeIntegration: false,
             sandbox: true,
+            spellcheck: false,
             javascript: false,
           },
         },

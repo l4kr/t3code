@@ -49,6 +49,7 @@ function Textarea({
             }
             data-slot="textarea"
             rows={rows}
+            spellCheck={false}
             {...mergeProps(defaultProps, props)}
           />
         )}

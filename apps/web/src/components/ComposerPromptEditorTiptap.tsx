@@ -1224,6 +1224,7 @@ function ComposerPromptEditorTiptapInner(
     "data-composer-rich-text": richText ? "true" : "false",
     role: "textbox",
     "aria-multiline": "true",
+    spellcheck: "false",
     ...(ariaLabel ? { "aria-label": ariaLabel } : {}),
     ...(disabled ? { "aria-readonly": "true" } : {}),
     ...(workspaceUnavailable ? { "data-workspace-unavailable": "true" } : {}),

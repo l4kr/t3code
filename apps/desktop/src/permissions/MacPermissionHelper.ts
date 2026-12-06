@@ -113,7 +113,13 @@ export class MacPermissionHelper {
       alwaysOnTop: true,
       skipTaskbar: true,
       title: m(MAC_PERMISSION_SETUP_TITLES[permission]),
-      webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false },
+      webPreferences: {
+        preload,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        spellcheck: false,
+      },
     });
     this.window = window;
     const finish = () => {

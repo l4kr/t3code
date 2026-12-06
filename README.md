@@ -47,6 +47,7 @@ This is [l4kr/t3code](https://github.com/l4kr/t3code), a fork that tracks each s
 - **Codex accounts.** Extra Codex accounts start with newer Codex CLIs.
 - **Branch cleanup.** Removing a settled thread's worktree also deletes its branch once every commit is on the default branch or its pull request merged.
 - **Windows smooth scrolling off.**
+- **No spell check.** Spell check and spelling suggestions are turned off across desktop windows, preview tabs, and web inputs.
 - **Builds and updates from this repo.** The desktop apps, `t3 update` and SSH installs all download from this fork's releases. The macOS app is signed with this fork's own Developer ID, so passkeys in its in-app browser are unavailable. The Windows installer is unsigned. The mobile apps are T3 Code's own.
 
 ## What you get

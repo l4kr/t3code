@@ -504,6 +504,7 @@ const POPUP_WINDOW_OPTIONS = {
     contextIsolation: true,
     nodeIntegration: false,
     sandbox: true,
+    spellcheck: false,
   },
 } satisfies Electron.BrowserWindowConstructorOptions;
 
@@ -3272,6 +3273,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
                 contextIsolation: true,
                 nodeIntegration: false,
                 sandbox: true,
+                spellcheck: false,
               },
             }),
         );
