@@ -10,6 +10,7 @@ import {
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
 import { observeResize } from "../../lib/observeResize";
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useWorkingDockStore } from "../../workingDockStore";
 
 function panelWidthTransitions(element: HTMLElement) {
   const panels = element
@@ -53,6 +54,7 @@ export function ChatCanvas({
   composerOverlayElement,
   detailsCardTopInset = 0,
   rightPanelOpen,
+  hostsWorkingDock = false,
   children,
   ...props
 }: Omit<ComponentProps<"div">, "className" | "style" | "ref"> & {
@@ -65,6 +67,7 @@ export function ChatCanvas({
   preview: ChatCanvasPreview | null;
   composerOverlayElement: HTMLElement | null;
   detailsCardTopInset?: number;
+  hostsWorkingDock?: boolean;
 }) {
   const elementRef = useRef<HTMLDivElement | null>(null);
   const widthProbeRef = useRef<HTMLDivElement | null>(null);
@@ -155,12 +158,14 @@ export function ChatCanvas({
       ? false
       : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
   );
+  const workingDockOccupied = useWorkingDockStore((state) => state.height > 0);
   const model = resolveChatCanvasModel({
     measurements,
     detailsCardMeasurement,
     threadRef,
     preview,
     detailsCardInlineOpen,
+    reserveDetailsLane: hostsWorkingDock && workingDockOccupied,
   });
   const context = {
     container: model.container,

@@ -38,6 +38,23 @@ describe("chat canvas model", () => {
     expect(resolve(1400, 900)).toBe("popover");
   });
 
+  it("keeps the chat clear of the Working card while the details card is closed", () => {
+    const model = (reserveDetailsLane: boolean) =>
+      resolveChatCanvasModel({
+        measurements: measurements(1100),
+        detailsCardMeasurement: null,
+        threadRef,
+        preview: null,
+        detailsCardInlineOpen: false,
+        reserveDetailsLane,
+      });
+    const docked = model(true);
+    const dockLeft = docked.preferredDetailsCard!.x;
+    expect(docked.layout.chat.left + docked.layout.chat.width).toBeLessThan(dockLeft);
+    const open = model(false);
+    expect(open.layout.chat.left + open.layout.chat.width).toBeGreaterThan(dockLeft);
+  });
+
   it("keeps state identity when a measurement repeats", () => {
     const store = createChatCanvasStore();
     store.getState().setMeasurements(measurements(1400), false);

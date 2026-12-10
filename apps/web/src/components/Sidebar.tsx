@@ -2026,6 +2026,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           serverConfigs.has(thread.environmentId)
         );
       };
+      const sweepList =
+        event.target instanceof Element
+          ? event.target.closest("li[data-thread-item]")?.closest("ul")
+          : null;
       let targetKey: string | null = null;
       let sweptKeys: string[] = [];
       const sweepTo = (key: string | null) => {
@@ -2047,8 +2051,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         },
         onPending: () => {},
         onStart: () => sweepTo(originKey),
-        onMove: ({ y }) =>
-          sweepTo(threadListRef.current && sidebarThreadKeyAtY(threadListRef.current, y)),
+        onMove: ({ y }) => {
+          const list = sweepList ?? threadListRef.current;
+          sweepTo(list && sidebarThreadKeyAtY(list, y));
+        },
         onEnd: () => {
           const keys = sweptKeys.filter(canApply);
           if (action === "settle") {
