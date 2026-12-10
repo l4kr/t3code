@@ -536,13 +536,20 @@ describe("simulators run only while something uses them, whoever booted them", (
   it.effect("keeps a simulator a test started on while another was turning off", () =>
     Effect.gen(function* () {
       const mac = yield* makeMac({ booted: [PHONE, TABLET] });
+      let endTest = () => {};
       mac.behaviour.onShutdown = () => {
-        mac.startHostProcess(`/usr/bin/xcodebuild test -destination id=${TABLET}`);
+        endTest = mac.startHostProcess(`/usr/bin/xcodebuild test -destination id=${TABLET}`);
         mac.behaviour.onShutdown = undefined;
       };
       yield* idleSweeps(mac.service);
       expect(mac.isOn(PHONE)).toBe(false);
       expect(mac.isOn(TABLET)).toBe(true);
+      endTest();
+      yield* mac.service.releaseUnused(() => Effect.succeed({ _tag: "active" }));
+      expect(mac.isOn(TABLET)).toBe(true);
+      yield* TestClock.adjust(DeviceService.IDLE_SIMULATOR_GRACE);
+      yield* mac.service.releaseUnused(() => Effect.succeed({ _tag: "active" }));
+      expect(mac.isOn(TABLET)).toBe(false);
     }).pipe(Effect.provide(settings)),
   );
 

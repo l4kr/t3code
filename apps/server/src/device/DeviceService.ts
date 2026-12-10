@@ -1595,6 +1595,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         readonly deviceId: DeviceId;
         readonly udid: string;
         readonly instance: number;
+        readonly key: string;
       }> = [];
       for (const [udid, instance] of use.booted) {
         const deviceId = DeviceId.make(
@@ -1614,27 +1615,32 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         const since = idleSimulatorSince.get(key) ?? now;
         idleSimulatorSince.set(key, since);
         if (now - since >= Duration.toMillis(IDLE_SIMULATOR_GRACE))
-          due.push({ deviceId, udid, instance });
+          due.push({ deviceId, udid, instance, key });
       }
       if (due.length === 0) continue;
       yield* Effect.gen(function* () {
         const ready = yield* readinessIfSupported(hostId);
         if (!ready) return;
-        for (const { deviceId, udid, instance } of due)
+        for (const { deviceId, udid, instance, key } of due)
           yield* lifecycleLock
             .withPermit(
               Effect.gen(function* () {
                 const current = (yield* SynchronizedRef.get(stateRef)).state;
-                if (claimedIn(current, { hostId, deviceId, platform: "ios" })) return;
+                if (claimedIn(current, { hostId, deviceId, platform: "ios" })) {
+                  idleSimulatorSince.delete(key);
+                  return;
+                }
                 // Earlier shutdowns can take minutes, so the snapshot that made it due may be stale.
                 const latest = yield* readSimulatorUse(hostId, ready);
+                if (!latest) return;
                 if (
-                  !latest ||
                   latest.sharedHost ||
                   latest.driven.has(udid) ||
                   latest.booted.get(udid) !== instance
-                )
+                ) {
+                  idleSimulatorSince.delete(key);
                   return;
+                }
                 yield* Effect.logInfo("Turning off a simulator nothing uses", {
                   hostId,
                   deviceId,
