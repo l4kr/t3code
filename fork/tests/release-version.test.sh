@@ -32,6 +32,26 @@ check(
   { version: "0.1.14-l4kr.1", tag: "v0.1.14-l4kr.1" },
 );
 check(
+  "the hourly run skips fork changes when upstream has no new version",
+  nextRelease({
+    upstreamTag: "v0.1.13",
+    last: { tag: "v0.1.13-l4kr.2", sha: "a" },
+    mainSha: "b",
+    releaseMain: false,
+  }),
+  null,
+);
+check(
+  "the hourly run still releases a new upstream version",
+  nextRelease({
+    upstreamTag: "v0.1.14",
+    last: { tag: "v0.1.13-l4kr.2", sha: "a" },
+    mainSha: "b",
+    releaseMain: false,
+  }),
+  { version: "0.1.14-l4kr.1", tag: "v0.1.14-l4kr.1" },
+);
+check(
   "picks this upstream version's latest fork release from a list",
   latestForkTag("v0.1.13", ["v0.1.13-l4kr.2", "v0.1.13-l4kr.10", "v0.1.12-l4kr.30", "v0.1.13", "nightly"]),
   "v0.1.13-l4kr.10",

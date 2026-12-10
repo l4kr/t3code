@@ -3,8 +3,6 @@ name: Release
 on:
   schedule:
     - cron: "41 * * * *"
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +23,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
+      EVENT: ${{ github.event_name }}
     outputs:
       upstream_tag: ${{ steps.pick.outputs.upstream_tag }}
       upstream_version: ${{ steps.pick.outputs.upstream_version }}

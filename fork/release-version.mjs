@@ -19,10 +19,10 @@ export function latestForkTag(upstreamTag, tags) {
   return best?.tag ?? null;
 }
 
-export function nextRelease({ upstreamTag, last, mainSha }) {
+export function nextRelease({ upstreamTag, last, mainSha, releaseMain = true }) {
   const base = upstreamTag.replace(/^v/, "");
   const lastBuild = last ? forkBuild(upstreamTag, last.tag) : null;
-  if (lastBuild !== null && last.sha === mainSha) return null;
+  if (lastBuild !== null && (!releaseMain || last.sha === mainSha)) return null;
   const n = (lastBuild ?? 0) + 1;
   return { version: `${base}-l4kr.${n}`, tag: `v${base}-l4kr.${n}` };
 }
@@ -50,7 +50,12 @@ if (process.argv[1] === NodeURL.fileURLToPath(import.meta.url)) {
     ? { tag: lastTag, sha: gh("api", `repos/${repo}/commits/${lastTag}`, "--jq", ".sha") }
     : null;
   const mainSha = gh("api", `repos/${repo}/commits/main`, "--jq", ".sha");
-  const next = nextRelease({ upstreamTag, last, mainSha });
+  const next = nextRelease({
+    upstreamTag,
+    last,
+    mainSha,
+    releaseMain: process.env.EVENT !== "schedule",
+  });
   const lines = [
     `upstream_tag=${upstreamTag}`,
     `upstream_version=${upstreamTag.replace(/^v/, "")}`,

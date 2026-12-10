@@ -78,9 +78,14 @@ here must appear there. In detail:
 
 ## Releases
 
-Everything runs on GitHub. `.github/workflows/mirror-release.yml` runs hourly and on every push to
-`main`. It releases when upstream has a new stable version, or when `main` changed since the last
-release, as `<upstream version>-l4kr.<n>` (`fork/release-version.mjs`): `v0.1.12-l4kr.1`,
+Everything runs on GitHub in `.github/workflows/mirror-release.yml`. Pushing to `main` does not
+release anything; merging a branch to `main` is only a merge. The hourly run releases only when
+upstream has a new stable version, merging it into `main` first as `<upstream version>-l4kr.1`.
+Fork changes on `main` ship with `./release.sh` at the repo root (run by the ship skill). It starts
+the workflow by hand (`workflow_dispatch`), which releases `main` as the next
+`<upstream version>-l4kr.<n>` when `main` changed since the last release; the script follows the
+run and prints the release link. `./release.sh --dry-run` prints the release `main` would get
+without changing anything. Versions come from `fork/release-version.mjs`: `v0.1.12-l4kr.1`,
 `v0.1.12-l4kr.2` for a fork change, `v0.1.13-l4kr.1` for the next upstream version. Installed apps
 and `t3 update` take each one, since T3 reads the suffix as the stable channel; macOS keeps
 upstream's numeric bundle version. Each step runs only if the one before could not finish:
