@@ -60,7 +60,7 @@ function agentDeviceQuickStart(
           ? "First use builds an XCTest runner and can take a couple of minutes; later commands are fast."
           : "The Android snapshot helper installs itself on first use.";
   return [
-    `The user is watching ${device.name} (${device.version}) in the Device panel.`,
+    `${device.name} (${device.version}) runs in the background; the user can watch it in the Device panel.`,
     target === ""
       ? `Drive it with ${executable}. It is bound to this device and session, so it needs no --platform, --udid, --serial, --config or --session flags. Use this exact path; login shells may reset PATH.`
       : `Drive it with ${executable}. Use this exact path; login shells may reset PATH. Always pass ${target}.`,

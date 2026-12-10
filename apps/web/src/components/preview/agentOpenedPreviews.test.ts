@@ -77,7 +77,7 @@ const deviceState = (input: {
     revision: 0,
   }) as unknown as DeviceServiceState;
 
-const floating = { sheetLayout: false, autoShowFloatingPreview: true };
+const floating = { sheetLayout: false };
 
 function setup() {
   resetPreviewStateForTests();
@@ -87,16 +87,25 @@ function setup() {
 }
 
 const miniPlayerSource = () => usePreviewMiniPlayerStore.getState().byThreadKey[threadKey]?.source;
+const deviceTab = (threadRef: typeof ref) =>
+  useRightPanelStore
+    .getState()
+    .byThreadKey[scopedThreadKey(threadRef)]?.surfaces.find((surface) => surface.kind === "device");
 
 describe("applyDeviceSnapshot", () => {
-  it("treats the first snapshot as a baseline and floats sessions that start later", () => {
+  it("treats the first snapshot as a baseline and adds later sessions as tabs that never pop up", () => {
     setup();
     applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), floating);
-    expect(miniPlayerSource()).toBeUndefined();
+    expect(deviceTab(ref)).toBeUndefined();
 
     applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [] }), floating);
     applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), floating);
-    expect(miniPlayerSource()).toMatchObject({ kind: "device", deviceId: "pixel" });
+    expect(deviceTab(ref)).toMatchObject({ kind: "device", target: { deviceId: "pixel" } });
+    expect(miniPlayerSource()).toBeUndefined();
+    expect(useRightPanelStore.getState().byThreadKey[threadKey]).toMatchObject({
+      isOpen: false,
+      activeSurfaceId: null,
+    });
   });
 
   it("closes a floating device when its session ends, even before a baseline", () => {
@@ -115,7 +124,7 @@ describe("applyDeviceSnapshot", () => {
     expect(miniPlayerSource()).toBeUndefined();
   });
 
-  it("opens a device for a thread that had no sessions when the baseline was taken", () => {
+  it("adds a device for a thread that had no sessions when the baseline was taken", () => {
     setup();
     const otherRef = scopeThreadRef(ref.environmentId, ThreadId.make("thread-2"));
     applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), floating);
@@ -124,10 +133,8 @@ describe("applyDeviceSnapshot", () => {
       deviceState({ sessions: [session, { ...session, threadId: otherRef.threadId }] }),
       floating,
     );
-    expect(miniPlayerSource()).toBeUndefined();
-    expect(
-      usePreviewMiniPlayerStore.getState().byThreadKey[scopedThreadKey(otherRef)]?.source,
-    ).toMatchObject({ kind: "device", deviceId: "pixel" });
+    expect(deviceTab(ref)).toBeUndefined();
+    expect(deviceTab(otherRef)).toMatchObject({ kind: "device", target: { deviceId: "pixel" } });
   });
 });
 
@@ -597,9 +604,7 @@ describe("startEnvironmentDeviceWatches", () => {
       deviceState({ sessions: [session, otherSession] }),
       floating,
     );
-    expect(
-      usePreviewMiniPlayerStore.getState().byThreadKey[scopedThreadKey(otherRef)],
-    ).toBeUndefined();
+    expect(deviceTab(otherRef)).toBeUndefined();
 
     usePreviewMiniPlayerStore.getState().close(ref);
     registry.set(
@@ -623,9 +628,7 @@ describe("startEnvironmentDeviceWatches", () => {
       deviceState({ sessions: [session, otherSession] }),
       floating,
     );
-    expect(
-      usePreviewMiniPlayerStore.getState().byThreadKey[scopedThreadKey(otherRef)]?.source,
-    ).toMatchObject({ kind: "device", deviceId: "pixel" });
+    expect(deviceTab(otherRef)).toMatchObject({ kind: "device", target: { deviceId: "pixel" } });
 
     stop();
     registry.dispose();
@@ -680,9 +683,7 @@ describe("startEnvironmentDeviceWatches", () => {
       deviceState({ sessions: [session, otherSession] }),
       floating,
     );
-    expect(
-      usePreviewMiniPlayerStore.getState().byThreadKey[scopedThreadKey(otherRef)],
-    ).toBeUndefined();
+    expect(deviceTab(otherRef)).toBeUndefined();
 
     // Contrast: disconnect and reconnect while floating demand remains active keeps the baseline.
     const thirdRef = scopeThreadRef(ref.environmentId, ThreadId.make("thread-3"));
@@ -694,9 +695,7 @@ describe("startEnvironmentDeviceWatches", () => {
       deviceState({ sessions: [session, otherSession, thirdSession] }),
       floating,
     );
-    expect(
-      usePreviewMiniPlayerStore.getState().byThreadKey[scopedThreadKey(thirdRef)]?.source,
-    ).toMatchObject({ kind: "device", deviceId: "pixel" });
+    expect(deviceTab(thirdRef)).toMatchObject({ kind: "device", target: { deviceId: "pixel" } });
 
     stop();
     registry.dispose();
@@ -753,9 +752,7 @@ describe("startEnvironmentDeviceWatches", () => {
     registry.set(connectedEnvironmentIdsAtom, [ref.environmentId]);
     expect(watchEnvironment).toHaveBeenCalledTimes(2);
     expect(activeWatches).toBe(1);
-    expect(
-      usePreviewMiniPlayerStore.getState().byThreadKey[scopedThreadKey(otherRef)]?.source,
-    ).toMatchObject({ kind: "device", deviceId: "pixel" });
+    expect(deviceTab(otherRef)).toMatchObject({ kind: "device", target: { deviceId: "pixel" } });
 
     // Ending all demand stops the single tracked watch with no orphan subscription left behind.
     registry.set(
@@ -859,9 +856,7 @@ describe("startEnvironmentDeviceWatches", () => {
     expect([...active]).toEqual([ref.environmentId]);
     expect(watchEnvironment).toHaveBeenCalledTimes(2);
     applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [otherSession] }), floating);
-    expect(
-      usePreviewMiniPlayerStore.getState().byThreadKey[scopedThreadKey(otherRef)],
-    ).toBeUndefined();
+    expect(deviceTab(otherRef)).toBeUndefined();
 
     // Subsequent sessions after the fresh baseline still reveal normally.
     const thirdRef = scopeThreadRef(ref.environmentId, ThreadId.make("thread-3"));
@@ -871,9 +866,7 @@ describe("startEnvironmentDeviceWatches", () => {
       deviceState({ sessions: [otherSession, thirdSession] }),
       floating,
     );
-    expect(
-      usePreviewMiniPlayerStore.getState().byThreadKey[scopedThreadKey(thirdRef)]?.source,
-    ).toMatchObject({ kind: "device", deviceId: "pixel" });
+    expect(deviceTab(thirdRef)).toMatchObject({ kind: "device", target: { deviceId: "pixel" } });
 
     stop();
     registry.dispose();

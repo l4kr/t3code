@@ -14,6 +14,8 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { NodeRuntimeUnavailableError } from "@t3tools/shared/nodeRuntime";
 
+import type { SimulatorUse } from "./deviceForceStop.ts";
+
 export class DeviceHostError extends Schema.TaggedError<DeviceHostError>()("DeviceHostError", {
   hostId: Schema.String,
   step: Schema.String,
@@ -153,6 +155,8 @@ export interface DeviceOperations {
   }) => Effect.Effect<string | null, DeviceOperationError>;
   /** Kills simulator runtime processes whose simulator died; returns how many. */
   readonly reapOrphans?: Effect.Effect<number, DeviceOperationError>;
+  /** Which running simulators something on the host is using. */
+  readonly simulatorUse?: Effect.Effect<SimulatorUse, DeviceOperationError>;
   /** Creates a simulator of `model` named `name`, on the newest runtime unless one is named. */
   readonly create?: (input: {
     readonly platform: DevicePlatform;

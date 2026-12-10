@@ -94,6 +94,7 @@ import {
   memoryOwnershipStore,
   type OwnedDevice,
 } from "./DeviceOwnership.ts";
+import type { SimulatorUse } from "./deviceForceStop.ts";
 
 export const DEVICE_HUB_ROUTE_PREFIX = "/api/device-hub";
 
@@ -101,6 +102,8 @@ export const DEVICE_HUB_ROUTE_PREFIX = "/api/device-hub";
 export const AGENT_DEVICE_IDLE = Duration.minutes(15);
 /** How long a device T3 started stays on with nothing open on it, so a reopen does not reboot it. */
 export const UNCLAIMED_DEVICE_GRACE = Duration.minutes(2);
+/** How long a simulator someone else booted may sit unused, so a build between two steps keeps it. */
+export const IDLE_SIMULATOR_GRACE = Duration.minutes(5);
 // The hub gives simctl 30 s and emulators 45 s; past this the device is killed instead.
 const GRACEFUL_SHUTDOWN_TIMEOUT = Duration.seconds(60);
 const STOP_GRACE_MS = 10_000;
@@ -405,6 +408,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   const ownershipLock = yield* Semaphore.make(1);
   /** When each device T3 owns was last seen with nothing open on it. */
   const unclaimedSince = new Map<string, number>();
+  /** When each running simulator, by boot, was last seen with nothing using it. */
+  const idleSimulatorSince = new Map<string, number>();
   const inProgressBooted = new Map<symbol, string>();
   const lastReapAt = new Map<DeviceHostId, number>();
   /** Bumped on every change, so a listing acts only on records it started with. */
@@ -1563,6 +1568,102 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     );
   };
 
+  const readSimulatorUse = (hostId: DeviceHostId, ready: DeviceHost.DeviceHostReady) =>
+    ready.devices.simulatorUse
+      ? ready.devices.simulatorUse.pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not tell which simulators are in use", {
+              hostId,
+              cause,
+            }).pipe(Effect.as(undefined)),
+          ),
+        )
+      : Effect.undefined;
+
+  // Simulators a build, test or script booted outside T3 go off too once nothing uses them.
+  // What T3 booted follows its own records instead, and another T3's hub may be showing any.
+  const releaseIdleSimulators = Effect.fn("DeviceService.releaseIdleSimulators")(function* (
+    uses: ReadonlyMap<DeviceHostId, SimulatorUse>,
+    now: number,
+  ) {
+    const seen = new Set<string>();
+    for (const [hostId, use] of uses) {
+      if (use.sharedHost) continue;
+      const { state } = yield* SynchronizedRef.get(stateRef);
+      if ((state.bootingDevices ?? []).some((entry) => entry.hostId === hostId)) continue;
+      const due: Array<{
+        readonly deviceId: DeviceId;
+        readonly udid: string;
+        readonly instance: number;
+      }> = [];
+      for (const [udid, instance] of use.booted) {
+        const deviceId = DeviceId.make(
+          state.devices.find(
+            (device) => device.hostId === hostId && device.id.toUpperCase() === udid,
+          )?.id ?? udid,
+        );
+        const record = { hostId, deviceId, platform: "ios" as const };
+        if (
+          owned.get(deviceKey(hostId, deviceId))?.bootedFor ||
+          use.driven.has(udid) ||
+          claimedIn(state, record)
+        )
+          continue;
+        const key = `${deviceKey(hostId, deviceId)}\u0000${instance}`;
+        seen.add(key);
+        const since = idleSimulatorSince.get(key) ?? now;
+        idleSimulatorSince.set(key, since);
+        if (now - since >= Duration.toMillis(IDLE_SIMULATOR_GRACE))
+          due.push({ deviceId, udid, instance });
+      }
+      if (due.length === 0) continue;
+      yield* Effect.gen(function* () {
+        const ready = yield* readinessIfSupported(hostId);
+        if (!ready) return;
+        for (const { deviceId, udid, instance } of due)
+          yield* lifecycleLock
+            .withPermit(
+              Effect.gen(function* () {
+                const current = (yield* SynchronizedRef.get(stateRef)).state;
+                if (claimedIn(current, { hostId, deviceId, platform: "ios" })) return;
+                // Earlier shutdowns can take minutes, so the snapshot that made it due may be stale.
+                const latest = yield* readSimulatorUse(hostId, ready);
+                if (
+                  !latest ||
+                  latest.sharedHost ||
+                  latest.driven.has(udid) ||
+                  latest.booted.get(udid) !== instance
+                )
+                  return;
+                yield* Effect.logInfo("Turning off a simulator nothing uses", {
+                  hostId,
+                  deviceId,
+                });
+                yield* shutdownDevice(ready, deviceId, "ios");
+              }),
+            )
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Could not turn off an unused simulator", {
+                  hostId,
+                  deviceId,
+                  cause,
+                }),
+              ),
+            );
+        yield* refreshAfterShutdown(ready);
+      }).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Device host unavailable for turning off simulators", {
+            hostId,
+            cause,
+          }),
+        ),
+      );
+    }
+    for (const key of idleSimulatorSince.keys()) if (!seen.has(key)) idleSimulatorSince.delete(key);
+  });
+
   const releaseUnused: DeviceService["Service"]["releaseUnused"] = Effect.fn(
     "DeviceService.releaseUnused",
   )(function* (use) {
@@ -1601,11 +1702,26 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       );
     }
     const latest = (yield* SynchronizedRef.get(stateRef)).state;
+    const simulatorUses = new Map<DeviceHostId, SimulatorUse>();
+    for (const host of hosts.values()) {
+      const summary = yield* host.summary;
+      if (!summary.platforms.some((p) => p.platform === "ios" && p.available)) continue;
+      // This machine's hub starts so a build's simulator goes off even before any panel opens.
+      const ready =
+        (yield* host.current) ??
+        (summary.kind === "local"
+          ? yield* readinessIfSupported(host.id).pipe(Effect.orElseSucceed(() => null))
+          : null);
+      const use = ready ? yield* readSimulatorUse(host.id, ready) : undefined;
+      if (use) simulatorUses.set(host.id, use);
+    }
+    const driven = (record: { readonly hostId: DeviceHostId; readonly deviceId: string }) =>
+      simulatorUses.get(record.hostId)?.driven.has(record.deviceId.toUpperCase()) === true;
     const due = new Map<DeviceHostId, Array<OwnedDevice>>();
     for (const record of owned.values()) {
       const key = deviceKey(record.hostId, record.deviceId);
       const expired = dataExpired(record);
-      if (claimedIn(latest, record) || (!record.bootedFor && !expired)) {
+      if (claimedIn(latest, record) || (!record.bootedFor && !expired) || driven(record)) {
         unclaimedSince.delete(key);
         continue;
       }
@@ -1666,6 +1782,13 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
                     yield* forgetBoot(hostId, record.deviceId);
                     return;
                   }
+                  if (record.platform === "ios") {
+                    const latest = yield* readSimulatorUse(hostId, ready);
+                    if (latest?.driven.has(record.deviceId.toUpperCase())) {
+                      unclaimedSince.delete(key);
+                      return;
+                    }
+                  }
                   yield* Effect.logInfo("Turning off a device nothing needs", {
                     hostId,
                     deviceId: record.deviceId,
@@ -1711,6 +1834,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         ),
       );
     }
+    yield* releaseIdleSimulators(simulatorUses, now);
     for (const host of hosts.values()) {
       const ready = yield* host.current;
       const booting = (latest.bootingDevices ?? []).some((entry) => entry.hostId === host.id);

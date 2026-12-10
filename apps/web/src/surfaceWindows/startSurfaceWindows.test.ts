@@ -78,13 +78,11 @@ describe("followOpenedSurfaces", () => {
     expect(usePreviewMiniPlayerStore.getState().byThreadKey).toEqual({});
   });
 
-  it("opens a device an agent put in the panel without taking focus", () => {
+  it("opens no window for a device an agent put in the panel until the user picks it", () => {
     useRightPanelStore.getState().openDevice(threadRef, phone, true);
-    expect(open).toHaveBeenCalledWith({
-      threadRef,
-      source: { kind: "device", ...phone },
-      background: true,
-    });
+    expect(open).not.toHaveBeenCalled();
+    useRightPanelStore.getState().openDevice(threadRef, phone);
+    expect(open).toHaveBeenCalledWith({ threadRef, source: { kind: "device", ...phone } });
   });
 
   it("opens what another window asks for", () => {

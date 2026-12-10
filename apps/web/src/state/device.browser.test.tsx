@@ -12,6 +12,7 @@ import {
   resetDeviceSessionBaselinesForTests,
 } from "../components/preview/agentOpenedPreviews";
 import { usePreviewMiniPlayerStore } from "../previewMiniPlayerStore";
+import { useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { deviceEnvironment, useDeviceState } from "./device";
 
@@ -52,7 +53,7 @@ vi.mock(import("../components/device/DeviceHostUpdates"), () => ({
   DeviceHostUpdates: () => null,
 }));
 
-it("baselines the first device snapshot without reopening dismissed devices", async () => {
+it("baselines the first device snapshot and adds later agent devices without popping them up", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await page.viewport(1280, 800);
   await using _viewport = {
@@ -98,7 +99,10 @@ it("baselines the first device snapshot without reopening dismissed devices", as
   const stateAtom = Atom.make<AsyncResult.AsyncResult<DeviceServiceState>>(AsyncResult.initial());
   using _subscription = vi.spyOn(deviceEnvironment, "state").mockReturnValue(stateAtom);
   using _store = {
-    [Symbol.dispose]: () => usePreviewMiniPlayerStore.getState().removeThread(threadRef),
+    [Symbol.dispose]: () => {
+      usePreviewMiniPlayerStore.getState().removeThread(threadRef);
+      useRightPanelStore.setState({ byThreadKey: {} });
+    },
   };
   using _following = { [Symbol.dispose]: startAgentOpenedPreviews() };
   let loaded = false;
@@ -135,11 +139,15 @@ it("baselines the first device snapshot without reopening dismissed devices", as
       }),
     ),
   );
-  expect(usePreviewMiniPlayerStore.getState().byThreadKey[threadKey]?.source).toEqual({
-    kind: "device",
-    hostId: "local",
-    deviceId: "tablet",
-    platform: "ios",
-    name: "Tablet",
+  expect(usePreviewMiniPlayerStore.getState().byThreadKey[threadKey]).toBeUndefined();
+  expect(useRightPanelStore.getState().byThreadKey[threadKey]).toMatchObject({
+    isOpen: false,
+    activeSurfaceId: null,
+    surfaces: [
+      {
+        kind: "device",
+        target: { hostId: "local", deviceId: "tablet", platform: "ios", name: "Tablet" },
+      },
+    ],
   });
 });

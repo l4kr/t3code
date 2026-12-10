@@ -182,15 +182,14 @@ function hasLiveSession(
 }
 
 /**
- * A device the agent opens floats over its thread's chat, or becomes a panel tab
- * when floating previews are off; sheet layouts get neither. A session without a
- * device summary yet stays out of the baseline so a later snapshot opens it.
- * Floating devices whose session ended close here.
+ * A device an agent opens joins its thread's panel as a background tab, so it never
+ * pops up; sheet layouts get no tab. A session without a device summary yet stays out
+ * of the baseline so a later snapshot adds it. Floating devices whose session ended close here.
  */
 export function applyDeviceSnapshot(
   environmentId: EnvironmentId,
   state: DeviceServiceState,
-  options: { readonly sheetLayout: boolean; readonly autoShowFloatingPreview: boolean },
+  options: { readonly sheetLayout: boolean },
 ): void {
   const deviceFor = (session: DeviceServiceState["sessions"][number]) =>
     state.devices.find((entry) => entry.hostId === session.hostId && entry.id === session.deviceId);
@@ -216,27 +215,16 @@ export function applyDeviceSnapshot(
     if (previous.has(sessionKey(session))) continue;
     const device = deviceFor(session);
     if (!device) continue;
-    const threadRef = scopeThreadRef(environmentId, session.threadId);
-    const target = {
-      hostId: session.hostId,
-      deviceId: session.deviceId,
-      platform: device.platform,
-      name: device.name,
-    };
-    if (options.autoShowFloatingPreview) {
-      usePreviewMiniPlayerStore.getState().open(threadRef, { kind: "device", ...target });
-      continue;
-    }
-    const existing = useRightPanelStore
-      .getState()
-      .byThreadKey[scopedThreadKey(threadRef)]?.surfaces.some(
-        (surface) =>
-          surface.kind === "device" &&
-          surface.target?.hostId === session.hostId &&
-          surface.target.deviceId === session.deviceId,
-      );
-    if (existing) continue;
-    useRightPanelStore.getState().openDevice(threadRef, target, true);
+    useRightPanelStore.getState().openDevice(
+      scopeThreadRef(environmentId, session.threadId),
+      {
+        hostId: session.hostId,
+        deviceId: session.deviceId,
+        platform: device.platform,
+        name: device.name,
+      },
+      true,
+    );
   }
 }
 
@@ -330,7 +318,6 @@ function watchEnvironmentDevices(environmentId: EnvironmentId): () => void {
       if (state === null) return;
       applyDeviceSnapshot(environmentId, state, {
         sheetLayout: window.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY).matches,
-        autoShowFloatingPreview: getClientSettings().browserAutoShowFloatingPreview,
       });
     },
     { immediate: true },

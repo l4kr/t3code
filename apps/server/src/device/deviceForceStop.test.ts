@@ -1,7 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import type { ProcessRow } from "../activity/deviceProcesses.ts";
-import { deviceProcessTree, deviceRoots, orphanedSimulatorProcesses } from "./deviceForceStop.ts";
+import {
+  deviceProcessTree,
+  deviceRoots,
+  orphanedSimulatorProcesses,
+  simulatorUse,
+} from "./deviceForceStop.ts";
 
 const UDID = "20089062-4479-4CDD-9052-E45DE40DC4FE";
 const OTHER = "758C11D0-DED6-4772-93CE-9643626E32A8";
@@ -91,5 +96,84 @@ describe("force-stopping a device", () => {
     expect(
       deviceRoots([copies[0]!], { platform: "android", id: "emulator-5556", name: "Pixel" }),
     ).toEqual([]);
+  });
+});
+
+describe("telling whether anything uses a simulator", () => {
+  const IDLE = "3C293B52-A00D-4C4D-A6F6-6268AE947F91";
+  const HUB =
+    "/Applications/T3 Code.app/Contents/MacOS/T3 Code /Users/me/.t3/tools/expo-device-hub/0.26.1/node_modules/expo-device-hub/dist/server/cli.mjs --port 55972";
+  const launchd = (pid: number, udid: string) =>
+    row(
+      pid,
+      1,
+      `launchd_sim /Volumes/ssd/CoreSimulator/Devices/${udid}/data/var/run/launchd_bootstrap.plist`,
+    );
+  const machine = [
+    launchd(100, UDID),
+    launchd(200, OTHER),
+    launchd(300, IDLE),
+    row(101, 100, `${RUNTIME}/System/Library/CoreServices/SpringBoard.app/SpringBoard`),
+    row(
+      10,
+      9,
+      `/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test-without-building -destination platform=iOS Simulator,id=${UDID.toLowerCase()}`,
+    ),
+    row(
+      201,
+      200,
+      `/Volumes/ssd/CoreSimulator/Devices/${OTHER}/data/Containers/Bundle/Application/A/AppUITests-Runner.app/AppUITests-Runner`,
+    ),
+    row(
+      20,
+      9,
+      "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test -scheme App -destination platform=iOS Simulator,name=iPhone 18 Pro",
+    ),
+    row(50, 1, HUB),
+    row(51, 50, `/usr/bin/simctl spawn ${IDLE} log stream --predicate process == "SpringBoard"`),
+    row(
+      60,
+      1,
+      `/usr/local/bin/node /Users/me/.t3/tools/agent-device/0.21.41/node_modules/agent-device/dist/src/internal/daemon.js`,
+    ),
+    row(
+      61,
+      60,
+      `/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test-without-building -destination platform=iOS Simulator,id=${IDLE}`,
+    ),
+    row(
+      301,
+      300,
+      `/Volumes/ssd/CoreSimulator/Devices/${IDLE}/data/Containers/Bundle/Application/B/AgentDevice-Runner.app/AgentDevice-Runner`,
+    ),
+    row(
+      70,
+      1,
+      `/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator -CurrentDeviceUDID ${IDLE}`,
+    ),
+  ];
+
+  it("counts builds and tests driving a simulator, never T3's own tools or the Simulator app", () => {
+    const use = simulatorUse(machine);
+    expect(use.booted).toEqual(
+      new Map([
+        [UDID, 100],
+        [OTHER, 200],
+        [IDLE, 300],
+      ]),
+    );
+    expect(use.driven).toEqual(new Set([UDID, OTHER]));
+    expect(use.sharedHost).toBe(false);
+  });
+
+  it("knows a test runner left behind once its xcodebuild exits drives nothing", () => {
+    const use = simulatorUse(machine.filter((process) => process.pid !== 20));
+    expect(use.driven).toEqual(new Set([UDID]));
+  });
+
+  it("notices another T3 Code's device hub, which may be showing any of them", () => {
+    expect(simulatorUse([...machine, row(80, 1, HUB.replace("55972", "60000"))]).sharedHost).toBe(
+      true,
+    );
   });
 });

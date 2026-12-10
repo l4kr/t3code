@@ -26,7 +26,12 @@ import {
   listApplePhones,
 } from "./ApplePhones.ts";
 import type { DeviceHostReady, DeviceOperations, HostDevice } from "./DeviceHost.ts";
-import { deviceProcessTree, deviceRoots, orphanedSimulatorProcesses } from "./deviceForceStop.ts";
+import {
+  deviceProcessTree,
+  deviceRoots,
+  orphanedSimulatorProcesses,
+  simulatorUse,
+} from "./deviceForceStop.ts";
 
 const BOOT_TIMEOUT = Duration.minutes(3);
 const ANDROID_BOOT_COMPLETED_TIMEOUT = Duration.minutes(2);
@@ -527,7 +532,7 @@ export const makeDeviceHubOperations = (options: {
             diagnostics,
           )
             ? "disk_space"
-            : /timed? out|timeout/i.test(diagnostics)
+            : /timed? out|timeout|did not respond within/i.test(diagnostics)
               ? "timeout"
               : "launch_failed",
           ...(diagnostics ? { diagnostics: boundDiagnostics(diagnostics) } : {}),
@@ -729,6 +734,11 @@ export const makeDeviceHubOperations = (options: {
           return orphans.length;
         }).pipe(Effect.withSpan("DeviceHubOperations.reapOrphans"));
 
+  const readSimulatorUse = listProcesses.pipe(
+    Effect.map(simulatorUse),
+    Effect.withSpan("DeviceHubOperations.simulatorUse"),
+  );
+
   const ensureStopped: NonNullable<DeviceOperations["ensureStopped"]> = Effect.fn(
     "DeviceHubOperations.ensureStopped",
   )(function* (device, graceMs) {
@@ -864,6 +874,7 @@ export const makeDeviceHubOperations = (options: {
       isApplePhoneId(device.id) ? captureApplePhone(run, device.id) : hubScreenshot(device),
     ensureStopped,
     reapOrphans,
+    ...(windowsPowerShell === undefined ? { simulatorUse: readSimulatorUse } : {}),
     create,
     remove,
     instance,

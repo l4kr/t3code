@@ -48,6 +48,61 @@ export function deviceProcessTree(
   return [...pids];
 }
 
+const DEVICE_HUB = /\/expo-device-hub\/dist\/server\/cli\.mjs(?:\s|$)/;
+// T3's own tools drive simulators only for a Device panel, whose claim already counts.
+const T3_DEVICE_TOOL = /\/expo-device-hub\/dist\/server\/cli\.mjs(?:\s|$)|\/agent-device\/dist\//;
+const SIMULATOR_APP = /\/Simulator\.app\/Contents\/MacOS\/Simulator(?:\s|$)/;
+const TEST_HOST = /(?:^|\/)(?:xcodebuild|xctest)(?:\s|$)/;
+const TEST_RUNNER = /\/[^/]+-Runner\.app\/|\/xctest(?:\s|$)/;
+const UDID = /[0-9A-F]{8}-(?:[0-9A-F]{4}-){3}[0-9A-F]{12}/gi;
+
+export interface SimulatorUse {
+  /** Each running simulator's UDID, uppercased, and its launchd_sim's pid. */
+  readonly booted: ReadonlyMap<string, number>;
+  /** Simulators a build, test or other tool is driving. */
+  readonly driven: ReadonlySet<string>;
+  /** Another T3 Code's device hub runs here and may be showing any simulator. */
+  readonly sharedHost: boolean;
+}
+
+/** What uses each running simulator, read from the host's process table. */
+export function simulatorUse(rows: ReadonlyArray<ProcessRow>): SimulatorUse {
+  const booted = new Map<string, number>();
+  for (const device of findDevices(rows))
+    if (device.platform === "ios") booted.set(device.id.toUpperCase(), device.pid);
+  const treeOf = (roots: ReadonlyArray<number>) => new Set(deviceProcessTree(rows, roots));
+  const simulatorTrees = new Map([...booted].map(([udid, pid]) => [udid, treeOf([pid])]));
+  const inSimulator = new Set([...simulatorTrees.values()].flatMap((tree) => [...tree]));
+  const t3Tools = treeOf(
+    rows.filter((row) => T3_DEVICE_TOOL.test(row.command)).map((row) => row.pid),
+  );
+  const hostTools = rows.filter(
+    (row) => !inSimulator.has(row.pid) && !t3Tools.has(row.pid) && !SIMULATOR_APP.test(row.command),
+  );
+  const named = (row: ProcessRow) =>
+    [...row.command.matchAll(UDID)]
+      .map((match) => match[0].toUpperCase())
+      .filter((udid) => booted.has(udid));
+  const driven = new Set(hostTools.flatMap(named));
+  const namedByT3 = new Set(rows.filter((row) => t3Tools.has(row.pid)).flatMap(named));
+  // A test picked by simulator name drives a runner we cannot tie to its xcodebuild.
+  const unnamedTest = hostTools.some(
+    (row) => TEST_HOST.test(row.command) && named(row).length === 0,
+  );
+  if (unnamedTest)
+    for (const [udid, tree] of simulatorTrees)
+      if (
+        !namedByT3.has(udid) &&
+        rows.some((row) => tree.has(row.pid) && TEST_RUNNER.test(row.command))
+      )
+        driven.add(udid);
+  return {
+    booted,
+    driven,
+    sharedHost: rows.filter((row) => DEVICE_HUB.test(row.command)).length > 1,
+  };
+}
+
 /** Simulator runtime processes whose launchd_sim is gone; launchd (pid 1) adopted them. */
 export function orphanedSimulatorProcesses(rows: ReadonlyArray<ProcessRow>): ReadonlyArray<number> {
   return rows

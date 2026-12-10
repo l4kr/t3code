@@ -38,6 +38,8 @@ const makeMac = Effect.fn("makeMac")(function* (
   options: {
     readonly booted?: ReadonlyArray<DeviceId>;
     readonly owned?: ReadonlyArray<OwnedDevice>;
+    /** The hub has not started since T3 Code did. */
+    readonly hubStopped?: boolean;
   } = {},
 ) {
   const simulators = new Map<DeviceId, FakeSimulator>([
@@ -82,6 +84,7 @@ const makeMac = Effect.fn("makeMac")(function* (
     /** Runs once, during the next device listing. */
     onList: undefined as Effect.Effect<unknown> | undefined,
     onAttach: undefined as Effect.Effect<unknown> | undefined,
+    onShutdown: undefined as ((udid: string) => void) | undefined,
   };
   const powerOff = (udid: string) => {
     const simulator = simulators.get(DeviceId.make(udid));
@@ -129,6 +132,7 @@ const makeMac = Effect.fn("makeMac")(function* (
       }
       if (path === "/vendor/serve-sim/grid/api/shutdown") {
         behaviour.shutdowns.push(body.udid!);
+        behaviour.onShutdown?.(body.udid!);
         if (behaviour.shutdown === "hang") return yield* Effect.never;
         if (behaviour.shutdown === "reject")
           return HttpClientResponse.fromWeb(request, Response.json({ ok: false }));
@@ -193,6 +197,7 @@ const makeMac = Effect.fn("makeMac")(function* (
     helpers: { serveSimAxSettings: null, serveSimCli: null },
     run,
   };
+  let hubStarted = options.hubStopped !== true;
   const host: DeviceHost.DeviceHost["Service"] = {
     id: LOCAL_DEVICE_HOST_ID,
     label: "This Mac",
@@ -205,9 +210,13 @@ const makeMac = Effect.fn("makeMac")(function* (
       agentDeviceInstalled: false,
     }),
     platformAvailability: (platform) => Effect.succeed({ platform, available: platform === "ios" }),
-    ensureReady: () => Effect.succeed(ready),
+    ensureReady: () =>
+      Effect.sync(() => {
+        hubStarted = true;
+        return ready;
+      }),
     ensureAgentReady: () => Effect.die("Agent access is not used here"),
-    current: Effect.succeed(ready),
+    current: Effect.sync(() => (hubStarted ? ready : null)),
     stopAgent: Effect.void,
     stop: Effect.void,
   };
@@ -220,7 +229,7 @@ const makeMac = Effect.fn("makeMac")(function* (
     undefined,
     ownership,
   ).pipe(Effect.provide(NodeCrypto.layer));
-  yield* service.list;
+  if (hubStarted) yield* service.list;
   /** Someone else restarts the simulator between two listings. */
   const externalReboot = (id: DeviceId) => {
     powerOff(id);
@@ -228,7 +237,24 @@ const makeMac = Effect.fn("makeMac")(function* (
     startProcesses(id);
   };
   const isOn = (id: DeviceId) => simulators.get(id)?.booted === true && rootOf(id) !== undefined;
-  return { service, behaviour, rows: () => rows, isOn, ownership, simulators, externalReboot };
+  /** A host process, such as a build naming a simulator; returns a function that ends it. */
+  const startHostProcess = (command: string) => {
+    const pid = nextPid++;
+    rows.push({ pid, ppid: 1, cpuTimeMs: 0, cpuPercent: 0, memoryBytes: 0, command });
+    return () => {
+      rows = rows.filter((row) => row.pid !== pid);
+    };
+  };
+  return {
+    service,
+    behaviour,
+    rows: () => rows,
+    isOn,
+    ownership,
+    simulators,
+    externalReboot,
+    startHostProcess,
+  };
 });
 
 const settings = ServerSettings.layerTest({
@@ -357,7 +383,7 @@ describe("devices run only while something needs them", () => {
     }).pipe(Effect.provide(settings)),
   );
 
-  it.effect("releases an agent's claim on a device the user booted, but leaves it on", () =>
+  it.effect("releases an agent's claim on a device the user booted without turning it off", () =>
     Effect.gen(function* () {
       const mac = yield* makeMac({ booted: [TABLET] });
       yield* open(mac.service, agentThread, TABLET, "agent");
@@ -439,6 +465,105 @@ describe("devices run only while something needs them", () => {
       yield* mac.service.list;
       yield* sweep(mac.service, () => Effect.succeed({ _tag: "active" }));
       expect(mac.behaviour.shutdowns).toEqual([]);
+    }).pipe(Effect.provide(settings)),
+  );
+});
+
+describe("simulators run only while something uses them, whoever booted them", () => {
+  const DEVICE_HUB =
+    "node /Users/me/.t3/tools/expo-device-hub/0.26.1/node_modules/expo-device-hub/dist/server/cli.mjs --port";
+  const idleSweeps = Effect.fn("idleSweeps")(function* (
+    service: DeviceService.DeviceService["Service"],
+  ) {
+    yield* service.releaseUnused(() => Effect.succeed({ _tag: "active" }));
+    yield* TestClock.adjust(DeviceService.IDLE_SIMULATOR_GRACE);
+    yield* service.releaseUnused(() => Effect.succeed({ _tag: "active" }));
+  });
+
+  it.effect("turns off a simulator a build left behind once nothing has used it for a while", () =>
+    Effect.gen(function* () {
+      const mac = yield* makeMac({ booted: [PHONE, TABLET] });
+      yield* mac.service.releaseUnused(() => Effect.succeed({ _tag: "active" }));
+      yield* TestClock.adjust(DeviceService.UNCLAIMED_DEVICE_GRACE);
+      yield* mac.service.releaseUnused(() => Effect.succeed({ _tag: "active" }));
+      expect(mac.isOn(PHONE)).toBe(true);
+      yield* idleSweeps(mac.service);
+      expect(mac.isOn(PHONE)).toBe(false);
+      expect(mac.isOn(TABLET)).toBe(false);
+    }).pipe(Effect.provide(settings)),
+  );
+
+  it.effect("keeps a simulator while a build or test drives it, and turns it off after", () =>
+    Effect.gen(function* () {
+      const mac = yield* makeMac({ booted: [PHONE] });
+      const endTest = mac.startHostProcess(
+        `/usr/bin/xcodebuild test -destination platform=iOS Simulator,id=${PHONE}`,
+      );
+      yield* idleSweeps(mac.service);
+      yield* TestClock.adjust(Duration.hours(1));
+      yield* idleSweeps(mac.service);
+      expect(mac.isOn(PHONE)).toBe(true);
+      endTest();
+      yield* idleSweeps(mac.service);
+      expect(mac.isOn(PHONE)).toBe(false);
+    }).pipe(Effect.provide(settings)),
+  );
+
+  it.effect("keeps a simulator open in a Device panel, whoever booted it", () =>
+    Effect.gen(function* () {
+      const mac = yield* makeMac({ booted: [TABLET] });
+      yield* open(mac.service, agentThread, TABLET, "user");
+      yield* TestClock.adjust(Duration.days(1));
+      yield* idleSweeps(mac.service);
+      expect(mac.isOn(TABLET)).toBe(true);
+    }).pipe(Effect.provide(settings)),
+  );
+
+  it.effect("keeps what T3 booted while a test drives it after its panel closed", () =>
+    Effect.gen(function* () {
+      const mac = yield* makeMac();
+      yield* open(mac.service, agentThread, PHONE, "agent");
+      yield* mac.service.close({ threadId: agentThread, deviceId: PHONE });
+      const endTest = mac.startHostProcess(`xcrun simctl spawn ${PHONE} log stream`);
+      yield* sweep(mac.service, () => Effect.succeed({ _tag: "active" }));
+      expect(mac.isOn(PHONE)).toBe(true);
+      endTest();
+      yield* sweep(mac.service, () => Effect.succeed({ _tag: "active" }));
+      expect(mac.isOn(PHONE)).toBe(false);
+    }).pipe(Effect.provide(settings)),
+  );
+
+  it.effect("keeps a simulator a test started on while another was turning off", () =>
+    Effect.gen(function* () {
+      const mac = yield* makeMac({ booted: [PHONE, TABLET] });
+      mac.behaviour.onShutdown = () => {
+        mac.startHostProcess(`/usr/bin/xcodebuild test -destination id=${TABLET}`);
+        mac.behaviour.onShutdown = undefined;
+      };
+      yield* idleSweeps(mac.service);
+      expect(mac.isOn(PHONE)).toBe(false);
+      expect(mac.isOn(TABLET)).toBe(true);
+    }).pipe(Effect.provide(settings)),
+  );
+
+  it.effect("turns off a build's simulator after a restart, before any panel opens", () =>
+    Effect.gen(function* () {
+      const mac = yield* makeMac({ booted: [PHONE], hubStopped: true });
+      yield* idleSweeps(mac.service);
+      expect(mac.isOn(PHONE)).toBe(false);
+    }).pipe(Effect.provide(settings)),
+  );
+
+  it.effect("leaves other people's simulators alone while another T3 Code's hub runs there", () =>
+    Effect.gen(function* () {
+      const mac = yield* makeMac({ booted: [PHONE] });
+      mac.startHostProcess(`${DEVICE_HUB} 55972`);
+      const endOtherHub = mac.startHostProcess(`${DEVICE_HUB} 60000`);
+      yield* idleSweeps(mac.service);
+      expect(mac.isOn(PHONE)).toBe(true);
+      endOtherHub();
+      yield* idleSweeps(mac.service);
+      expect(mac.isOn(PHONE)).toBe(false);
     }).pipe(Effect.provide(settings)),
   );
 });
