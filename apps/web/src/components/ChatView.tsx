@@ -370,6 +370,7 @@ import {
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
+import { WorkingDockHost } from "./chat/WorkingDockHost";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
   offersWorkspaceModes,
@@ -4475,6 +4476,8 @@ export default function ChatView(props: ChatViewProps) {
                   canWriteSourceControl={canWriteSourceControl}
                   onConfirm={handleSwitchCheckoutToThreadStable}
                 />
+
+                <WorkingDockHost />
 
                 <ThreadDetailsPanel
                   anchor={threadPanelPopoverAnchorRef}

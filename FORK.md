@@ -33,8 +33,15 @@ here must appear there. In detail:
   opened meanwhile waits for it. A window closes when its tab or device ends. On the web, windows
   stay put, and one the browser blocks or an agent opens in another thread falls back to the panel
   or floating player.
+- **Working in the corner**: on desktop and web, when the chat view is wide enough for the right-hand
+  column, working threads leave the sidebar and sit in a collapsible Working card at the bottom right,
+  under Thread details. The card shows the count, shares its fold state with the sidebar section, and
+  keeps the same clicks, hover actions and right-click menu. The chat canvas hosts it through
+  `WorkingDockHost`, the sidebar portals its rows into it (`SidebarWorkingDock`), and Thread details
+  gives up the card's height. Narrow windows and non-chat pages fall back to the sidebar section; the
+  _Working section_ setting still turns the feature on and off, and mobile is unchanged.
 - **Awaiting PR**: a thread with a linked open pull request and nothing else to do, or one parked only
-  on a pull request watch, moves to its own section below Working. It returns to the top of the inbox,
+  on a pull request watch, moves to its own section in the sidebar. It returns to the top of the inbox,
   by merge or close time, once no linked pull request is open, or when the thread needs you. Unread
   finished threads stay in the inbox unless they watch the pull request. The _Working section_ setting
   turns it on and off; mobile only changes if you build it yourself.

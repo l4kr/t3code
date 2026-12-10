@@ -19,6 +19,7 @@ import {
 } from "./threadDetailsCardLayout";
 import { observeResize } from "../../lib/observeResize";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
+import { useWorkingDockStore } from "../../workingDockStore";
 
 export function ThreadDetailsCard({
   threadRef,
@@ -56,7 +57,10 @@ export function ThreadDetailsCard({
   });
   const contentHeights =
     measurements.key === measurementKey ? measurements.heights : { full: 0, compact: 0 };
-  const height = placement?.height ?? Math.max(0, (canvas?.container.height ?? 0) - 52);
+  const workingDockHeight = useWorkingDockStore((state) => state.height);
+  const height = placement
+    ? placement.height - (workingDockHeight > 0 ? workingDockHeight + THREAD_DETAILS_CARD_GAP : 0)
+    : Math.max(0, (canvas?.container.height ?? 0) - 52);
   const density = resolveThreadDetailsCardDensity(height, contentHeights);
   const measureDetailsCard = canvas?.measureDetailsCard;
   const cardWidth = preferredPlacement?.width;
