@@ -358,6 +358,12 @@ export const DesktopCliCommandStateSchema = Schema.Struct({
 });
 export type DesktopCliCommandState = typeof DesktopCliCommandStateSchema.Type;
 
+export const DesktopRunInBackgroundStateSchema = Schema.Struct({
+  supported: Schema.Boolean,
+  enabled: Schema.Boolean,
+});
+export type DesktopRunInBackgroundState = typeof DesktopRunInBackgroundStateSchema.Type;
+
 export interface DesktopUpdateActionResult {
   accepted: boolean;
   completed: boolean;
@@ -1262,6 +1268,10 @@ export interface DesktopBridge {
     install: () => Promise<DesktopCliCommandState>;
     uninstall: () => Promise<DesktopCliCommandState>;
     addToPath: () => Promise<DesktopCliCommandState>;
+  };
+  runInBackground: {
+    getState: () => Promise<DesktopRunInBackgroundState>;
+    setEnabled: (enabled: boolean) => Promise<DesktopRunInBackgroundState>;
   };
   webLinks: {
     setReady: (ready: boolean) => Promise<void>;

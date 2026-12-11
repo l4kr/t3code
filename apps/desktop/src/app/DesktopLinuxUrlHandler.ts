@@ -50,7 +50,7 @@ export class DesktopLinuxUrlHandlerCacheRefreshError extends Schema.TaggedError<
 
 const isCacheRefreshError = Schema.is(DesktopLinuxUrlHandlerCacheRefreshError);
 
-const escapeDesktopEntryString = (value: string): string =>
+export const escapeDesktopEntryString = (value: string): string =>
   value
     .replaceAll("\\", "\\\\")
     .replaceAll("\n", "\\n")
@@ -69,7 +69,7 @@ export function escapeDesktopEntryExecArgument(value: string): string {
 }
 
 // Legacy xdg-open looks up the first Exec word without unquoting it.
-const escapeUrlHandlerExecTarget = (value: string): string =>
+export const escapeDesktopEntryExecTarget = (value: string): string =>
   /[ \t\n"'\\><~|&;$*?#()`]/.test(value)
     ? escapeDesktopEntryExecArgument(value)
     : escapeDesktopEntryString(value.replaceAll("%", "%%"));
@@ -86,7 +86,7 @@ export function renderUrlHandlerDesktopEntry(input: {
     "[Desktop Entry]",
     "Type=Application",
     `Name=${escapeDesktopEntryString(input.displayName)}`,
-    `Exec=${escapeUrlHandlerExecTarget(input.execTarget)} %U`,
+    `Exec=${escapeDesktopEntryExecTarget(input.execTarget)} %U`,
     ...(input.iconPath === undefined ? [] : [`Icon=${escapeDesktopEntryString(input.iconPath)}`]),
     "Terminal=false",
     "NoDisplay=true",

@@ -50,6 +50,8 @@ function layerElectronApp(
       return metrics;
     }),
     setAsDefaultProtocolClient: () => Effect.succeed(true),
+    getLoginItemSettings: () => Effect.die("unused"),
+    setLoginItemSettings: () => Effect.void,
     setDesktopName: () => Effect.void,
     setDockIcon: () => Effect.void,
     appendCommandLineSwitch: () => Effect.void,

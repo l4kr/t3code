@@ -1,8 +1,16 @@
 # Running T3 Code in the background
 
-Run T3 Code as a background user service on Linux, macOS, or Windows so your host stays reachable without keeping a terminal open.
+## Desktop app
 
-## Manage the service
+Turn on **Settings → Maintenance → Run in background** in the desktop app. T3 Code then starts when you sign in, without opening a window, and keeps its server running after you close the window, so your phone and other computers stay connected. Open it again from the tray icon (Windows and most Linux desktops), the Dock (macOS), or by launching the app. Quit from the tray menu or the app menu to stop it.
+
+It runs only while you are signed in. For a machine that should serve T3 Code from boot, with nobody signed in, use the background service below instead.
+
+## Background service
+
+Run T3 Code as a background user service on Linux, macOS, or Windows so your host stays reachable without keeping a terminal open. It doesn't share a T3 home with the desktop app: while it runs, the desktop app needs **Local environment** off or a separate `T3CODE_HOME`.
+
+### Manage the service
 
 Install the `t3` CLI first ([Command line](./install.md#command-line)), then run these commands on the host machine:
 

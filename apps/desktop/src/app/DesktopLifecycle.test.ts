@@ -52,6 +52,8 @@ function layerElectronApp(
     setAppUserModelId: () => Effect.void,
     getAppMetrics: Effect.succeed([]),
     setAsDefaultProtocolClient: () => Effect.succeed(true),
+    getLoginItemSettings: () => Effect.die("unused"),
+    setLoginItemSettings: () => Effect.void,
     setDesktopName: () => Effect.void,
     setDockIcon: () => Effect.void,
     appendCommandLineSwitch: () => Effect.void,
@@ -96,6 +98,7 @@ function layerDesktopWindow(
     revealOrCreateMain: Effect.die("unexpected window creation"),
     activate: input.activate ?? Effect.void,
     createMainIfBackendReady: Effect.void,
+    stayInBackground: Effect.void,
     showConnectingSplash: Effect.void,
     handleBackendReady: () => Effect.void,
     handleBackendNotReady: Effect.void,
@@ -110,6 +113,63 @@ function layerDesktopWindow(
 }
 
 describe("DesktopLifecycle", () => {
+  it.effect("keeps running without a window in the background and reopens one on relaunch", () => {
+    const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+    let quits = 0;
+    return Effect.gen(function* () {
+      const activated = yield* Deferred.make<void>();
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(
+          layerElectronApp(
+            appListeners,
+            Effect.sync(() => {
+              quits += 1;
+            }),
+          ),
+        ),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(
+          Layer.succeed(ElectronWindow.ElectronWindow, {
+            ...ElectronWindow.ElectronWindow.of({} as ElectronWindow.ElectronWindow["Service"]),
+            currentMainOrFirst: Effect.succeedNone,
+          } as ElectronWindow.ElectronWindow["Service"]),
+        ),
+        Layer.provideMerge(
+          layerDesktopWindow({
+            activate: Deferred.succeed(activated, undefined).pipe(Effect.asVoid),
+          }),
+        ),
+        Layer.provideMerge(
+          Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            platform: "linux",
+            isDevelopment: false,
+            appImagePath: Option.none(),
+          } as DesktopEnvironment.DesktopEnvironment["Service"]),
+        ),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          const state = yield* DesktopState.DesktopState;
+          yield* Ref.set(state.runInBackground, true);
+
+          appListeners.get("window-all-closed")?.();
+          appListeners.get("second-instance")?.({}, ["t3code"]);
+          yield* Deferred.await(activated);
+          assert.equal(quits, 0);
+
+          yield* Ref.set(state.runInBackground, false);
+          appListeners.get("window-all-closed")?.();
+          appListeners.get("second-instance")?.({}, ["t3code"]);
+          yield* Effect.yieldNow;
+          assert.equal(quits, 1);
+        }),
+      ).pipe(Effect.provide(layer));
+    });
+  });
+
   it.effect.each(["darwin"] satisfies ReadonlyArray<NodeJS.Platform>)(
     "lets the updater's quit event proceed on %s",
     (platform) => {

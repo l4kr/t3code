@@ -936,6 +936,17 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "run-in-background",
+    title: msg("Run in background"),
+    to: "/settings/maintenance",
+    searchTerms: [
+      msg(
+        "login launch startup boot autostart sign in tray minimize hidden close window keep running daemon server remote",
+      ),
+    ],
+    desktopOnly: true,
+  },
+  {
     id: "keep-awake-while-agents-work",
     title: msg("Keep awake while agents work"),
     to: "/settings/maintenance",

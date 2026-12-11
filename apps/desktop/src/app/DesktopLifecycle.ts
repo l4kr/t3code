@@ -13,6 +13,7 @@ import type * as Electron from "electron";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import { OPENED_AT_LOGIN_ARG } from "./DesktopLoginItem.ts";
 import { stopChildProcessesBeforeExit, stopZygotesBeforeExit } from "./DesktopExitChildren.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
@@ -236,7 +237,11 @@ export const make = DesktopLifecycle.of({
       const args = yield* HostProcess.Arguments;
       yield* electronApp.relaunch({
         execPath: yield* HostProcess.ExecutablePath,
-        args: args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix)),
+        args: args
+          .slice(1)
+          .filter(
+            (arg) => !arg.toLowerCase().startsWith(appLinkPrefix) && arg !== OPENED_AT_LOGIN_ARG,
+          ),
       });
       yield* electronApp.exit(0);
     }).pipe(
@@ -293,12 +298,27 @@ export const make = DesktopLifecycle.of({
         }).pipe(Effect.withSpan("desktop.lifecycle.activate")),
       );
     });
+    // Relaunching an app that runs without a window opens one, as the macOS Dock does.
+    yield* electronApp.on("second-instance", () => {
+      void runEffect(
+        Effect.gen(function* () {
+          const state = yield* DesktopState.DesktopState;
+          if (yield* Ref.get(state.quitting)) return;
+          if (Option.isSome(yield* electronWindow.currentMainOrFirst)) return;
+          yield* desktopWindow.activate;
+        }).pipe(Effect.ignoreCause, Effect.withSpan("desktop.lifecycle.secondInstance")),
+      );
+    });
     yield* electronApp.on("window-all-closed", () => {
       void runEffect(
         Effect.gen(function* () {
           const app = yield* ElectronApp.ElectronApp;
           const state = yield* DesktopState.DesktopState;
-          if (environment.platform !== "darwin" && !(yield* Ref.get(state.quitting))) {
+          if (
+            environment.platform !== "darwin" &&
+            !(yield* Ref.get(state.quitting)) &&
+            !(yield* Ref.get(state.runInBackground))
+          ) {
             yield* app.quit;
           }
         }).pipe(Effect.withSpan("desktop.lifecycle.windowAllClosed")),
