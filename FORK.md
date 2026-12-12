@@ -70,6 +70,22 @@ here must appear there. In detail:
   60 seconds, and reaps orphaned iOS runtime processes. Simulators and emulators created through
   `device_open` `create` are deleted once every thread that used them passes its settled-retention
   period.
+- **iPhone and iPad app from l4krtools**: the Nitro app (`apps/mobile-nitro`) installs and updates
+  through l4krtools as an ad hoc build for team 9PLQMFXJH4 under the old TestFlight identity
+  `com.l4kr.t3code` (`.sharing`, `.widgets`, `group.com.l4kr.t3code`); new bundle IDs can't get an
+  App Group through an App Store Connect key. `vp run --filter @t3tools/mobile-nitro release:ios --
+  --release <tag>` archives it, has Apple sign it in the cloud with the key in `~/.appstoreconnect`,
+  checks its entitlements, and attaches `T3-Code-<version>-iOS.ipa` and its dSYMs to the GitHub
+  release (through `gh` on nikador when kita has none). On kita,
+  `apps/mobile-nitro/scripts/ios-release-watch.sh --install` does this for every release without an
+  IPA, and `scripts/after-release.sh` runs it after a ship. L4krKit sends native crashes, render
+  errors and its log tail to the l4krtools hub (`ssh l4krhub l4krtools-crash latest t3code`), and
+  `l4kr-t3code://` links open the app.
+- **Notifications without T3 Connect**: a server whose state directory holds `apns.json`
+  (`{"teamId","keyId"}`) and `AuthKey_<keyId>.p8` sends notifications and Live Activities to the iOS
+  app itself (`apps/server/src/push`) and never publishes to upstream's relay. The app registers its
+  token, topic and APNs environment with each environment through `pushDevices.register`, reading
+  its App Group and APNs environment from `embedded.mobileprovision`.
 - **No telemetry**. Nothing is sent to `ingest.t3.codes`: `AnalyticsService.layer` records nothing,
   whatever the environment says. Agent feedback is gone: the server keeps its mode off, so agents get
   no feedback tools or instructions, Labs no longer offers it, and `t3 feedback` is removed. T3
@@ -78,7 +94,7 @@ here must appear there. In detail:
   at every `<ClerkProvider>`. Mobile crash reports never dispatch; the mobile switches stay but send
   nothing, and mobile only changes if you build it yourself. The usage-data notices on the Welcome
   page and in Settings are gone. Using T3 Connect still means talking to upstream's relay, which
-  keeps its own logs.
+  keeps its own logs. The l4krtools iOS app sends crash reports and logs only to the l4krtools hub.
 
 ## Releases
 

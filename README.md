@@ -31,7 +31,7 @@ It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, M
 
 This is [l4kr/t3code](https://github.com/l4kr/t3code), a fork that tracks each stable release of [T3 Code](https://github.com/pingdotgg/t3code). Download it from [Releases](https://github.com/l4kr/t3code/releases). Versions read `<T3 Code version>-l4kr.<build>`, so `0.1.13-l4kr.2` is T3 Code 0.1.13 with this fork's second build on top.
 
-- **No telemetry.** Nothing goes to T3 Code's analytics or to the Axiom traces of T3 Connect, Clerk sign-in has its own telemetry off, the mobile app never sends crash reports, and the usage-data notices are gone. T3 Connect itself still runs through T3 Code's relay.
+- **No telemetry.** Nothing goes to T3 Code's analytics or to the Axiom traces of T3 Connect, Clerk sign-in has its own telemetry off, T3 Code's mobile apps never send crash reports, the iOS app from l4krtools sends them only to your own l4krtools hub, and the usage-data notices are gone. T3 Connect itself still runs through T3 Code's relay.
 - **No agent feedback.** Agents get no feedback tools or instructions, Labs no longer offers it, and `t3 feedback` is gone.
 - **Automatic updates.** The desktop app and the background service install each new release without asking, once nothing on that machine is working: no thread running or waiting on you, no subagent or agent background command still going, no workflow step or scheduled task in progress, no terminal command running. The desktop app also waits until you have been away for five minutes or locked the screen.
 - **Activity at a glance.** The bottom of the sidebar shows, for each connected machine, how much CPU and memory T3 Code's agents, terminals, builds and simulators are using. Click it to see the busiest processes and every open simulator or emulator: click one to open it in its own window, or stop it.
@@ -42,7 +42,7 @@ This is [l4kr/t3code](https://github.com/l4kr/t3code), a fork that tracks each s
 - **Fewer slow-request warnings.** A request has to wait a minute, not 15 seconds, and the sidebar's activity check never counts.
 - **Environment links don't expire.** A link to another machine stays valid until you forget or revoke it, however long it sits unused.
 - **Physical iPhones and iPads.** The Device panel lists iPhones and iPads plugged into a Mac, streams them live and lets you tap and type on them.
-- **Browser and device windows.** A browser tab or a simulator opens in its own window instead of the right panel or the floating player.
+- **Right panel as an overlay.** On desktop and web the right panel floats over the chat instead of pushing it aside, and browser tabs and devices are tabs in it rather than separate windows.
 - **Full-height message box.** On desktop and web, the message box keeps growing with your text until it fills the window, instead of stopping at about ten lines.
 - **Skills** in thread details. Pin skills as one-click rows, start one in the background, and give it an icon.
 - **`t3 skills rescan`**. The running app rescans skills in every workspace and reloads them in open windows.
@@ -50,7 +50,9 @@ This is [l4kr/t3code](https://github.com/l4kr/t3code), a fork that tracks each s
 - **Branch cleanup.** Removing a settled thread's worktree also deletes its branch once every commit is on the default branch or its pull request merged.
 - **Windows smooth scrolling off.**
 - **No spell check.** Spell check and spelling suggestions are turned off across desktop windows, preview tabs, and web inputs.
-- **Builds and updates from this repo.** The desktop apps, `t3 update` and SSH installs all download from this fork's releases. The macOS app is signed with this fork's own Developer ID, so passkeys in its in-app browser are unavailable. The Windows installer is unsigned. The mobile apps are T3 Code's own.
+- **iPhone and iPad app from l4krtools.** The iOS app installs from l4krtools, which tells you about each release and updates it with one tap.
+- **Notifications without T3 Connect.** With an APNs key in its state folder, a server sends notifications and Live Activities to the iOS app itself.
+- **Builds and updates from this repo.** The desktop apps, `t3 update` and SSH installs all download from this fork's releases. The macOS app is signed with this fork's own Developer ID, so passkeys in its in-app browser are unavailable. The Windows installer is unsigned. Android uses T3 Code's own app.
 
 ## What you get
 
