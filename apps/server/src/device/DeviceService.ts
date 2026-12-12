@@ -1289,19 +1289,21 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
                   ? "user"
                   : (context?.openedBy ?? "user"),
             };
+            let published = session;
             yield* publish((current) => {
               const replaced = current.sessions.find(same);
               // Reopening by the booted id keeps the id the device was first opened as.
               const openedAs = session.openedAs ?? replaced?.openedAs;
+              published = openedAs === session.openedAs ? session : { ...session, openedAs };
               return {
                 ...current,
                 sessions: [
                   ...current.sessions.filter((existing) => existing !== replaced),
-                  openedAs === undefined ? session : { ...session, openedAs },
+                  published,
                 ],
               };
             });
-            return session;
+            return published;
           }),
         );
       }).pipe(
