@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { attachSidebarTree } from "../../lib/sidebarTree";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { ScrollArea } from "../ui/scroll-area";
 
 export function SidebarShelfDock(props: { host: HTMLElement; children: ReactNode }) {
   return createPortal(
     <div
+      ref={attachSidebarTree}
       data-testid="shelf-dock"
       className="dropdown-glass isolate flex min-h-0 flex-col overflow-hidden rounded-2xl p-1"
     >
@@ -30,6 +32,7 @@ export function SidebarShelfDockSection(props: {
       <CollapsibleSectionHeader
         expanded={props.expanded}
         onClick={props.onToggle}
+        data-sidebar-row={`shelf:${props.shelf}`}
         data-testid={`sidebar-${props.shelf}-shelf-toggle`}
         accessory={<span className="font-normal tabular-nums">{props.count}</span>}
       >

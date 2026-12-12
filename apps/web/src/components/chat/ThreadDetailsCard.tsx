@@ -19,7 +19,6 @@ import {
 } from "./threadDetailsCardLayout";
 import { observeResize } from "../../lib/observeResize";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
-import { useShelfDockStore } from "../../shelfDockStore";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 
 export function ThreadDetailsCard({
@@ -59,7 +58,7 @@ export function ThreadDetailsCard({
   });
   const contentHeights =
     measurements.key === measurementKey ? measurements.heights : { full: 0, compact: 0 };
-  const shelfDockHeight = useShelfDockStore((state) => state.height);
+  const shelfDockHeight = canvas?.shelfDockHeight ?? 0;
   const height = placement
     ? placement.height - (shelfDockHeight > 0 ? shelfDockHeight + THREAD_DETAILS_CARD_GAP : 0)
     : Math.max(0, (canvas?.container.height ?? 0) - 52);

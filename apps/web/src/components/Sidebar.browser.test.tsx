@@ -1381,6 +1381,10 @@ describe("sidebar thread card layout", () => {
     expect(host.textContent).not.toContain(snoozed.title);
     await userEvent.click(dock.getByRole("button", { name: /^Settled\s*1$/ }));
     await expect.element(dock.getByText(settled.title, { exact: true })).toBeVisible();
+    await userEvent.keyboard("{ArrowUp}");
+    await expect.element(dock.getByRole("button", { name: /^Snoozed\s*1$/ })).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    await expect.element(dock.getByRole("button", { name: /^Working\s*1$/ })).toHaveFocus();
     for (const shelf of ["working", "snoozed", "settled"]) {
       expect(screen.container.querySelector(`[data-sidebar-row="shelf:${shelf}"]`)).toBeNull();
     }

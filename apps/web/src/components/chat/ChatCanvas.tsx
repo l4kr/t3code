@@ -158,20 +158,21 @@ export function ChatCanvas({
       ? false
       : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
   );
-  const shelfDockOccupied = useShelfDockStore((state) => state.height > 0);
+  const shelfDockHeight = useShelfDockStore((state) => (hostsShelfDock ? state.height : 0));
   const model = resolveChatCanvasModel({
     measurements,
     detailsCardMeasurement,
     threadRef,
     preview,
     detailsCardInlineOpen,
-    reserveDetailsLane: hostsShelfDock && shelfDockOccupied,
+    reserveDetailsLane: shelfDockHeight > 0,
   });
   const context = {
     container: model.container,
     lane: model.lane,
     layout: model.layout,
     previewKey: preview?.key ?? null,
+    shelfDockHeight,
     measureDetailsCard: store.getState().measureDetailsCard,
     detailsCardTopInset: model.detailsCardTopInset,
     preferredDetailsCard: model.preferredDetailsCard,

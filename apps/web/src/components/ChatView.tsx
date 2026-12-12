@@ -4094,7 +4094,7 @@ export default function ChatView(props: ChatViewProps) {
             }}
             store={chatCanvasStore}
             rightPanelOpen={rightPanelOpen}
-            hostsShelfDock={!embedded}
+            hostsShelfDock={!embedded && !poppedOut}
             threadRef={detailsCardThread}
             preview={canvasPreview}
             detailsCardTopInset={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
@@ -4631,7 +4631,7 @@ export default function ChatView(props: ChatViewProps) {
                   onConfirm={handleSwitchCheckoutToThreadStable}
                 />
 
-                <ShelfDockHost />
+                {poppedOut ? null : <ShelfDockHost />}
 
                 <ThreadDetailsPanel
                   anchor={threadPanelPopoverAnchorRef}
