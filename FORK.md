@@ -33,13 +33,15 @@ here must appear there. In detail:
   opened meanwhile waits for it. A window closes when its tab or device ends. On the web, windows
   stay put, and one the browser blocks or an agent opens in another thread falls back to the panel
   or floating player.
-- **Working in the corner**: on desktop and web, when the chat view is wide enough for the right-hand
-  column, working threads leave the sidebar and sit in a collapsible Working card at the bottom right,
-  under Thread details. The card shows the count, shares its fold state with the sidebar section, and
-  keeps the same clicks, hover actions and right-click menu. The chat canvas hosts it through
-  `WorkingDockHost`, the sidebar portals its rows into it (`SidebarWorkingDock`), and Thread details
-  gives up the card's height. Narrow windows and non-chat pages fall back to the sidebar section; the
-  _Working section_ setting still turns the feature on and off, and mobile is unchanged.
+- **Shelves in the corner**: on desktop and web, when the chat view is wide enough for the right-hand
+  column, the Working, Awaiting PR, Snoozed and Settled sections leave the sidebar and stack in one card
+  at the bottom right, under Thread details. Each section folds on its own and shares its fold state
+  with the sidebar; Working starts open and the others start folded. Rows keep the same clicks, hover
+  actions and right-click menu but do not drag; the sidebar keeps a hidden Settled drop zone at its
+  bottom so dragging a thread there still settles it. The chat canvas hosts the card through
+  `ShelfDockHost`, the sidebar portals its sections into it (`SidebarShelfDock`), and Thread details
+  gives up the card's height. Narrow windows and non-chat pages fall back to the sidebar sections, and
+  mobile is unchanged.
 - **Awaiting PR**: a thread with a linked open pull request and nothing else to do, or one parked only
   on a pull request watch, moves to its own section in the sidebar. It returns to the top of the inbox,
   by merge or close time, once no linked pull request is open, or when the thread needs you. Unread

@@ -33,7 +33,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
 
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
-import { useWorkingDockStore } from "../workingDockStore";
+import { useShelfDockStore } from "../shelfDockStore";
 import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
@@ -1049,7 +1049,7 @@ describe("sidebar thread card layout", () => {
     expect(withoutBadgeRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
   });
 
-  it("lists Working threads in the chat's bottom-right dock while it has room, and in the sidebar otherwise", async () => {
+  it("lists Working, Snoozed and Settled in the chat's bottom-right dock with only Working open at first, and in the sidebar otherwise", async () => {
     await using _viewport = await useDesktopViewport();
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
@@ -1079,8 +1079,26 @@ describe("sidebar thread card layout", () => {
       },
       pendingBackgroundTasks: [],
     });
+    const snoozed = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-docked-snoozed"),
+      projectId: proj.id,
+      title: "Docked snoozed thread",
+      snoozedUntil: "2999-01-01T00:00:00.000Z",
+    });
+    const settled = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-docked-settled"),
+      projectId: proj.id,
+      title: "Docked settled thread",
+      settledOverride: "settled",
+      settledAt: "2026-01-01T00:00:00.000Z",
+    });
+    for (const shelf of ["working", "pull-request", "snoozed", "settled"]) {
+      localStorage.removeItem(`t3code:sidebar:${shelf}-expanded`);
+    }
     vi.mocked(useProjects).mockReturnValue([proj]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([working]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([working, snoozed, settled]);
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,
@@ -1094,8 +1112,8 @@ describe("sidebar thread card layout", () => {
     const host = document.createElement("div");
     document.body.append(host);
     stack.defer(() => host.remove());
-    stack.defer(() => useWorkingDockStore.setState({ host: null, height: 0 }));
-    useWorkingDockStore.setState({ host, height: 0 });
+    stack.defer(() => useShelfDockStore.setState({ host: null, height: 0 }));
+    useShelfDockStore.setState({ host, height: 0 });
 
     await using screen = await render(
       <SidebarProvider>
@@ -1104,18 +1122,29 @@ describe("sidebar thread card layout", () => {
         </div>
       </SidebarProvider>,
     );
-    const dockToggle = page.elementLocator(host).getByRole("button", { name: /^Working\s*1$/ });
-    if (dockToggle.element().getAttribute("aria-expanded") !== "true") {
-      await userEvent.click(dockToggle);
-    }
+    const dock = page.elementLocator(host);
     await expect
-      .element(page.elementLocator(host).getByText(working.title, { exact: true }))
-      .toBeVisible();
-    expect(screen.container.textContent).not.toContain(working.title);
-    expect(screen.container.querySelector('[data-testid="sidebar-working-header"]')).toBeNull();
+      .element(dock.getByRole("button", { name: /^Working\s*1$/ }))
+      .toHaveAttribute("aria-expanded", "true");
+    await expect.element(dock.getByText(working.title, { exact: true })).toBeVisible();
+    for (const name of [/^Snoozed\s*1$/, /^Settled\s*1$/]) {
+      await expect
+        .element(dock.getByRole("button", { name }))
+        .toHaveAttribute("aria-expanded", "false");
+    }
+    expect(host.textContent).not.toContain(snoozed.title);
+    await userEvent.click(dock.getByRole("button", { name: /^Settled\s*1$/ }));
+    await expect.element(dock.getByText(settled.title, { exact: true })).toBeVisible();
+    for (const shelf of ["working", "snoozed", "settled"]) {
+      expect(screen.container.querySelector(`[data-sidebar-row="shelf:${shelf}"]`)).toBeNull();
+    }
+    for (const thread of [working, snoozed, settled]) {
+      expect(screen.container.textContent).not.toContain(thread.title);
+    }
 
-    await act(() => useWorkingDockStore.setState({ host: null, height: 0 }));
+    await act(() => useShelfDockStore.setState({ host: null, height: 0 }));
     expect(host.childElementCount).toBe(0);
     await expect.element(screen.getByText(working.title, { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(settled.title, { exact: true })).toBeVisible();
   });
 });

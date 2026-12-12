@@ -1,28 +1,28 @@
-import { useWorkingDockStore } from "../../workingDockStore";
+import { useShelfDockStore } from "../../shelfDockStore";
 import { observeResize } from "../../lib/observeResize";
 import { useChatCanvas } from "./ChatCanvasContext";
 import { THREAD_DETAILS_CARD_GAP } from "./threadDetailsCardLayout";
 
-function attachDockHost(element: HTMLDivElement) {
-  useWorkingDockStore.setState({ host: element, height: element.offsetHeight });
+function attachShelfDockHost(element: HTMLDivElement) {
+  useShelfDockStore.setState({ host: element, height: element.offsetHeight });
   const stopObserving = observeResize(element, () => {
-    useWorkingDockStore.setState({ height: element.offsetHeight });
+    useShelfDockStore.setState({ height: element.offsetHeight });
   });
   return () => {
     stopObserving();
-    if (useWorkingDockStore.getState().host === element) {
-      useWorkingDockStore.setState({ host: null, height: 0 });
+    if (useShelfDockStore.getState().host === element) {
+      useShelfDockStore.setState({ host: null, height: 0 });
     }
   };
 }
 
-export function WorkingDockHost() {
+export function ShelfDockHost() {
   const gutter = useChatCanvas()?.preferredDetailsCard ?? null;
   if (gutter === null) return null;
   return (
     <div
-      ref={attachDockHost}
-      data-working-dock-host
+      ref={attachShelfDockHost}
+      data-shelf-dock-host
       className="absolute z-20 flex max-h-[50%] flex-col"
       style={{ right: gutter.right, bottom: THREAD_DETAILS_CARD_GAP, width: gutter.width }}
     />

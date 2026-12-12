@@ -370,7 +370,7 @@ import {
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
-import { WorkingDockHost } from "./chat/WorkingDockHost";
+import { ShelfDockHost } from "./chat/ShelfDockHost";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
   offersWorkspaceModes,
@@ -3944,7 +3944,7 @@ export default function ChatView(props: ChatViewProps) {
             }}
             store={chatCanvasStore}
             rightPanelOpen={rightPanelOpen}
-            hostsWorkingDock={!embedded}
+            hostsShelfDock={!embedded}
             threadRef={detailsCardThread}
             preview={canvasPreview}
             detailsCardTopInset={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
@@ -4478,7 +4478,7 @@ export default function ChatView(props: ChatViewProps) {
                   onConfirm={handleSwitchCheckoutToThreadStable}
                 />
 
-                <WorkingDockHost />
+                <ShelfDockHost />
 
                 <ThreadDetailsPanel
                   anchor={threadPanelPopoverAnchorRef}
