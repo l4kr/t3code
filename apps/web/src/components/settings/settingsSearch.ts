@@ -695,6 +695,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("mic input audio device order priority preferred")],
   },
   {
+    id: "composer-voice-input",
+    title: msg("Microphone in composer"),
+    to: "/settings/voice",
+    searchTerms: [msg("speech voice dictation mic button hide show")],
+  },
+  {
     id: "dictation-shortcut-mode",
     title: msg("Dictation shortcut"),
     to: "/settings/voice",

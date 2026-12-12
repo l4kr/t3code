@@ -7,6 +7,7 @@ import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime
 import { AsyncResult } from "effect/reactivity";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import { serverEnvironment } from "../../state/server";
+import { showVoiceInputInComposerAtom } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomValue } from "@effect/atom-react";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
@@ -471,6 +472,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     props.interactionLocked === true || queuedEdit?.saving === true || voiceInput.blocksSubmission;
   const voicePresentation = resolveVoiceComposerPresentation(voiceInput.state, messages);
   const isRecordingDictation = voiceInput.state.phase === "recording";
+  const showsDictationButton =
+    useAtomValue(showVoiceInputInComposerAtom) || voiceInput.state.phase !== "idle";
   // The bars stand in for an empty draft until the transcript lands, so stopping never flashes the
   // placeholder. A draft that already had text stays readable, and its level floats above instead.
   const dictationCoversDraft =
@@ -1159,16 +1162,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   {compactControl}
                   {modelControl}
                 </Animated.View>
-                <ComposerDictationButton
-                  size={usesLargeControls ? "large" : "regular"}
-                  state={voiceInput.state}
-                  statusLabel={voicePresentation.statusLabel}
-                  isAvailable={voiceInput.isAvailable}
-                  disabled={isSubmissionLocked}
-                  onStart={voiceInput.start}
-                  onStop={voiceInput.stop}
-                  onCancel={voiceInput.cancel}
-                />
+                {showsDictationButton ? (
+                  <ComposerDictationButton
+                    size={usesLargeControls ? "large" : "regular"}
+                    state={voiceInput.state}
+                    statusLabel={voicePresentation.statusLabel}
+                    isAvailable={voiceInput.isAvailable}
+                    disabled={isSubmissionLocked}
+                    onStart={voiceInput.start}
+                    onStop={voiceInput.stop}
+                    onCancel={voiceInput.cancel}
+                  />
+                ) : null}
                 {showStopAction && !dictationOwnsSend ? (
                   <ComposerActionButton
                     size={usesLargeControls ? "large" : "regular"}

@@ -128,3 +128,9 @@ export const usageLimitsShowUsedAtom = Atom.make((get): boolean | null => {
   if (!AsyncResult.isSuccess(preferences) || preferences.waiting) return null;
   return preferences.value.usageLimitsShowUsed === true;
 });
+export const showVoiceInputInComposerAtom = Atom.make((get): boolean => {
+  const preferences = get(mobilePreferencesAtom);
+  return (
+    !AsyncResult.isSuccess(preferences) || preferences.value.showVoiceInputInComposer !== false
+  );
+});

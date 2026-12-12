@@ -101,6 +101,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`audio input`,
     msg({ context: "settings search keyword" })`preferred microphone`,
     msg({ context: "settings search keyword" })`microphone order`,
+    msg({ context: "settings search keyword" })`microphone in composer`,
     msg({ context: "settings search keyword" })`bluetooth`,
     msg({ context: "settings search keyword" })`read aloud`,
     msg({ context: "settings search keyword" })`text to speech`,

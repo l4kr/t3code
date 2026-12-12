@@ -21,7 +21,11 @@ import {
   type MicrophoneKind,
   microphoneEntryKey,
 } from "../../lib/microphonePriority";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import {
+  mobilePreferencesAtom,
+  saveMobilePreferences,
+  showVoiceInputInComposerAtom,
+} from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
@@ -44,6 +48,7 @@ import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActi
 import { SettingsDragHandle } from "./components/SettingsDragHandle";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import {
   deviceMicrophoneOrder,
   localVoiceTranscriberAtom,
@@ -248,6 +253,8 @@ export function SettingsVoiceRouteScreen() {
   const insets = useSafeAreaInsets();
   const { permission, request: requestPermission } = useMicrophonePermission();
   const destination = grant?.destination;
+  const showInComposer = useAtomValue(showVoiceInputInComposerAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
   const status = !destination ? (
     <VoiceStatusRow
       label={gt`On-device transcription`}
@@ -347,6 +354,15 @@ export function SettingsVoiceRouteScreen() {
             />
           </SettingsSection>
         ) : null}
+        <SettingsSection>
+          <SettingsSwitchRow
+            label={gt`Microphone in composer`}
+            value={showInComposer}
+            onValueChange={(value) => {
+              void savePreferences({ showVoiceInputInComposer: value });
+            }}
+          />
+        </SettingsSection>
         <SettingsSection>
           <ListRow
             icon="slider.horizontal.3"

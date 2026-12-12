@@ -1790,6 +1790,20 @@ export function VoiceSettingsPanel() {
             />
           }
         />
+        <SettingsRow
+          {...setting("composer-voice-input")}
+          title={gt`Microphone in composer`}
+          description={gt`The dictation shortcut works either way.`}
+          control={
+            <Switch
+              aria-label={gt`Microphone in composer`}
+              checked={settings.showVoiceInputInComposer}
+              onCheckedChange={(checked) =>
+                void updateClientSettings({ showVoiceInputInComposer: checked })
+              }
+            />
+          }
+        />
         <AdvancedSettings targetIds={advancedTargetIds} keepsState>
           <AdvancedGroup id="voice-input" title={gt`Microphone`}>
             <SettingsRow

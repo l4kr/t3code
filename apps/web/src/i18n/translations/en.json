@@ -23155,5 +23155,8 @@
   "020d18c320e5dd3f": "Move down",
   "f706aecb14cff5d5": ["Input: ", ["tokens"], ", ", ["cached"], " cached"],
   "4dfea773d58f15a8": ["Input: ", ["tokens"]],
-  "a9de1f058a7e1f55": ["Output: ", ["tokens"]]
+  "a9de1f058a7e1f55": ["Output: ", ["tokens"]],
+  "2bc039c8ae0240f0": "Microphone in composer",
+  "8270df5e1615d6cd": "speech voice dictation mic button hide show",
+  "b949fc70f7380083": "The dictation shortcut works either way."
 }

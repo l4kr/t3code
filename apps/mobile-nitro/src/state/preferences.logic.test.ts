@@ -13,6 +13,7 @@ describe("decodePreferences", () => {
     expect(DEFAULT_PREFERENCES.streamingHapticsEnabled).toBe(false);
     expect(decodePreferences(undefined)).toEqual(DEFAULT_PREFERENCES);
     expect(decodePreferences(JSON.stringify({})).streamingHapticsEnabled).toBe(false);
+    expect(decodePreferences(JSON.stringify({})).showVoiceInputInComposer).toBe(true);
     expect(decodePreferences("{not json")).toEqual(DEFAULT_PREFERENCES);
     expect(decodePreferences("[1,2]")).toEqual(DEFAULT_PREFERENCES);
   });
@@ -132,6 +133,7 @@ describe("decodePreferences", () => {
       microphones: [{ kind: "bluetooth", uid: "bt-1", name: "AirPods Pro" }, { kind: "builtIn" }],
       liveActivitiesEnabled: false,
       streamingHapticsEnabled: true,
+      showVoiceInputInComposer: false,
       usageLimitsShowUsed: true,
     } as const;
     expect(decodePreferences(encodePreferences(preferences))).toEqual(preferences);

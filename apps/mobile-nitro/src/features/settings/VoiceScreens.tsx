@@ -42,7 +42,12 @@ import { useLocale, useMessages } from "../../i18n/messages.ts";
 import { t3Platform } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
-import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
+import {
+  preferencesAtom,
+  preferencesLoadedAtom,
+  readPreferences,
+  savePreferences,
+} from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import {
@@ -76,7 +81,15 @@ import {
   rememberMicrophones,
 } from "../voice/microphonePriority.ts";
 import { deviceMicrophoneOrder, useLocalSpeechAvailable } from "../voice/voiceSession.ts";
-import { ActionRow, ChoiceRow, ConfirmRow, Note, SettingsPage, TextBlock } from "./controls.tsx";
+import {
+  ActionRow,
+  ChoiceRow,
+  ConfirmRow,
+  Note,
+  SettingsPage,
+  TextBlock,
+  ToggleRow,
+} from "./controls.tsx";
 
 const isDownloading = (model: EnvironmentSpeechModel) =>
   model.state === "downloading" || model.state === "verifying";
@@ -640,6 +653,11 @@ export function VoiceScreen() {
   const destination = grant?.destination ?? null;
   const grantEnvironmentId = grantEnvironment?.entry.target.environmentId ?? null;
   const grantLabel = grantEnvironment?.entry.target.label ?? "";
+  const showInComposer = useAtomValue(
+    preferencesAtom,
+    (preferences) => preferences.showVoiceInputInComposer,
+  );
+  const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
 
   return (
     <SettingsPage>
@@ -750,6 +768,17 @@ export function VoiceScreen() {
           />
         </GroupedSection>
       ) : null}
+
+      <GroupedSection>
+        <ToggleRow
+          title={m(msg("Microphone in composer"))}
+          value={showInComposer}
+          disabled={!preferencesLoaded}
+          onChange={(showVoiceInputInComposer) =>
+            void savePreferences({ showVoiceInputInComposer })
+          }
+        />
+      </GroupedSection>
 
       <GroupedSection>
         <GroupedRow

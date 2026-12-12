@@ -25097,5 +25097,8 @@
   "020d18c320e5dd3f": "Przenieś niżej",
   "f706aecb14cff5d5": ["Wejście: ", ["tokens"], ", ", ["cached"], " z pamięci podręcznej"],
   "4dfea773d58f15a8": ["Wejście: ", ["tokens"]],
-  "a9de1f058a7e1f55": ["Wyjście: ", ["tokens"]]
+  "a9de1f058a7e1f55": ["Wyjście: ", ["tokens"]],
+  "2bc039c8ae0240f0": "Microphone in composer",
+  "8270df5e1615d6cd": "speech voice dictation mic button hide show",
+  "b949fc70f7380083": "The dictation shortcut works either way."
 }

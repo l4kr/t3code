@@ -346,6 +346,7 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`transcription`,
             msg({ context: "settings search keyword" })`transcription model`,
             msg({ context: "settings search keyword" })`on-device`,
+            msg({ context: "settings search keyword" })`microphone in composer`,
           ],
           open: openPage("Voice"),
         },
