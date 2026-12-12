@@ -87,6 +87,7 @@ export function resolveThreadListV2ProviderStack(
 }
 
 export type ThreadListV2Status = ThreadListStatus;
+export type ThreadListView = "inbox" | "working" | "pullRequest" | "snoozed" | "settled";
 export type ThreadListV2SwipeAction = "archive" | "settle" | "unsettle" | "snooze" | "unsnooze";
 
 /**
@@ -728,8 +729,11 @@ export function buildThreadListV2Items(input: {
   readonly isListedSettled?: (thread: EnvironmentThreadShell) => boolean;
   /** Settled threads in scope that are not local (older settled threads not loaded). */
   readonly unloadedSettledCount?: number;
+  /** Any status but the inbox lists only that status's threads. */
+  readonly view?: ThreadListView;
 }): ThreadListV2Layout {
   const now = input.now;
+  const view = input.view ?? "inbox";
   const pending =
     input.pendingOrder == null
       ? null
@@ -761,13 +765,56 @@ export function buildThreadListV2Items(input: {
     inboxReturnAt: input.inboxReturnAt,
     sortSettled: sortSettledThreadsReusingLast,
   });
+  const selectedThreadKey = input.selectedThreadKey ?? null;
+  const shelves = deriveThreadListShelves({
+    workingThreads: partition.workingThreads,
+    pullRequestThreads: partition.pullRequestThreads,
+    snoozedThreads: partition.snoozedThreads,
+    settledThreads: partition.settledThreads,
+    workingShelfExpanded: view === "working" || input.workingShelfExpanded === true,
+    pullRequestShelfExpanded: view === "pullRequest" || input.pullRequestShelfExpanded === true,
+    snoozedShelfExpanded: view === "snoozed" || input.snoozedShelfExpanded === true,
+    settledShelfExpanded: view === "settled" || input.settledShelfExpanded !== false,
+    workingRouteThreadKey: selectedThreadKey,
+    parkedRouteThreadKey: selectedThreadKey,
+    settledLimit: input.settledLimit ?? Number.POSITIVE_INFINITY,
+    isListedSettled: input.isListedSettled,
+    unloadedSettledCount: input.unloadedSettledCount,
+  });
+  const counts = {
+    workingCount: shelves.workingCount,
+    pullRequestCount: shelves.pullRequestCount,
+    snoozedCount: shelves.snoozedCount,
+    settledCount: shelves.settledCount,
+  };
+  const noShelfHeaders = {
+    workingShelfHeaderIndex: null,
+    pullRequestShelfHeaderIndex: null,
+    snoozedShelfHeaderIndex: null,
+    settledShelfHeaderIndex: null,
+  };
+  const viewThreads =
+    view === "working"
+      ? partition.workingThreads
+      : view === "pullRequest"
+        ? partition.pullRequestThreads
+        : view === "snoozed"
+          ? partition.snoozedThreads
+          : view === "settled"
+            ? partition.settledThreads
+            : null;
 
   if (foldSearchQuery(input.searchQuery).length > 0) {
     // Searching lists every match by rank across shelves, as the palette and
     // the web sidebar do, then threads listed for their messages in the
     // server's order. Each row keeps its shelf's look.
+    const inView = viewThreads === null ? null : new Set(viewThreads);
     const { titleMatches, contentMatches } = searchThreadList(
-      filterSearchableThreads(partition.searchableThreads),
+      filterSearchableThreads(
+        inView === null
+          ? partition.searchableThreads
+          : partition.searchableThreads.filter((thread) => inView.has(thread)),
+      ),
       input.searchQuery,
       input.matchedThreadKeys,
       Date.parse(now),
@@ -806,16 +853,39 @@ export function buildThreadListV2Items(input: {
       })),
       hiddenSettledCount: 0,
       listedSettledThreads: [],
-      workingCount: 0,
-      workingShelfHeaderIndex: null,
-      pullRequestCount: 0,
-      pullRequestShelfHeaderIndex: null,
-      snoozedCount: 0,
-      snoozedShelfHeaderIndex: null,
-      settledCount: 0,
-      settledShelfHeaderIndex: null,
+      ...counts,
+      ...noShelfHeaders,
       nextSnoozeWakeAt: partition.nextSnoozeWakeAt,
       contentOnlyThreadKeys,
+    };
+  }
+
+  if (view !== "inbox") {
+    const slim = view === "snoozed" || view === "settled";
+    const listed =
+      view === "working"
+        ? shelves.visibleWorkingThreads
+        : view === "pullRequest"
+          ? shelves.visiblePullRequestThreads
+          : view === "snoozed"
+            ? shelves.visibleSnoozedThreads
+            : shelves.renderedSettledThreads;
+    return {
+      items: listed.map((thread, index) => ({
+        thread,
+        variant: slim ? "slim" : "card",
+        snoozed: view === "snoozed",
+        pinned: false,
+        wokeAt: slim ? null : resolveThreadListV2WokeAt(thread, { now }),
+        isLast: index === listed.length - 1,
+      })),
+      projectFolders: null,
+      hiddenSettledCount: view === "settled" ? shelves.hiddenSettledCount : 0,
+      listedSettledThreads: shelves.listedSettledThreads,
+      ...counts,
+      ...noShelfHeaders,
+      nextSnoozeWakeAt: partition.nextSnoozeWakeAt,
+      contentOnlyThreadKeys: new Set<string>(),
     };
   }
 
@@ -830,22 +900,6 @@ export function buildThreadListV2Items(input: {
           applyPendingThreadOrder(partition.activeThreads, "active", pending),
           true,
         );
-  const selectedThreadKey = input.selectedThreadKey ?? null;
-  const shelves = deriveThreadListShelves({
-    workingThreads: partition.workingThreads,
-    pullRequestThreads: partition.pullRequestThreads,
-    snoozedThreads: partition.snoozedThreads,
-    settledThreads: partition.settledThreads,
-    workingShelfExpanded: input.workingShelfExpanded === true,
-    pullRequestShelfExpanded: input.pullRequestShelfExpanded === true,
-    snoozedShelfExpanded: input.snoozedShelfExpanded === true,
-    settledShelfExpanded: input.settledShelfExpanded !== false,
-    workingRouteThreadKey: selectedThreadKey,
-    parkedRouteThreadKey: selectedThreadKey,
-    settledLimit: input.settledLimit ?? Number.POSITIVE_INFINITY,
-    isListedSettled: input.isListedSettled,
-    unloadedSettledCount: input.unloadedSettledCount,
-  });
 
   const items: ThreadListV2Item[] = [];
   const orderedPinnedGroups = threadGroupRows(orderedPinned);

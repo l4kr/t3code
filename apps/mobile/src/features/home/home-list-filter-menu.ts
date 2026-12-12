@@ -7,8 +7,11 @@ import { msg } from "gt-react-native";
 
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
+import type { AppSymbolName } from "../../components/ui/AppSymbol";
 import { m, type MessageResolver } from "../../i18n/messages";
 import type { WorkspaceEnvironment } from "../../state/workspaceModel";
+import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
+import type { ThreadListView } from "../threads/threadListV2";
 
 export interface HomeListFilterMenuEnvironment {
   readonly environmentId: EnvironmentId;
@@ -42,6 +45,54 @@ export function homeListFilterEnvironments(
 export interface HomeListFilterMenuProject {
   readonly key: string;
   readonly label: string;
+}
+
+export type ThreadListViewCounts = Readonly<Record<Exclude<ThreadListView, "inbox">, number>>;
+
+export interface ThreadListSection {
+  readonly view: Exclude<ThreadListView, "inbox">;
+  readonly title: string;
+  readonly icon: AppSymbolName;
+  readonly count: number;
+}
+
+const SECTIONS = [
+  {
+    view: "working",
+    icon: "circle.dashed",
+    label: msg({ context: "thread list section" })`Working`,
+  },
+  {
+    view: "pullRequest",
+    icon: PullRequestGlyph.pullRequest,
+    label: msg({ context: "thread list section" })`Awaiting PR`,
+  },
+  { view: "snoozed", icon: "moon", label: msg({ context: "thread list section" })`Snoozed` },
+  {
+    view: "settled",
+    icon: "checkmark.circle",
+    label: msg({ context: "thread list section" })`Settled`,
+  },
+] as const;
+
+/** Each section that holds a thread or is the one on screen. */
+export function threadListSections(
+  counts: ThreadListViewCounts,
+  current: ThreadListView,
+  resolve: MessageResolver = m,
+): ReadonlyArray<ThreadListSection> {
+  return SECTIONS.flatMap((section) =>
+    counts[section.view] > 0 || section.view === current
+      ? [
+          {
+            view: section.view,
+            title: resolve(section.label),
+            icon: section.icon,
+            count: counts[section.view],
+          },
+        ]
+      : [],
+  );
 }
 
 export function buildHomeListFilterMenuItems(

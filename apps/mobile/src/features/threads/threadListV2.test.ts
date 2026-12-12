@@ -1469,6 +1469,75 @@ describe("Working section beta", () => {
       "settled",
     ]);
   });
+
+  describe("status views", () => {
+    const statusThreads = [
+      makeThread({ id: ThreadId.make("active"), title: "release notes active" }),
+      makeThread({ id: ThreadId.make("working"), title: "working", runtime: running }),
+      withPullRequest("awaiting", "open"),
+      makeThread({
+        id: ThreadId.make("snoozed"),
+        title: "snoozed",
+        snoozedUntil: "2026-06-03T09:00:00.000Z",
+        snoozedAt: "2026-06-01T12:00:00.000Z",
+      }),
+      makeThread({
+        id: ThreadId.make("settled-new"),
+        title: "release notes settled",
+        settledOverride: "settled",
+        settledAt: NOW,
+      }),
+      makeThread({
+        id: ThreadId.make("settled-old"),
+        title: "settled-old",
+        settledOverride: "settled",
+        settledAt: "2026-06-01T00:00:00.000Z",
+      }),
+    ];
+    const view = (input: Partial<Parameters<typeof buildThreadListV2Items>[0]>) =>
+      build({ threads: statusThreads, settledShelfExpanded: false, ...input });
+
+    it("lists only the chosen status's threads, even while its section is folded", () => {
+      expect(ids(view({ view: "working" }))).toEqual(["working"]);
+      expect(ids(view({ view: "pullRequest" }))).toEqual(["awaiting"]);
+      expect(ids(view({ view: "snoozed" }))).toEqual(["snoozed"]);
+      expect(ids(view({ view: "settled" }))).toEqual(["settled-new", "settled-old"]);
+      expect(ids(view({ view: "inbox" }))).toEqual(["active"]);
+    });
+
+    it("shows no section headers inside a status, and keeps every status's count", () => {
+      const snoozed = view({ view: "snoozed" });
+      expect(snoozed.items[0]).toMatchObject({ variant: "slim", snoozed: true });
+      expect(snoozed).toMatchObject({
+        workingShelfHeaderIndex: null,
+        pullRequestShelfHeaderIndex: null,
+        snoozedShelfHeaderIndex: null,
+        settledShelfHeaderIndex: null,
+        workingCount: 1,
+        pullRequestCount: 1,
+        snoozedCount: 1,
+        settledCount: 2,
+      });
+      expect(view({ view: "working" }).items[0]).toMatchObject({ variant: "card" });
+    });
+
+    it("pages Settled and lists no unsent tasks or inbox rows around it", () => {
+      const settled = view({ view: "settled", settledLimit: 1 });
+      expect(ids(settled)).toEqual(["settled-new"]);
+      expect(settled.hiddenSettledCount).toBe(1);
+      const items = buildThreadListV2ListItems({ items: settled.items, pendingTasks: [] });
+      expect(items.map((item) => item.type)).toEqual(["v2-thread"]);
+    });
+
+    it("searches within the chosen status, and across all of them from the inbox", () => {
+      expect(ids(view({ view: "settled", searchQuery: "release notes" }))).toEqual(["settled-new"]);
+      expect([...ids(view({ view: "inbox", searchQuery: "release notes" }))].sort()).toEqual([
+        "active",
+        "settled-new",
+      ]);
+      expect(view({ view: "settled", searchQuery: "release notes" }).settledCount).toBe(2);
+    });
+  });
 });
 
 describe("thread list search filtering and multi-environment metadata", () => {

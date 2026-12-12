@@ -13306,6 +13306,10 @@
   "ef26178bd63b5b75": "Réduit les fils en cours.",
   "59f956b4745a8a17": "Développe les fils en cours.",
   "bb384a9a49984d36": "Awaiting PR",
+  "e910e50e1ade50df": "Rien en cours",
+  "970b96f83b783643": "Aucun fil en attente d’une pull request",
+  "cf9421aa64c951cd": "Aucun fil reporté",
+  "95247b38b187d4cf": "Aucun fil clos",
   "ccf098106ca56c78": [
     [
       "count",

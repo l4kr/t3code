@@ -97,6 +97,7 @@ import {
   THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
   type ThreadListV2ListItem,
+  type ThreadListView,
 } from "../threads/threadListV2";
 import {
   insertThreadListShelfSpacer,
@@ -107,6 +108,7 @@ import {
 import { useThreadListScrollAnchor } from "../threads/thread-list-scroll-anchor";
 import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-shelf-preferences";
 import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
+import { ThreadListSectionBar } from "./ThreadListSectionPills";
 import {
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
@@ -157,6 +159,8 @@ interface HomeScreenProps {
   readonly onSearchQueryChange: (query: string) => void;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onProjectChange: (projectKey: string | null) => void;
+  readonly view: ThreadListView;
+  readonly onViewChange: (view: ThreadListView) => void;
   readonly onAddConnection: () => void;
   readonly onOpenSettings: () => void;
   readonly onStartNewTask: () => void;
@@ -460,7 +464,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const [settledVisibleCount, setSettledVisibleCount] = useState(
     THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   );
-  const settledResetKey = `${props.selectedEnvironmentId ?? "all"}:${v2ProjectScopeKey ?? "all"}:${props.searchQuery.trim()}`;
+  const settledResetKey = `${props.selectedEnvironmentId ?? "all"}:${v2ProjectScopeKey ?? "all"}:${props.view}:${props.searchQuery.trim()}`;
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
   if (lastSettledResetKey !== settledResetKey) {
     setLastSettledResetKey(settledResetKey);
@@ -548,6 +552,7 @@ export function HomeScreen(props: HomeScreenProps) {
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
+    view: props.view,
   });
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
@@ -569,6 +574,16 @@ export function HomeScreen(props: HomeScreenProps) {
   );
   const hasVisibleThreads = visibleThreads.length > 0;
   const { onHasSelectableThreadsChange } = props;
+  const { workingCount, pullRequestCount, snoozedCount, settledCount } = threadListV2Layout;
+  const viewCounts = useMemo(
+    () => ({
+      working: workingCount,
+      pullRequest: pullRequestCount,
+      snoozed: snoozedCount,
+      settled: settledCount,
+    }),
+    [workingCount, pullRequestCount, snoozedCount, settledCount],
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors filtered visible thread availability up to HomeRouteScreen's Android header filter menu
   useEffect(() => {
     onHasSelectableThreadsChange?.(hasVisibleThreads);
@@ -640,7 +655,7 @@ export function HomeScreen(props: HomeScreenProps) {
       activeNewTask === null &&
       shelfPreferencesLoaded,
     props.selectedEnvironmentId,
-    v2ScopedProjectGroup?.key ?? null,
+    `${props.view}:${v2ScopedProjectGroup?.key ?? ""}`,
     () => listRef.current?.getState(),
   );
   useThreadJumpShortcuts(threadListV2Items, selectThread, props.onSelectPendingTask);
@@ -942,7 +957,22 @@ export function HomeScreen(props: HomeScreenProps) {
     );
   }
 
-  const listHeader = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
+  const androidSectionBar =
+    Platform.OS === "android" ? (
+      <ThreadListSectionBar
+        view={props.view}
+        counts={viewCounts}
+        onViewChange={props.onViewChange}
+        inset={12}
+      />
+    ) : null;
+  const listHeader =
+    Platform.OS === "ios" ? undefined : (
+      <>
+        <HomeTopContentSpacer />
+        {androidSectionBar}
+      </>
+    );
 
   const v2ListHeader = (
     <>
@@ -966,6 +996,9 @@ export function HomeScreen(props: HomeScreenProps) {
           selectedProjectKey={props.selectedProjectKey}
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
+          view={props.view}
+          viewCounts={viewCounts}
+          onViewChange={props.onViewChange}
           selectionActive={selectionMode}
           onToggleSelectionMode={
             visibleThreads.length > 0 || selectionMode
@@ -996,6 +1029,19 @@ export function HomeScreen(props: HomeScreenProps) {
         detail={gt`No threads matching "${{ query: props.searchQuery }}".`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
+    ) : props.view !== "inbox" ? (
+      <EmptyState
+        title={
+          props.view === "working"
+            ? gt`Nothing working`
+            : props.view === "pullRequest"
+              ? gt`No threads awaiting a pull request`
+              : props.view === "snoozed"
+                ? gt`No snoozed threads`
+                : gt`No settled threads`
+        }
+        variant={Platform.OS === "android" ? "plain" : undefined}
+      />
     ) : v2ScopedProjectGroup !== null ? (
       <EmptyState
         title={gt`No threads in ${{ name: v2ScopedProjectGroup.title }}`}
@@ -1020,6 +1066,8 @@ export function HomeScreen(props: HomeScreenProps) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">
+          <HomeTopContentSpacer />
+          {androidSectionBar}
           <View
             className="flex-1 items-center justify-center px-4"
             style={{ paddingBottom: insets.bottom }}
@@ -1070,7 +1118,8 @@ export function HomeScreen(props: HomeScreenProps) {
                 // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
                 ListHeaderComponentStyle={{ zIndex: 1 }}
                 ListFooterComponent={
-                  settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
+                  (settledShelfExpanded || props.view === "settled") &&
+                  threadListV2Layout.hiddenSettledCount > 0 ? (
                     <ThreadListV2ShowMoreRow
                       pane={sidebarSurface ? "sidebar" : "screen"}
                       hiddenCount={threadListV2Layout.hiddenSettledCount}
