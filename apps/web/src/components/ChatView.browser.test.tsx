@@ -566,6 +566,7 @@ it("/side sends the draft's attachments and context, and keeps them when it does
     1,
   );
 
+  await userEvent.keyboard("{Escape}");
   // A reply alone is enough to send.
   await page.getByRole("button", { name: "Reply to this response" }).first().click();
   await userEvent.click(editor);
@@ -580,6 +581,7 @@ it("/side sends the draft's attachments and context, and keeps them when it does
     2,
   );
 
+  await userEvent.keyboard("{Escape}");
   // A failed start puts the message back after the draft typed meanwhile.
   holdFork = true;
   await sendImageToSideChat();
