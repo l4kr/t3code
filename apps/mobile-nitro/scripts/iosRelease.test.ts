@@ -4,11 +4,17 @@ import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { ipaProblems, nextBuildNumber, type IpaBundle } from "./badAppleRelease.ts";
+import { buildNumber, ipaProblems, type IpaBundle } from "./iosRelease.ts";
 
-const prefix = "net.genoslab.t3code";
+const prefix = "com.l4kr.t3code";
 const team = "9PLQMFXJH4";
-const expected = { prefix, team, version: "1.0.0", build: "12" };
+const expected = {
+  prefix,
+  team,
+  version: "1.0.0",
+  build: "12",
+  suffixes: { share: "sharing", widget: "widgets" },
+};
 
 const bundle = (
   overrides: Partial<IpaBundle> & Pick<IpaBundle, "path" | "bundleId">,
@@ -28,39 +34,27 @@ const signedIpa = (): IpaBundle[] => [
     entitlements: {
       "keychain-access-groups": [`${team}.${prefix}`],
       "com.apple.security.application-groups": [`group.${prefix}`],
-      "aps-environment": "development",
+      "aps-environment": "production",
     },
   }),
   bundle({
     path: "Payload/ReactNitro.app/PlugIns/ReactNitroShare.appex",
-    bundleId: `${prefix}.share`,
+    bundleId: `${prefix}.sharing`,
   }),
   bundle({
     path: "Payload/ReactNitro.app/PlugIns/ReactNitroWidgets.appex",
-    bundleId: `${prefix}.widget`,
+    bundleId: `${prefix}.widgets`,
   }),
 ];
 
-describe("shipping a new version makes Update appear in SideStore", () => {
-  it("numbers the build after the newest one Bad Apple serves", () => {
-    const source = {
-      apps: [
-        { bundleIdentifier: "net.genoslab.synthamp", versions: [{ buildVersion: "90" }] },
-        {
-          bundleIdentifier: prefix,
-          versions: [{ buildVersion: "11" }, { buildVersion: "9" }],
-        },
-      ],
-    };
-    expect(nextBuildNumber(source, prefix, 1)).toBe(12);
-  });
-
-  it("starts above the build the project already carries when Bad Apple has none", () => {
-    expect(nextBuildNumber({ apps: [] }, prefix, 47)).toBe(48);
+describe("each release installs as an update", () => {
+  it("numbers the build from the UTC time so every release is newer", () => {
+    expect(buildNumber(new Date("2026-12-12T21:07:05Z"))).toBe("20261212.210705");
+    expect(buildNumber(new Date("2026-12-13T00:00:09Z"))).toBe("20261213.9");
   });
 });
 
-describe("the Bad Apple install keeps notifications, the share extension and the widget", () => {
+describe("the ad hoc install keeps notifications, the share extension and the widget", () => {
   it("accepts an IPA signed by the team with every bundle in the shared group", () => {
     expect(ipaProblems(signedIpa(), expected)).toEqual([]);
   });
@@ -69,11 +63,11 @@ describe("the Bad Apple install keeps notifications, the share extension and the
     const ipa = signedIpa();
     ipa[2] = bundle({
       path: "Payload/ReactNitro.app/PlugIns/ReactNitroWidgets.appex",
-      bundleId: `${prefix}.widget`,
+      bundleId: `${prefix}.widgets`,
       entitlements: {},
     });
     expect(ipaProblems(ipa, expected)).toEqual([
-      "ReactNitroWidgets.appex is not in group.net.genoslab.t3code",
+      "ReactNitroWidgets.appex is not in group.com.l4kr.t3code",
     ]);
   });
 
@@ -90,6 +84,17 @@ describe("the Bad Apple install keeps notifications, the share extension and the
     expect(ipaProblems(ipa, expected)).toEqual(["ReactNitro.app cannot receive notifications"]);
   });
 
+  it("refuses an IPA whose notifications would go to the sandbox", () => {
+    const ipa = signedIpa();
+    ipa[0] = {
+      ...ipa[0]!,
+      entitlements: { ...ipa[0]!.entitlements, "aps-environment": "development" },
+    };
+    expect(ipaProblems(ipa, expected)).toEqual([
+      "ReactNitro.app sends notifications to development, not production",
+    ]);
+  });
+
   it("refuses an IPA signed by another team or under the upstream bundle IDs", () => {
     const ipa = signedIpa().map((entry) => ({
       ...entry,
@@ -103,10 +108,10 @@ describe("the Bad Apple install keeps notifications, the share extension and the
       },
     };
     expect(ipaProblems(ipa, expected)).toEqual([
-      "ReactNitro.app is com.t3tools.nitrotrial, not net.genoslab.t3code",
+      "ReactNitro.app is com.t3tools.nitrotrial, not com.l4kr.t3code",
       "ReactNitro.app is signed for ARK85ZXQ4Z, not 9PLQMFXJH4",
-      "ReactNitroShare.appex is com.t3tools.nitrotrial.share, not net.genoslab.t3code.share",
-      "ReactNitroWidgets.appex is com.t3tools.nitrotrial.widget, not net.genoslab.t3code.widget",
+      "ReactNitroShare.appex is com.t3tools.nitrotrial.sharing, not com.l4kr.t3code.sharing",
+      "ReactNitroWidgets.appex is com.t3tools.nitrotrial.widgets, not com.l4kr.t3code.widgets",
     ]);
   });
 

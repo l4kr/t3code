@@ -17,35 +17,30 @@ export interface ExpectedIpa {
   readonly team: string;
   readonly version: string;
   readonly build: string;
+  readonly suffixes: { readonly share: string; readonly widget: string };
 }
 
-const EXTENSIONS = [
-  { name: "ReactNitroShare.appex", suffix: ".share" },
-  { name: "ReactNitroWidgets.appex", suffix: ".widget" },
-] as const;
-
-export function nextBuildNumber(source: unknown, bundleId: string, floor: number): number {
-  const apps = (source as { apps?: ReadonlyArray<unknown> } | null)?.apps ?? [];
-  const builds = apps
-    .filter(
-      (app): app is { versions?: ReadonlyArray<{ buildVersion?: unknown }> } =>
-        (app as { bundleIdentifier?: unknown }).bundleIdentifier === bundleId,
-    )
-    .flatMap((app) => app.versions ?? [])
-    .map((version) => Number.parseInt(String(version.buildVersion), 10))
-    .filter(Number.isFinite);
-  return Math.max(floor, ...builds) + 1;
+export function buildNumber(now: Date): string {
+  const iso = now.toISOString();
+  const day = iso.slice(0, 10).replaceAll("-", "");
+  const time = Number.parseInt(iso.slice(11, 19).replaceAll(":", ""), 10);
+  return `${day}.${time}`;
 }
 
 export function ipaProblems(bundles: ReadonlyArray<IpaBundle>, expected: ExpectedIpa): string[] {
   const group = `group.${expected.prefix}`;
   const wanted = [
     { name: "ReactNitro.app", bundleId: expected.prefix, push: true },
-    ...EXTENSIONS.map((extension) => ({
-      name: extension.name,
-      bundleId: `${expected.prefix}${extension.suffix}`,
+    {
+      name: "ReactNitroShare.appex",
+      bundleId: `${expected.prefix}.${expected.suffixes.share}`,
       push: false,
-    })),
+    },
+    {
+      name: "ReactNitroWidgets.appex",
+      bundleId: `${expected.prefix}.${expected.suffixes.widget}`,
+      push: false,
+    },
   ];
   return wanted.flatMap((target) => {
     const found = bundles.find((entry) => NodePath.basename(entry.path) === target.name);
@@ -62,8 +57,11 @@ export function ipaProblems(bundles: ReadonlyArray<IpaBundle>, expected: Expecte
     const groups = found.entitlements["com.apple.security.application-groups"];
     if (!Array.isArray(groups) || !groups.includes(group))
       problems.push(`${target.name} is not in ${group}`);
-    if (target.push && typeof found.entitlements["aps-environment"] !== "string")
+    const aps = found.entitlements["aps-environment"];
+    if (target.push && typeof aps !== "string")
       problems.push(`${target.name} cannot receive notifications`);
+    else if (target.push && aps !== "production")
+      problems.push(`${target.name} sends notifications to ${String(aps)}, not production`);
     if (found.version !== expected.version || found.build !== expected.build)
       problems.push(
         `${target.name} is build ${found.version} (${found.build}), not ${expected.version} (${expected.build})`,
@@ -133,24 +131,36 @@ function projectSetting(pbxproj: string, name: string): string {
   return match[1]!.replaceAll('"', "").trim();
 }
 
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", `'\\''`)}'`;
+function appStoreConnectKey(): { id: string; issuer: string; path: string } {
+  const home = process.env.HOME ?? "";
+  const envFile = NodePath.join(home, ".appstoreconnect", "t3code.env");
+  const fromFile = (name: string) =>
+    NodeFS.existsSync(envFile)
+      ? new RegExp(`^\\s*(?:export\\s+)?${name}=["']?([^"'\\s]+)`, "m").exec(
+          NodeFS.readFileSync(envFile, "utf8"),
+        )?.[1]
+      : undefined;
+  const id = process.env.ASC_KEY_ID ?? fromFile("ASC_KEY_ID");
+  const issuer = process.env.ASC_ISSUER_ID ?? fromFile("ASC_ISSUER_ID");
+  if (!id || !issuer)
+    throw new Error(`Set ASC_KEY_ID and ASC_ISSUER_ID, or put them in ${envFile}.`);
+  const path = NodePath.join(home, ".appstoreconnect", "private_keys", `AuthKey_${id}.p8`);
+  if (!NodeFS.existsSync(path)) throw new Error(`${path} is missing.`);
+  return { id, issuer, path };
 }
 
-async function main() {
-  const argv = process.argv.slice(2);
-  const dryRun = argv.includes("--dry-run");
-  const notesIndex = argv.indexOf("--notes");
-  const notes = notesIndex === -1 ? undefined : argv[notesIndex + 1];
-  if (!dryRun && !notes) throw new Error('Pass --notes "What changed", or --dry-run.');
-
+function main() {
   const appRoot = NodePath.resolve(import.meta.dirname, "..");
   const repoRoot = NodePath.resolve(appRoot, "../..");
-  const prefix = process.env.T3_BUNDLE_ID_PREFIX ?? "net.genoslab.t3code";
+  const prefix = process.env.T3_BUNDLE_ID_PREFIX ?? "com.l4kr.t3code";
+  const suffixes = {
+    share: process.env.T3_SHARE_BUNDLE_SUFFIX ?? "sharing",
+    widget: process.env.T3_WIDGET_BUNDLE_SUFFIX ?? "widgets",
+  };
   const team = process.env.APPLE_TEAM_ID ?? "9PLQMFXJH4";
-  const sourceUrl = process.env.BAD_APPLE_SOURCE ?? "https://badapple.herta.genoslab.net/apps.json";
-  const publishHost = process.env.BAD_APPLE_PUBLISH_HOST ?? "badapple-publish";
-  const workDir = NodePath.join(appRoot, ".nitro", "bad-apple");
+  const key = appStoreConnectKey();
+  const workDir = NodePath.join(appRoot, ".nitro", "ios-release");
+  NodeFS.rmSync(workDir, { recursive: true, force: true });
   NodeFS.mkdirSync(workDir, { recursive: true });
 
   const pbxproj = NodeFS.readFileSync(
@@ -158,19 +168,12 @@ async function main() {
     "utf8",
   );
   const version = process.env.T3_MARKETING_VERSION ?? projectSetting(pbxproj, "MARKETING_VERSION");
-  const source = await fetch(sourceUrl).then((response) => {
-    if (!response.ok) throw new Error(`${sourceUrl} answered ${response.status}`);
-    return response.json();
-  });
-  const build = String(
-    nextBuildNumber(source, prefix, Number(projectSetting(pbxproj, "CURRENT_PROJECT_VERSION"))),
-  );
+  const build = buildNumber(new Date());
   console.log(`Building ${prefix} ${version} (${build}) for team ${team}`);
 
   run("vp", ["run", "--filter", "@t3tools/mobile-nitro", "prepare:native"], { cwd: repoRoot });
 
   const archive = NodePath.join(workDir, "ReactNitro.xcarchive");
-  NodeFS.rmSync(archive, { recursive: true, force: true });
   run(
     "xcodebuild",
     [
@@ -197,6 +200,8 @@ async function main() {
       `DEVELOPMENT_TEAM=${team}`,
       `AppIdentifierPrefix=${team}.`,
       `T3_BUNDLE_ID_PREFIX=${prefix}`,
+      `T3_SHARE_BUNDLE_SUFFIX=${suffixes.share}`,
+      `T3_WIDGET_BUNDLE_SUFFIX=${suffixes.widget}`,
       `APP_DISPLAY_NAME=${process.env.T3_DISPLAY_NAME ?? "T3 Code"}`,
       `MARKETING_VERSION=${version}`,
       `CURRENT_PROJECT_VERSION=${build}`,
@@ -204,31 +209,57 @@ async function main() {
     { cwd: repoRoot },
   );
 
-  const staging = NodePath.join(workDir, "ipa");
-  NodeFS.rmSync(staging, { recursive: true, force: true });
-  NodeFS.mkdirSync(NodePath.join(staging, "Payload"), { recursive: true });
-  run("ditto", [
-    NodePath.join(archive, "Products/Applications/ReactNitro.app"),
-    NodePath.join(staging, "Payload/ReactNitro.app"),
+  const options = NodePath.join(workDir, "ExportOptions.plist");
+  run("plutil", ["-create", "xml1", options]);
+  for (const [name, value] of [
+    ["method", "release-testing"],
+    ["destination", "export"],
+    ["teamID", team],
+    ["signingStyle", "automatic"],
+  ] as const) {
+    run("plutil", ["-insert", name, "-string", value, options]);
+  }
+  const exportDir = NodePath.join(workDir, "export");
+  run("xcodebuild", [
+    "-exportArchive",
+    "-archivePath",
+    archive,
+    "-exportPath",
+    exportDir,
+    "-exportOptionsPlist",
+    options,
+    "-allowProvisioningUpdates",
+    "-authenticationKeyPath",
+    key.path,
+    "-authenticationKeyID",
+    key.id,
+    "-authenticationKeyIssuerID",
+    key.issuer,
   ]);
+  const exported = NodeFS.readdirSync(exportDir).find((name) => name.endsWith(".ipa"));
+  if (!exported) throw new Error(`No IPA in ${exportDir}`);
   const ipa = NodePath.join(workDir, `T3Code-${version}-${build}.ipa`);
-  NodeFS.rmSync(ipa, { force: true });
-  run("ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", "Payload", ipa], { cwd: staging });
+  NodeFS.renameSync(NodePath.join(exportDir, exported), ipa);
 
-  const problems = ipaProblems(readIpa(ipa, workDir), { prefix, team, version, build });
-  if (problems.length > 0) throw new Error(`The IPA is not shippable:\n${problems.join("\n")}`);
-  console.log(`Verified ${ipa}`);
-  if (dryRun) return;
-
-  run("ssh", [publishHost, `sidestore-publish --notes ${shellQuote(notes!)}`], {
-    stdio: [NodeFS.openSync(ipa, "r"), "inherit", "inherit"],
+  const problems = ipaProblems(readIpa(ipa, workDir), {
+    prefix,
+    team,
+    version,
+    build,
+    suffixes,
   });
-  console.log(`Published ${prefix} ${version} (${build}) to Bad Apple`);
+  if (problems.length > 0) throw new Error(`The IPA is not shippable:\n${problems.join("\n")}`);
+
+  const dsyms = NodePath.join(workDir, `T3Code-${version}-${build}-dSYMs.zip`);
+  run("ditto", ["-c", "-k", "--keepParent", NodePath.join(archive, "dSYMs"), dsyms]);
+  console.log(`Verified ${ipa}\nDebug symbols ${dsyms}`);
 }
 
 if (process.argv[1] === NodeURL.fileURLToPath(import.meta.url)) {
-  main().catch((error: unknown) => {
+  try {
+    main();
+  } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);
-  });
+  }
 }

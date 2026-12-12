@@ -13,7 +13,7 @@
     "provider-icons": "node scripts/provider-icons.ts",
     "source-control-icons": "node scripts/source-control-icons.ts",
     "preview-stream": "node scripts/preview-stream.ts",
-    "release:bad-apple": "node scripts/badAppleRelease.ts"
+    "release:ios": "node scripts/iosRelease.ts"
   },
   "dependencies": {
     "@effect/atom-react": "catalog:",
