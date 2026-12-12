@@ -1,4 +1,5 @@
 public import Foundation
+internal import L4krKit
 internal import NitroModules
 public import UIKit
 public import UserNotifications
@@ -28,6 +29,9 @@ public final class T3AppEvents: NSObject, UNUserNotificationCenterDelegate, @unc
   }
 
   public func open(_ url: URL) {
+    if url.scheme == "l4kr-t3code" && url.host == "crash-test" {
+      L4kr.crashForTesting()
+    }
     if url.host == "incoming-share" {
       notifyIncomingShare()
       return

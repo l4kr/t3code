@@ -61,6 +61,8 @@ export declare class T3Platform extends HybridObject {
   /** Marks when the Chats screen has submitted its first fully live shell to native UI. */
   markLiveThreadShellSubmitted(): void;
 
+  recordJSError(name: string, message: string, stack: string, fatal: boolean): void;
+
   /** Consumes a completed cold-start GET prefetch synchronously if it already finished. */
   takePrefetchedGetSync(url: string): PrefetchedHttpResponse | undefined;
 

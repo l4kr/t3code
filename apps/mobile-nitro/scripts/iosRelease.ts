@@ -9,6 +9,7 @@ export interface IpaBundle {
   readonly bundleId: string;
   readonly version: string;
   readonly build: string;
+  readonly urlSchemes: ReadonlyArray<string>;
   readonly entitlements: Record<string, unknown>;
 }
 
@@ -25,6 +26,29 @@ export function buildNumber(now: Date): string {
   const day = iso.slice(0, 10).replaceAll("-", "");
   const time = Number.parseInt(iso.slice(11, 19).replaceAll(":", ""), 10);
   return `${day}.${time}`;
+}
+
+const L4KR_KEYCHAIN_GROUP = "net.genoslab.l4kr";
+const L4KR_URL_SCHEME = "l4kr-t3code";
+
+export function releaseVersion(tag: string): string {
+  const match = /^v(\d+\.\d+\.\d+)(?:-[\w.]+)?$/.exec(tag);
+  if (!match) throw new Error(`${tag} is not a vX.Y.Z release tag`);
+  return match[1]!;
+}
+
+export function releaseAssets(version: string) {
+  return { ipa: `T3-Code-${version}-iOS.ipa`, dsyms: `T3-Code-${version}-iOS-dSYMs.zip` };
+}
+
+export function dsymZipProblems(entries: ReadonlyArray<string>): string[] {
+  const tops = [...new Set(entries.map((entry) => entry.split("/")[0]!))];
+  return [
+    ...tops
+      .filter((top) => top.startsWith("._") || !top.endsWith(".dSYM"))
+      .map((top) => `${top} is not a dSYM`),
+    ...(tops.includes("ReactNitro.app.dSYM") ? [] : ["ReactNitro.app.dSYM is missing"]),
+  ];
 }
 
 export function ipaProblems(bundles: ReadonlyArray<IpaBundle>, expected: ExpectedIpa): string[] {
@@ -53,6 +77,14 @@ export function ipaProblems(bundles: ReadonlyArray<IpaBundle>, expected: Expecte
       const team = Array.isArray(keychain) ? String(keychain[0]).split(".")[0] : undefined;
       if (team !== expected.team)
         problems.push(`${target.name} is signed for ${String(team)}, not ${expected.team}`);
+      const groups = Array.isArray(keychain) ? keychain.map(String) : [];
+      const wantedGroups = [`${team}.${found.bundleId}`, `${team}.${L4KR_KEYCHAIN_GROUP}`];
+      if (groups.join(", ") !== wantedGroups.join(", "))
+        problems.push(
+          `${target.name} keychain groups are ${groups.join(", ")}, not ${wantedGroups.join(", ")}`,
+        );
+      if (!found.urlSchemes.includes(L4KR_URL_SCHEME))
+        problems.push(`${target.name} doesn't open ${L4KR_URL_SCHEME} links`);
     }
     const groups = found.entitlements["com.apple.security.application-groups"];
     if (!Array.isArray(groups) || !groups.includes(group))
@@ -115,9 +147,13 @@ function readIpa(ipaPath: string, workDir: string): IpaBundle[] {
   ];
   return paths.map((path) => {
     const info = readPlist(NodePath.join(path, "Info.plist"));
+    const urlTypes = Array.isArray(info.CFBundleURLTypes) ? info.CFBundleURLTypes : [];
     return {
       path,
       bundleId: String(info.CFBundleIdentifier),
+      urlSchemes: urlTypes.flatMap((type: { CFBundleURLSchemes?: unknown }) =>
+        Array.isArray(type.CFBundleURLSchemes) ? type.CFBundleURLSchemes.map(String) : [],
+      ),
       version: String(info.CFBundleShortVersionString),
       build: String(info.CFBundleVersion),
       entitlements: readEntitlements(path),
@@ -149,6 +185,22 @@ function appStoreConnectKey(): { id: string; issuer: string; path: string } {
   return { id, issuer, path };
 }
 
+function gh(args: ReadonlyArray<string>, files: ReadonlyArray<string> = []) {
+  const local = NodeChildProcess.spawnSync("gh", ["auth", "status"], { stdio: "ignore" });
+  if (local.status === 0) return run("gh", [...args, ...files]);
+  const host = process.env.T3_RELEASE_GH_HOST ?? "nikador";
+  const dir = `.cache/t3code-ios-release/${process.pid}`;
+  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+  run("ssh", [host, `mkdir -p ${dir}`]);
+  try {
+    if (files.length > 0) run("scp", ["-q", ...files, `${host}:${dir}/`]);
+    const remoteFiles = files.map((file) => `${dir}/${NodePath.basename(file)}`);
+    run("ssh", [host, `bash -lc ${quote(["gh", ...args, ...remoteFiles].map(quote).join(" "))}`]);
+  } finally {
+    run("ssh", [host, `rm -rf ${dir}`]);
+  }
+}
+
 function main() {
   const appRoot = NodePath.resolve(import.meta.dirname, "..");
   const repoRoot = NodePath.resolve(appRoot, "../..");
@@ -159,6 +211,11 @@ function main() {
   };
   const team = process.env.APPLE_TEAM_ID ?? "9PLQMFXJH4";
   const key = appStoreConnectKey();
+  const tagIndex = process.argv.indexOf("--release");
+  const tag = tagIndex === -1 ? undefined : process.argv[tagIndex + 1];
+  if (tagIndex !== -1 && !tag) throw new Error("--release needs the release's tag.");
+  const repo = process.env.T3_RELEASE_REPO ?? "l4kr/t3code";
+  if (tag) gh(["release", "view", tag, "--repo", repo, "--json", "tagName"]);
   const workDir = NodePath.join(appRoot, ".nitro", "ios-release");
   NodeFS.rmSync(workDir, { recursive: true, force: true });
   NodeFS.mkdirSync(workDir, { recursive: true });
@@ -167,7 +224,10 @@ function main() {
     NodePath.join(appRoot, "ios/ReactNitro.xcodeproj/project.pbxproj"),
     "utf8",
   );
-  const version = process.env.T3_MARKETING_VERSION ?? projectSetting(pbxproj, "MARKETING_VERSION");
+  const version = tag
+    ? releaseVersion(tag)
+    : (process.env.T3_MARKETING_VERSION ?? projectSetting(pbxproj, "MARKETING_VERSION"));
+  const assets = releaseAssets(version);
   const build = buildNumber(new Date());
   console.log(`Building ${prefix} ${version} (${build}) for team ${team}`);
 
@@ -190,6 +250,8 @@ function main() {
       archive,
       "-clonedSourcePackagesDirPath",
       NodePath.join(appRoot, ".nitro/ios/SourcePackages"),
+      "-scmProvider",
+      "system",
       "CODE_SIGN_STYLE=Manual",
       "CODE_SIGN_IDENTITY=-",
       "PROVISIONING_PROFILE_SPECIFIER=",
@@ -238,7 +300,7 @@ function main() {
   ]);
   const exported = NodeFS.readdirSync(exportDir).find((name) => name.endsWith(".ipa"));
   if (!exported) throw new Error(`No IPA in ${exportDir}`);
-  const ipa = NodePath.join(workDir, `T3Code-${version}-${build}.ipa`);
+  const ipa = NodePath.join(workDir, assets.ipa);
   NodeFS.renameSync(NodePath.join(exportDir, exported), ipa);
 
   const problems = ipaProblems(readIpa(ipa, workDir), {
@@ -250,9 +312,29 @@ function main() {
   });
   if (problems.length > 0) throw new Error(`The IPA is not shippable:\n${problems.join("\n")}`);
 
-  const dsyms = NodePath.join(workDir, `T3Code-${version}-${build}-dSYMs.zip`);
-  run("ditto", ["-c", "-k", "--keepParent", NodePath.join(archive, "dSYMs"), dsyms]);
-  console.log(`Verified ${ipa}\nDebug symbols ${dsyms}`);
+  const dsyms = NodePath.join(workDir, assets.dsyms);
+  run("ditto", [
+    "-c",
+    "-k",
+    "--norsrc",
+    "--noextattr",
+    "--noacl",
+    NodePath.join(archive, "dSYMs"),
+    dsyms,
+  ]);
+  const dsymProblems = dsymZipProblems(
+    NodeChildProcess.execFileSync("zipinfo", ["-1", dsyms], { encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean),
+  );
+  if (dsymProblems.length > 0)
+    throw new Error(`The dSYMs zip is not usable:\n${dsymProblems.join("\n")}`);
+  console.log(`Verified ${ipa} (${version}, build ${build})\nDebug symbols ${dsyms}`);
+
+  if (tag) {
+    gh(["release", "upload", tag, "--repo", repo, "--clobber"], [ipa, dsyms]);
+    console.log(`Attached both to https://github.com/${repo}/releases/tag/${tag}`);
+  }
 }
 
 if (process.argv[1] === NodeURL.fileURLToPath(import.meta.url)) {

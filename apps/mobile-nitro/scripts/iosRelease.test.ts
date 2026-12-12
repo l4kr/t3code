@@ -4,7 +4,14 @@ import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildNumber, ipaProblems, type IpaBundle } from "./iosRelease.ts";
+import {
+  buildNumber,
+  dsymZipProblems,
+  ipaProblems,
+  releaseAssets,
+  releaseVersion,
+  type IpaBundle,
+} from "./iosRelease.ts";
 
 const prefix = "com.l4kr.t3code";
 const team = "9PLQMFXJH4";
@@ -21,6 +28,7 @@ const bundle = (
 ): IpaBundle => ({
   version: "1.0.0",
   build: "12",
+  urlSchemes: [],
   entitlements: {
     "com.apple.security.application-groups": [`group.${prefix}`],
   },
@@ -31,8 +39,9 @@ const signedIpa = (): IpaBundle[] => [
   bundle({
     path: "Payload/ReactNitro.app",
     bundleId: prefix,
+    urlSchemes: ["t3nitro", "l4kr-t3code"],
     entitlements: {
-      "keychain-access-groups": [`${team}.${prefix}`],
+      "keychain-access-groups": [`${team}.${prefix}`, `${team}.net.genoslab.l4kr`],
       "com.apple.security.application-groups": [`group.${prefix}`],
       "aps-environment": "production",
     },
@@ -51,6 +60,40 @@ describe("each release installs as an update", () => {
   it("numbers the build from the UTC time so every release is newer", () => {
     expect(buildNumber(new Date("2026-12-12T21:07:05Z"))).toBe("20261212.210705");
     expect(buildNumber(new Date("2026-12-13T00:00:09Z"))).toBe("20261213.9");
+  });
+
+  it("shows the release's version, which iOS needs as plain numbers", () => {
+    expect(releaseVersion("v0.1.16-l4kr.3")).toBe("0.1.16");
+    expect(releaseVersion("v1.2.0")).toBe("1.2.0");
+    expect(() => releaseVersion("nightly")).toThrow("nightly is not a vX.Y.Z release tag");
+  });
+});
+
+describe("l4krtools finds the IPA and its debug symbols on the release", () => {
+  it("names the assets the way the l4krtools catalog looks for them", () => {
+    const assets = releaseAssets("0.1.16");
+    expect(assets).toEqual({
+      ipa: "T3-Code-0.1.16-iOS.ipa",
+      dsyms: "T3-Code-0.1.16-iOS-dSYMs.zip",
+    });
+    expect(assets.ipa).toMatch(/^T3-Code-.+-iOS\.ipa$/);
+    expect(assets.dsyms).toMatch(/^T3-Code-.+-iOS-dSYMs\.zip$/);
+  });
+
+  it("puts every dSYM at the top of the zip", () => {
+    const dsyms = [
+      "ReactNitro.app.dSYM/Contents/Info.plist",
+      "ReactNitro.app.dSYM/Contents/Resources/DWARF/ReactNitro",
+      "ReactNitroShare.appex.dSYM/Contents/Info.plist",
+    ];
+    expect(dsymZipProblems(dsyms)).toEqual([]);
+    expect(dsymZipProblems([...dsyms, "._ReactNitro.app.dSYM"])).toEqual([
+      "._ReactNitro.app.dSYM is not a dSYM",
+    ]);
+    expect(dsymZipProblems(dsyms.map((entry) => `dSYMs/${entry}`))).toEqual([
+      "dSYMs is not a dSYM",
+      "ReactNitro.app.dSYM is missing",
+    ]);
   });
 });
 
@@ -76,12 +119,29 @@ describe("the ad hoc install keeps notifications, the share extension and the wi
     ipa[0] = bundle({
       path: "Payload/ReactNitro.app",
       bundleId: prefix,
+      urlSchemes: ["l4kr-t3code"],
       entitlements: {
-        "keychain-access-groups": [`${team}.${prefix}`],
+        "keychain-access-groups": [`${team}.${prefix}`, `${team}.net.genoslab.l4kr`],
         "com.apple.security.application-groups": [`group.${prefix}`],
       },
     });
     expect(ipaProblems(ipa, expected)).toEqual(["ReactNitro.app cannot receive notifications"]);
+  });
+
+  it("refuses an IPA that can't share its version and device with l4krtools", () => {
+    const ipa = signedIpa();
+    ipa[0] = {
+      ...ipa[0]!,
+      urlSchemes: ["t3nitro"],
+      entitlements: {
+        ...ipa[0]!.entitlements,
+        "keychain-access-groups": [`${team}.net.genoslab.l4kr`, `${team}.${prefix}`],
+      },
+    };
+    expect(ipaProblems(ipa, expected)).toEqual([
+      `ReactNitro.app keychain groups are ${team}.net.genoslab.l4kr, ${team}.${prefix}, not ${team}.${prefix}, ${team}.net.genoslab.l4kr`,
+      "ReactNitro.app doesn't open l4kr-t3code links",
+    ]);
   });
 
   it("refuses an IPA whose notifications would go to the sandbox", () => {
@@ -104,7 +164,10 @@ describe("the ad hoc install keeps notifications, the share extension and the wi
       ...ipa[0]!,
       entitlements: {
         ...ipa[0]!.entitlements,
-        "keychain-access-groups": ["ARK85ZXQ4Z.com.t3tools.nitrotrial"],
+        "keychain-access-groups": [
+          "ARK85ZXQ4Z.com.t3tools.nitrotrial",
+          "ARK85ZXQ4Z.net.genoslab.l4kr",
+        ],
       },
     };
     expect(ipaProblems(ipa, expected)).toEqual([

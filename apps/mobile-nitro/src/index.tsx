@@ -40,6 +40,16 @@ class Boundary extends Component<{ readonly children: ReactNode }, { error: unkn
     return { error };
   }
   override componentDidCatch(error: unknown, info: { readonly componentStack?: string | null }) {
+    void import("./platform/native.ts")
+      .then(({ t3Platform }) =>
+        t3Platform().recordJSError(
+          error instanceof Error ? error.name : "Error",
+          error instanceof Error ? error.message : String(error),
+          `${error instanceof Error ? (error.stack ?? "") : ""}${info.componentStack ?? ""}`,
+          true,
+        ),
+      )
+      .catch(() => undefined);
     void import("./features/settings/crashLog.ts")
       .then(({ recordStartupCrash }) => recordStartupCrash(error, info.componentStack ?? undefined))
       .catch(() => undefined);

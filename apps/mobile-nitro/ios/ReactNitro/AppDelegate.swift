@@ -18,6 +18,7 @@ final class AppDelegate: NitroUIAppDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    T3Diagnostics.start()
     Self.markStartupPhase("App delegate entered")
     T3StartupPrefetch.shared.start()
     T3RenderWarmup.start()

@@ -2,6 +2,7 @@ internal import CoreMotion
 internal import CoreText
 internal import CryptoKit
 internal import Foundation
+internal import L4krKit
 internal import Network
 internal import NitroModules
 internal import os
@@ -18,6 +19,10 @@ final class HybridT3Platform: HybridT3PlatformSpec {
 
   func markLiveThreadShellSubmitted() throws {
     os_signpost(.event, log: Self.launchLog, name: "Live thread shell submitted")
+  }
+
+  func recordJSError(name: String, message: String, stack: String, fatal: Bool) throws {
+    L4kr.recordJSError(name: name, message: message, stack: stack, fatal: fatal)
   }
 
   func takePrefetchedGetSync(url: String) throws -> PrefetchedHttpResponse? {
