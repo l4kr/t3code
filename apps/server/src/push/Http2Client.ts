@@ -19,7 +19,7 @@ function sessionFor(origin: string): NodeHttp2.ClientHttp2Session {
   return session;
 }
 
-export const http2Client = HttpClient.make((request, url, signal) =>
+const http2Client = HttpClient.make((request, url, signal) =>
   Effect.callback<HttpClientResponse.HttpClientResponse, HttpClientError.HttpClientError>(
     (resume) => {
       let settled = false;

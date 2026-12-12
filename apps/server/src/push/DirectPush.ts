@@ -458,9 +458,7 @@ export const liveLayer = <R>(
 export const apnsLayer = <E, R>(http: Layer.Layer<HttpClient.HttpClient, E, R>) =>
   ApnsClient.layer.pipe(Layer.provide(ApnsProviderTokens.layer), Layer.provide(http));
 
-export const makeLayer = <R>(
-  activeSessionIds: Effect.Effect<ReadonlySet<string> | null, never, R>,
-) =>
+const makeLayer = <R>(activeSessionIds: Effect.Effect<ReadonlySet<string> | null, never, R>) =>
   Layer.effect(
     DirectPush,
     Effect.gen(function* () {

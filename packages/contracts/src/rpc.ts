@@ -832,20 +832,17 @@ const WsServerProbeRpc = Rpc.make(WS_METHODS.serverProbe, {
   error: EnvironmentAuthorizationError,
 });
 
-export const WsPushDevicesRegisterRpc = Rpc.make(WS_METHODS.pushDevicesRegister, {
+const WsPushDevicesRegisterRpc = Rpc.make(WS_METHODS.pushDevicesRegister, {
   payload: RelayDeviceRegistrationRequest,
   error: EnvironmentAuthorizationError,
 });
 
-export const WsPushDevicesRegisterLiveActivityRpc = Rpc.make(
-  WS_METHODS.pushDevicesRegisterLiveActivity,
-  {
-    payload: RelayLiveActivityRegistrationRequest,
-    error: EnvironmentAuthorizationError,
-  },
-);
+const WsPushDevicesRegisterLiveActivityRpc = Rpc.make(WS_METHODS.pushDevicesRegisterLiveActivity, {
+  payload: RelayLiveActivityRegistrationRequest,
+  error: EnvironmentAuthorizationError,
+});
 
-export const WsPushDevicesUnregisterRpc = Rpc.make(WS_METHODS.pushDevicesUnregister, {
+const WsPushDevicesUnregisterRpc = Rpc.make(WS_METHODS.pushDevicesUnregister, {
   payload: RelayDeviceUnregistrationParams,
   error: EnvironmentAuthorizationError,
 });
