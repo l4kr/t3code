@@ -1,14 +1,14 @@
-// @effect-diagnostics globalTimers:off - Shelf placement timers run in web and native clients, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- Shelf placement timers run in web and native clients, outside an Effect runtime.
 import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
-
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
 import {
   activeOrderKeyAt,
   sortActiveThreadsByOrderKey,
+  type ActiveOrder,
   toSortableTimestamp,
 } from "./threadSort.ts";
 import { effectiveSnoozed, hasUnseenRunCompletion } from "./threadSettled.ts";
@@ -103,7 +103,12 @@ type InboxThreadInput = Pick<
   EnvironmentThreadShell,
   "id" | "environmentId" | "createdAt" | "unsettledAt" | "latestRun"
 > &
-  Partial<Pick<EnvironmentThreadShell, "pullRequests" | "activeOrderKey" | "activeOrderAt">>;
+  Partial<
+    Pick<
+      EnvironmentThreadShell,
+      "pullRequests" | "activeOrderKey" | "activeOrderAt" | "archivedAt" | "group"
+    >
+  >;
 
 function pullRequestsLandedAt(thread: Pick<InboxThreadInput, "pullRequests">): number {
   const snapshots = visibleThreadPullRequests(thread.pullRequests ?? []).map(
@@ -120,7 +125,7 @@ function pullRequestsLandedAt(thread: Pick<InboxThreadInput, "pullRequests">): n
 
 const ORDER_CLOCK_SKEW_MS = 60_000;
 
-export function inboxThreadSortKey(thread: InboxThreadInput, observedReturnAt?: number): string {
+function inboxThreadSortKey(thread: InboxThreadInput, observedReturnAt?: number): string {
   const returnedAt = Math.max(
     toSortableTimestamp(thread.createdAt) ?? 0,
     toSortableTimestamp(thread.unsettledAt ?? undefined) ?? 0,
@@ -128,31 +133,59 @@ export function inboxThreadSortKey(thread: InboxThreadInput, observedReturnAt?: 
     toSortableTimestamp(thread.latestRun?.completedAt ?? undefined) ?? 0,
     pullRequestsLandedAt(thread),
   );
-  const orderedAt = toSortableTimestamp(thread.activeOrderAt ?? undefined);
-  // No stamp: saved before Working allowed moves, or by a server too old to stamp. Sort by return.
   // The tracker drops an observed return when it sees a later move, so one still here is newer
   // than the move. Comparing it to the stamp would mix two clocks.
-  if (
-    thread.activeOrderKey == null ||
-    orderedAt === null ||
-    returnedAt > orderedAt ||
-    observedReturnAt !== undefined
-  ) {
-    return activeOrderKeyAt(Math.max(returnedAt, observedReturnAt ?? 0));
-  }
+  return (
+    (observedReturnAt === undefined ? arrangedInboxKey(thread, returnedAt) : null) ??
+    activeOrderKeyAt(Math.max(returnedAt, observedReturnAt ?? 0))
+  );
+}
+
+function arrangedInboxKey(thread: InboxThreadInput, returnedAt: number): string | null {
+  const orderedAt = toSortableTimestamp(thread.activeOrderAt ?? undefined);
+  // No stamp: saved before Working allowed moves, or by a server too old to stamp. Sort by return.
+  if (thread.activeOrderKey == null || orderedAt === null || returnedAt > orderedAt) return null;
   // A midpoint above the first row can sort years into the future. A later return must beat it.
   // The margin keeps a drop above a fresh return in place when the two servers' clocks differ.
   const top = activeOrderKeyAt(orderedAt + ORDER_CLOCK_SKEW_MS);
   return thread.activeOrderKey < top ? top : thread.activeOrderKey;
 }
 
+/** Active order with the Working section on: a thread goes to the top when it returns. */
+export function inboxActiveOrder<T extends InboxThreadInput>(
+  observedReturnAt?: (thread: T) => number | undefined,
+): ActiveOrder<T> {
+  return {
+    key: (thread) => inboxThreadSortKey(thread, observedReturnAt?.(thread)),
+    arrangedKey: arrangedInboxKey,
+    originAt: inboxOriginAt,
+  };
+}
+
+// The run a group's first thread last returned from before the group formed, by thread and
+// formation time. One entry per group seen, so it stays small.
+const originReturns = new Map<string, number>();
+
+// The shell keeps only the latest run, so a run after the group formed hides the earlier return.
+// This client then uses the return it saw before. A client that never saw it uses the formation
+// time: the latest place the thread could have had, and exact when it opened the child mid-run.
+function inboxOriginAt(thread: InboxThreadInput, formedAt: number): number {
+  const run = [thread.latestRun?.requestedAt, thread.latestRun?.completedAt].map(
+    (at) => toSortableTimestamp(at ?? undefined) ?? 0,
+  );
+  const key = `${thread.environmentId}:${thread.id}:${formedAt}`;
+  if (run.some((at) => at > formedAt)) return originReturns.get(key) ?? formedAt;
+  const returnedAt = Math.max(...run);
+  if (formedAt !== Number.POSITIVE_INFINITY) originReturns.set(key, returnedAt);
+  return returnedAt;
+}
+
 export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
   threads: readonly T[],
   observedReturnAt?: (thread: T) => number | undefined,
+  context?: readonly T[],
 ): T[] {
-  return sortActiveThreadsByOrderKey(threads, (thread) =>
-    inboxThreadSortKey(thread, observedReturnAt?.(thread)),
-  );
+  return sortActiveThreadsByOrderKey(threads, inboxActiveOrder(observedReturnAt), context);
 }
 
 type WorkingSortInput = Pick<
@@ -248,7 +281,7 @@ export function createInboxReturnTracker(options?: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let version = 0;
   const now = () => {
-    // @effect-diagnostics-next-line globalDate:off - The grace deadline is wall-clock time shared by web and native clients.
+    // oxlint-disable-next-line effecttsgo/global-date -- The grace deadline is wall-clock time shared by web and native clients.
     return Date.now();
   };
   const schedule = () => {
@@ -297,7 +330,7 @@ export function createInboxReturnTracker(options?: {
       }
       const present = new Set<string>();
       const at = now();
-      // @effect-diagnostics-next-line globalDate:off - Snooze checks compare wall-clock ISO times.
+      // oxlint-disable-next-line effecttsgo/global-date -- Snooze checks compare wall-clock ISO times.
       const observedAt = new Date(at).toISOString();
       for (const thread of threads) {
         const key = keyOf(thread);

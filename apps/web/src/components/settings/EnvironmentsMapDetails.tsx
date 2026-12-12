@@ -318,7 +318,6 @@ function LinkButton({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const attention = linkNeedsAttention(edge.health);
   return (
     <li>

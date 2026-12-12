@@ -42,6 +42,7 @@ let channel: BroadcastChannel | null = null;
 const openChannel = () => (channel ??= new BroadcastChannel(CHANNEL));
 
 export function relayAnnotationSend(threadRef: ScopedThreadRef): void {
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- A BroadcastChannel takes no target origin.
   openChannel().postMessage({ kind: "send", threadRef } satisfies RelayMessage);
   if (!window.desktopBridge) window.opener?.focus();
 }
@@ -59,6 +60,7 @@ export function startAnnotationRelay(role: SurfaceWindowRole, router: AppRouter)
       const added = newAnnotations(threadRef, before, after);
       before = after;
       for (const annotation of added) {
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- A BroadcastChannel takes no target origin.
         relay.postMessage({ kind: "add", ...annotation } satisfies RelayMessage);
       }
     });

@@ -21,7 +21,9 @@ vi.mock("../../components/ui/SheetHeader", () => ({ SheetHeader: () => null }));
 vi.mock("../../components/ui/ScreenContent", () => ({
   ScreenContent: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("../../state/linkedThread", () => ({ useLinkedThreadReach: () => ({ ownConnection: true, isLinked: () => false }) }));
+vi.mock("../../state/linkedThread", () => ({
+  useLinkedThreadReach: () => ({ ownConnection: true, isLinked: () => false }),
+}));
 vi.mock("../../state/threads", () => ({
   environmentThreadDetails: {},
   environmentThreadShells: {},

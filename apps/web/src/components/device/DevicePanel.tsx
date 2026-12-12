@@ -12,6 +12,7 @@ import { type ReactNode, useState } from "react";
 
 import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import {
+  rightPanelHostRef,
   selectThreadRightPanelState,
   useRightPanelStore,
   type RightPanelSurface,
@@ -42,6 +43,7 @@ import {
   isAndroidDiscoveryUncertain,
 } from "./DeviceSetup";
 import { DeviceWorkspace } from "./DeviceWorkspace";
+import { trackUserDeviceOpen } from "../preview/agentOpenedPreviews";
 import { PreviewPanelShell, type PreviewPanelMode } from "../preview/PreviewPanelShell";
 
 const deviceKey = (device: Pick<DeviceSummary, "hostId" | "id">) =>
@@ -148,6 +150,20 @@ export function DevicePanel(props: {
     };
     const showsWhileOpening = device.booted && !props.onCloseWindow;
     if (showsWhileOpening) useRightPanelStore.getState().openDevice(props.threadRef, target);
+    // The new session's snapshot arrives before `open` resolves; the picker reveals it below.
+    const untrack = trackUserDeviceOpen(environmentId, threadId, {
+      hostId: device.hostId,
+      deviceId: device.id,
+    });
+    // Closing the picker while the device boots keeps its tab closed, even if it is reopened.
+    const hostRef = rightPanelHostRef(props.threadRef);
+    let pickerClosed = false;
+    const stopWatchingPicker = useRightPanelStore.subscribe((store) => {
+      const pickerShown = selectThreadRightPanelState(store.byThreadKey, hostRef).surfaces.some(
+        (surface) => surface.id === props.surface.id,
+      );
+      if (!pickerShown) pickerClosed = true;
+    });
     const opening = open({
       environmentId,
       input: {
@@ -156,6 +172,9 @@ export function DevicePanel(props: {
         deviceId: device.id,
         platform: device.platform,
       },
+    }).finally(() => {
+      untrack();
+      stopWatchingPicker();
     });
     const result = await (showsWhileOpening
       ? whileOpeningDevice(props.threadRef, target, opening)
@@ -169,11 +188,13 @@ export function DevicePanel(props: {
       settleOperation(null);
     else {
       // The server opened the device for the starting thread, so its tab opens there.
-      useRightPanelStore.getState().openDevice(props.threadRef, {
-        ...target,
-        hostId: result.value.hostId,
-        deviceId: result.value.deviceId,
-      });
+      if (showsWhileOpening || !pickerClosed) {
+        useRightPanelStore.getState().openDevice(props.threadRef, {
+          ...target,
+          hostId: result.value.hostId,
+          deviceId: result.value.deviceId,
+        });
+      }
       settleOperation(null);
       props.onCloseWindow?.();
     }
