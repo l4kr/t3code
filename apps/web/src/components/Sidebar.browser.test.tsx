@@ -1345,6 +1345,15 @@ describe("sidebar thread card layout", () => {
     }
     vi.mocked(useProjects).mockReturnValue([proj]);
     vi.mocked(useQuietThreadShells).mockReturnValue([working, snoozed, settled]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          proj.environmentId,
+          { environment: { capabilities: {} } } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    stack.defer(() => vi.mocked(useServerConfigs).mockReset());
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,

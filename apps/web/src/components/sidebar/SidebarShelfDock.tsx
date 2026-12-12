@@ -9,10 +9,10 @@ export function SidebarShelfDock(props: { host: HTMLElement; children: ReactNode
     <div
       ref={attachSidebarTree}
       data-testid="shelf-dock"
-      className="dropdown-glass isolate flex min-h-0 flex-col overflow-hidden rounded-2xl p-1"
+      className="dropdown-glass isolate flex max-h-[inherit] min-h-0 flex-col overflow-hidden rounded-2xl"
     >
-      <ScrollArea scrollFade className="min-h-0">
-        {props.children}
+      <ScrollArea scrollFade className="max-h-[inherit] min-h-0">
+        <div className="p-1">{props.children}</div>
       </ScrollArea>
     </div>,
     props.host,

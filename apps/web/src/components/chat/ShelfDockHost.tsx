@@ -17,14 +17,20 @@ function attachShelfDockHost(element: HTMLDivElement) {
 }
 
 export function ShelfDockHost() {
-  const gutter = useChatCanvas()?.preferredDetailsCard ?? null;
-  if (gutter === null) return null;
+  const canvas = useChatCanvas();
+  const gutter = canvas?.preferredDetailsCard ?? null;
+  if (canvas === null || gutter === null) return null;
   return (
     <div
       ref={attachShelfDockHost}
       data-shelf-dock-host
-      className="absolute z-20 flex max-h-[50%] flex-col"
-      style={{ right: gutter.right, bottom: THREAD_DETAILS_CARD_GAP, width: gutter.width }}
+      className="absolute z-20 flex flex-col"
+      style={{
+        right: gutter.right,
+        bottom: THREAD_DETAILS_CARD_GAP,
+        width: gutter.width,
+        maxHeight: canvas.container.height / 2,
+      }}
     />
   );
 }
