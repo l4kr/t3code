@@ -62,7 +62,30 @@ export const MachineActivityThread = Schema.Struct({
 });
 export type MachineActivityThread = typeof MachineActivityThread.Type;
 
+export const MAX_SIMULATORS = 16;
+const SimulatorLimit = PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_SIMULATORS));
+
+export const MachineQueueEntry = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  kind: Schema.Literals(["game", "simulator"]),
+  environmentId: TrimmedNonEmptyString,
+  threadId: ThreadId,
+  title: Schema.String,
+  since: NonNegativeInt,
+  deviceId: Schema.optionalKey(TrimmedNonEmptyString),
+  label: Schema.optionalKey(Schema.String),
+});
+export type MachineQueueEntry = typeof MachineQueueEntry.Type;
+
+export const MachineQueueSnapshot = Schema.Struct({
+  simulatorLimit: SimulatorLimit,
+  active: Schema.Array(MachineQueueEntry),
+  waiting: Schema.Array(MachineQueueEntry),
+});
+export type MachineQueueSnapshot = typeof MachineQueueSnapshot.Type;
+
 export const MachineActivity = Schema.Struct({
+  queue: Schema.optionalKey(MachineQueueSnapshot),
   cpuCount: PositiveInt,
   memoryTotalBytes: NonNegativeInt,
   memoryAvailableBytes: Schema.optionalKey(NonNegativeInt),

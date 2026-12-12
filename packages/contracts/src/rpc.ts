@@ -404,6 +404,7 @@ import {
   MachineActivity,
   MachineActivityError,
   MachineActivityStopDeviceInput,
+  MachineQueueSnapshot,
 } from "./machineActivity.ts";
 import {
   ServerConfigStreamEvent,
@@ -686,6 +687,7 @@ export const WS_METHODS = {
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverGetMachineActivity: "server.getMachineActivity",
   serverStopMachineDevice: "server.stopMachineDevice",
+  serverConfigureMachineQueue: "server.configureMachineQueue",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
@@ -1329,6 +1331,11 @@ const WsServerGetResourceTelemetryHistoryRpc = Rpc.make(
 const WsServerGetMachineActivityRpc = Rpc.make(WS_METHODS.serverGetMachineActivity, {
   payload: Schema.Struct({}),
   success: MachineActivity,
+  error: Schema.Union([MachineActivityError, EnvironmentAuthorizationError]),
+});
+
+const WsServerConfigureMachineQueueRpc = Rpc.make(WS_METHODS.serverConfigureMachineQueue, {
+  payload: Schema.Struct({ simulatorLimit: MachineQueueSnapshot.fields.simulatorLimit }),
   error: Schema.Union([MachineActivityError, EnvironmentAuthorizationError]),
 });
 
@@ -2851,6 +2858,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerGetMachineActivityRpc,
   WsServerStopMachineDeviceRpc,
+  WsServerConfigureMachineQueueRpc,
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
   WsServerListTextGeneratorModelsRpc,

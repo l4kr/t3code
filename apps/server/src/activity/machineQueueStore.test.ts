@@ -1,0 +1,182 @@
+import * as NodeSqlite from "node:sqlite";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { describe, expect, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts";
+
+import { hostQueueScript, transact, type QueueCommand } from "./machineQueueStore.ts";
+
+const fixture = () => {
+  const db = new NodeSqlite.DatabaseSync(":memory:");
+  let now = 0;
+  const run = (command: QueueCommand) => transact(db, command, now);
+  const acquire = (thread: string, deviceId?: string, booted: string[] = []) =>
+    run({
+      action: "acquire",
+      owner: thread,
+      request: {
+        threadId: ThreadId.make(thread),
+        environmentId: "home",
+        title: thread,
+        ...(deviceId ? { kind: "simulator", deviceId } : { kind: "game" }),
+      },
+      booted,
+    });
+  const release = (owner: string, id?: string) =>
+    run({ action: "release", owner, ...(id ? { id } : {}) });
+  return {
+    run,
+    acquire,
+    release,
+    advance: (ms: number) => {
+      now += ms;
+    },
+    [Symbol.dispose]: () => db.close(),
+  };
+};
+
+const decodePosition = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ position: Schema.Int })),
+);
+
+describe("one line per machine", () => {
+  it.live(
+    "serializes independent device hosts and the local server against one machine's limit",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped();
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const attempts = yield* Effect.forEach(
+          ["a", "b", "c", "d", "e"],
+          (owner) =>
+            Effect.gen(function* () {
+              const script = hostQueueScript({
+                action: "acquire",
+                owner,
+                booted: [],
+                request: {
+                  kind: "simulator",
+                  deviceId: owner,
+                  threadId: ThreadId.make(owner),
+                  environmentId: owner,
+                  title: "Agent",
+                },
+              });
+              const stdout = yield* spawner.string(
+                ChildProcess.make(process.execPath, ["--experimental-sqlite", "-"], {
+                  env: { HOME: home, USERPROFILE: home },
+                  extendEnv: true,
+                  stdin: Stream.encodeText(Stream.make(script)),
+                }),
+              );
+              return (yield* decodePosition(stdout)).position;
+            }),
+          { concurrency: "unbounded" },
+        );
+        expect(attempts.sort()).toEqual([0, 0, 1, 2, 3]);
+        using db = new NodeSqlite.DatabaseSync(path.join(home, ".t3", "machine-queue.sqlite"));
+        const result = transact(
+          db,
+          {
+            action: "acquire",
+            owner: "player",
+            request: {
+              kind: "game",
+              threadId: ThreadId.make("local"),
+              environmentId: "target",
+              title: "Game",
+            },
+            booted: [],
+          },
+          0,
+        );
+        expect(result.position).toBe(4);
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
+
+  it("makes five threads take turns and blocks later simulators behind a game even with a spare seat", () => {
+    using queue = fixture();
+    const first = queue.acquire("a", "phone");
+    expect(first.position).toBe(0);
+    expect(queue.acquire("b", "tablet").position).toBe(0);
+    expect(queue.acquire("c").position).toBe(1);
+    expect(queue.acquire("d", "other").position).toBe(2);
+    expect(queue.acquire("e").position).toBe(3);
+    expect(queue.acquire("a", "phone").id).toBe(first.id);
+    queue.release("b");
+    expect(queue.acquire("d", "other").position).toBe(2);
+    queue.release("a");
+    expect(queue.acquire("c", undefined, ["user-boot"]).position).toBe(1);
+    expect(queue.acquire("c").position).toBe(0);
+    expect(queue.acquire("e").position).toBe(2);
+    queue.release("c");
+    expect(queue.acquire("e").position).toBe(2);
+    expect(queue.acquire("d", "other").position).toBe(0);
+    expect(queue.acquire("e").position).toBe(1);
+    queue.release("d");
+    expect(queue.acquire("e").position).toBe(0);
+  });
+
+  it("counts external boots once, serializes an individual device, and applies a lower limit without eviction", () => {
+    using queue = fixture();
+    queue.run({ action: "limit", limit: 3 });
+    const boots = ["phone", "user"];
+    expect(queue.acquire("a", "phone", boots).position).toBe(0);
+    expect(queue.acquire("b", "tablet", boots).position).toBe(0);
+    expect(queue.acquire("c", "phone", boots).position).toBe(1);
+    expect(queue.run({ action: "limit", limit: 1 }).snapshot.active).toHaveLength(2);
+    queue.release("a");
+    expect(queue.acquire("c", "phone").position).toBe(1);
+    queue.release("b");
+    expect(queue.acquire("c", "phone").position).toBe(0);
+    expect(queue.acquire("d", "user", boots).position).toBe(1);
+    expect(() => queue.run({ action: "limit", limit: 0 })).toThrow();
+    expect(queue.run({ action: "snapshot" }).snapshot.simulatorLimit).toBe(1);
+  });
+
+  it("does not revive a cancelled game when its process scan finishes", () => {
+    using queue = fixture();
+    const request = {
+      request: {
+        threadId: ThreadId.make("a"),
+        environmentId: "home",
+        title: "A",
+        kind: "game" as const,
+      },
+      owner: "a",
+      booted: [],
+    };
+    const first = queue.run({ ...request, action: "join" });
+    queue.release("a");
+    const later = queue.run({ ...request, action: "acquire", id: first.id! });
+    expect(later.position).toBeNull();
+    expect(later.snapshot.active).toEqual([]);
+  });
+
+  it("expires abandoned requests and protects a replacement from late cleanup or a different owner", () => {
+    using queue = fixture();
+    const old = queue.acquire("a");
+    queue.acquire("b");
+    queue.release("b", old.id!);
+    expect(queue.acquire("c").position).toBe(2);
+    queue.advance(600_000);
+    const next = queue.acquire("a");
+    expect(next.id).not.toBe(old.id);
+    queue.release("a", old.id!);
+    expect(queue.acquire("c").position).toBe(1);
+    queue.release("c");
+    expect(queue.run({ action: "snapshot" }).snapshot.waiting).toEqual([]);
+    queue.advance(60_000);
+    queue.run({ action: "renew", owner: "a", id: next.id! });
+    queue.advance(70_000);
+    expect(queue.acquire("b", "phone").position).toBe(1);
+  });
+});

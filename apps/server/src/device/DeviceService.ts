@@ -46,11 +46,13 @@ import {
 import {
   agentDeviceCloseOutcome,
   bindAgentDeviceLauncher,
+  launcherInUse,
   ensureAgentDeviceShim,
   pruneAgentDeviceLaunchers,
 } from "./AgentDeviceShim.ts";
 import { isApplePhoneId } from "./ApplePhones.ts";
 import * as ServerConfig from "../config.ts";
+import * as MachineQueue from "../activity/MachineQueue.ts";
 import {
   agentDeviceConfigPath,
   agentDeviceSession,
@@ -361,6 +363,7 @@ interface ServiceState {
 }
 
 export interface AgentDeviceLaunchers {
+  readonly inUse?: (launcher: string, since: number) => Effect.Effect<boolean>;
   readonly bind: (input: {
     readonly session: string;
     readonly targetArgs: ReadonlyArray<string>;
@@ -396,6 +399,23 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   launchers?: AgentDeviceLaunchers,
   ownershipStore?: DeviceOwnershipStore,
 ) {
+  const machineQueue = Option.getOrUndefined(
+    yield* Effect.serviceOption(MachineQueue.MachineQueue),
+  );
+  const reservations = new Map<DeviceSession, MachineQueue.SimulatorLease>();
+  const agentBoots = new WeakSet<DeviceSession>();
+  const lastScreenshot = new WeakMap<DeviceSession, number>();
+  const releaseReservations = (sessions: readonly DeviceSession[]) =>
+    Effect.forEach(
+      sessions,
+      (session) => {
+        const reservation = reservations.get(session);
+        reservations.delete(session);
+        return reservation?.release ?? Effect.void;
+      },
+      { discard: true, concurrency: "unbounded" },
+    );
+  yield* Effect.addFinalizer(() => releaseReservations([...reservations.keys()]));
   const settings = yield* ServerSettings.ServerSettingsService;
   const digest = yield* Digest.Digest;
   const lifecycleLock = yield* Semaphore.make(1);
@@ -542,15 +562,23 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     );
 
   // Uninterruptible so a committed retirement always prunes, even if its caller is cancelled.
-  const publish = (update: (state: DeviceServiceState) => DeviceServiceState) =>
+  const publish = (
+    update: (state: DeviceServiceState) => DeviceServiceState,
+    defer?: DeviceSession[],
+  ) =>
     SynchronizedRef.modifyEffect(stateRef, ({ state }) => {
       const next = { ...update(state), revision: state.revision + 1 };
-      const retired = state.sessions.some((session) => !next.sessions.includes(session));
+      const retired = state.sessions.filter((session) => !next.sessions.includes(session));
+      if (defer) defer.push(...retired);
       return PubSub.publish(statePubSub, next).pipe(
         Effect.as([{ next, retired }, { state: next }] as const),
       );
     }).pipe(
-      Effect.tap(({ retired }) => (retired ? pruneLaunchers : Effect.void)),
+      Effect.tap(({ retired }) =>
+        retired.length
+          ? pruneLaunchers.pipe(Effect.andThen(defer ? Effect.void : releaseReservations(retired)))
+          : Effect.void,
+      ),
       Effect.map(({ next }) => next),
       Effect.uninterruptible,
     );
@@ -1113,6 +1141,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   const open: DeviceService["Service"]["open"] = Effect.fn("DeviceService.open")(
     function* (input, context) {
       const openToken = Symbol();
+      let reservation: MachineQueue.SimulatorLease | undefined;
       let listed: DeviceSummary | undefined;
       return yield* Effect.gen(function* () {
         const host = yield* resolveHost(input.hostId);
@@ -1157,6 +1186,32 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               reason:
                 "Android emulator video needs the libx264 encoder. Install an ffmpeg build that includes libx264 on the device host, then retry opening the emulator. After changing PATH or SERVE_EMU_FFMPEG, turn device support off and on for SSH hosts, or restart the local environment server.",
             });
+          }
+        }
+        if (machineQueue && !device.physical && (device.booted || input.boot !== false)) {
+          const { kind } = yield* host.summary;
+          if (kind === "local" || kind === "ssh") {
+            const acquire = machineQueue.acquireSimulator({
+              threadId: input.threadId,
+              device,
+              ready,
+              booted: state.devices.filter((other) => other.hostId === host.id),
+            });
+            const lease = yield* Effect.uninterruptibleMask((restore) =>
+              restore(acquire).pipe(
+                Effect.tap((value) =>
+                  Effect.sync(() => {
+                    reservation = value;
+                  }),
+                ),
+              ),
+            );
+            if (lease.waited) {
+              state = yield* refresh(ready);
+              device = findDeviceOrBootedAvd(state, host.id, input.deviceId, input.platform);
+              if (!device)
+                return yield* missingAfterRefresh(state, host.id, input.deviceId, input.platform);
+            }
           }
         }
         if (!device.booted && input.boot !== false) {
@@ -1295,6 +1350,16 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               // Reopening by the booted id keeps the id the device was first opened as.
               const openedAs = session.openedAs ?? replaced?.openedAs;
               published = openedAs === session.openedAs ? session : { ...session, openedAs };
+              if (reservation) {
+                reservations.set(published, reservation);
+                reservation = undefined;
+                if (
+                  published.openedBy === "agent" &&
+                  (inProgressBooted.has(openToken) || (replaced && agentBoots.has(replaced)))
+                ) {
+                  agentBoots.add(published);
+                }
+              }
               return {
                 ...current,
                 sessions: [
@@ -1310,9 +1375,12 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         Effect.ensuring(
           Effect.suspend(() => {
             inProgressBooted.delete(openToken);
+            const release = reservation?.release ?? Effect.void;
             return listed === undefined || listed.id === input.deviceId
-              ? Effect.void
-              : settleOpening(listed.hostId, listed.id, input.threadId);
+              ? release
+              : release.pipe(
+                  Effect.andThen(settleOpening(listed.hostId, listed.id, input.threadId)),
+                );
           }),
         ),
       );
@@ -1433,6 +1501,29 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           readonly deviceId: DeviceId;
           readonly platform: DevicePlatform;
         }> = [];
+        if (input.shutdown === undefined) {
+          for (const session of closing) {
+            if (
+              !agentBoots.has(session) ||
+              state.sessions.some((other) => other !== session && sameDevice(session)(other))
+            )
+              continue;
+            const record = owned.get(deviceKey(session.hostId, session.deviceId));
+            if (record?.bootedFor !== session.threadId || record.bootInstanceUnverified) continue;
+            if (record.bootInstance) {
+              const ready = yield* currentReadiness(session.hostId);
+              const device = findDevice(state, session.hostId, session.deviceId);
+              if (!device || !ready?.devices.instance) continue;
+              const instance = yield* ready.devices.instance({
+                id: device.id,
+                name: device.name,
+                platform: device.platform,
+              });
+              if (instance !== record.bootInstance) continue;
+            }
+            targets.push(session);
+          }
+        }
         if (input.shutdown) {
           for (const session of closing)
             if (!targets.some(sameDevice(session))) targets.push(session);
@@ -1498,7 +1589,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             yield* ready.releaseAgentSession(name, session.deviceId);
           }
         }
-        if (input.shutdown) yield* releaseLaunchers(closing);
+        if (targets.length) yield* releaseLaunchers(closing);
         const powered: Array<DeviceReadiness> = [];
         for (const target of targets) {
           const ready = yield* currentReadiness(target.hostId);
@@ -1535,15 +1626,21 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         hostId: host.id,
         deviceId: input.deviceId,
       });
-      yield* publish((current) => ({
-        ...current,
-        sessions: current.sessions.filter(
-          (session) => !(session.hostId === host.id && session.deviceId === input.deviceId),
-        ),
-      }));
-      const ready = yield* readiness(host.id);
-      yield* shutdownDevice(ready, input.deviceId, input.platform);
-      yield* refreshAfterShutdown(ready);
+      const retired: DeviceSession[] = [];
+      yield* Effect.gen(function* () {
+        yield* publish(
+          (current) => ({
+            ...current,
+            sessions: current.sessions.filter(
+              (session) => !(session.hostId === host.id && session.deviceId === input.deviceId),
+            ),
+          }),
+          retired,
+        );
+        const ready = yield* readiness(host.id);
+        yield* shutdownDevice(ready, input.deviceId, input.platform);
+        yield* refreshAfterShutdown(ready);
+      }).pipe(Effect.ensuring(Effect.suspend(() => releaseReservations(retired))));
     },
   );
 
@@ -1724,15 +1821,28 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     const idleMs = Duration.toMillis(AGENT_DEVICE_IDLE);
     for (const session of state.sessions) {
       const threadUse = uses.get(session.threadId);
-      const unused =
-        threadUse?._tag === "ended" ||
-        (threadUse?._tag === "idle" &&
-          session.openedBy === "agent" &&
-          now - Math.max(threadUse.since, Date.parse(session.openedAt)) >= idleMs);
-      if (!unused) continue;
+      if (threadUse?._tag !== "ended") {
+        if (session.openedBy !== "agent") continue;
+        const opened = Date.parse(session.openedAt);
+        if (reservations.has(session)) {
+          if (threadUse?._tag !== "idle") {
+            const since = now - Duration.toMillis(IDLE_SIMULATOR_GRACE);
+            if (Math.max(opened, lastScreenshot.get(session) ?? opened) > since) continue;
+            const name = yield* agentDeviceSession(
+              session.threadId,
+              session.hostId,
+              session.deviceId,
+            ).pipe(Effect.provideService(Digest.Digest, digest));
+            const launcher = boundLaunchers.get(name);
+            if (launcher && launchers?.inUse && (yield* launchers.inUse(launcher, since))) continue;
+          }
+        } else if (threadUse?._tag !== "idle" || now - Math.max(threadUse.since, opened) < idleMs) {
+          continue;
+        }
+      }
       yield* closeSessions(
         { threadId: session.threadId, hostId: session.hostId, deviceId: session.deviceId },
-        (current) => current.openedAt === session.openedAt && current.openedBy === session.openedBy,
+        (current) => current === session,
       ).pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Could not release an unused device", { session, cause }),
@@ -1896,6 +2006,11 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   const screenshot: DeviceService["Service"]["screenshot"] = Effect.fn("DeviceService.screenshot")(
     function* (input) {
       const { ready, device } = yield* resolveDevice(input.hostId, input.deviceId);
+      const now = yield* Clock.currentTimeMillis;
+      for (const session of reservations.keys()) {
+        if (session.hostId === device.hostId && session.deviceId === device.id)
+          lastScreenshot.set(session, now);
+      }
       const bytes = yield* ready.devices.screenshot(device);
       const png = extractPng(bytes);
       if (png === undefined) {
@@ -2327,6 +2442,12 @@ export const make = Effect.gen(function* () {
     ),
   );
   const launchers: AgentDeviceLaunchers = {
+    inUse: (launcher, since) =>
+      launcherInUse(launcher, since).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.orElseSucceed(() => true),
+      ),
     bind: Effect.fn("DeviceService.bindLauncher")(
       function* (input) {
         const entryPath = yield* agentCli;

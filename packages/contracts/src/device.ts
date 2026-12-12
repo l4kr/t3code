@@ -638,7 +638,21 @@ export class DeviceActionUnavailableError extends Schema.TaggedError<DeviceActio
   }
 }
 
+export class DeviceQueuedError extends Schema.TaggedError<DeviceQueuedError>()(
+  "DeviceQueuedError",
+  {
+    hostId: DeviceHostId,
+    deviceId: DeviceId,
+    position: Schema.Int,
+  },
+) {
+  override get message(): string {
+    return `Queued at position ${this.position}. Retry opening this device within two minutes to keep your place.`;
+  }
+}
+
 export const DeviceError = Schema.Union([
+  DeviceQueuedError,
   DeviceHostUnavailableError,
   DevicePlatformUnavailableError,
   DeviceNotFoundError,
@@ -730,7 +744,7 @@ export const DeviceToolCloseInput = Schema.Struct({
   hostId: Schema.optional(DeviceHostId),
   shutdown: Schema.optional(
     Schema.Boolean.annotate({
-      description: "Also turn it off. Default false.",
+      description: "Defaults to powering off simulators this agent started.",
     }),
   ),
 });
@@ -749,6 +763,7 @@ export class DeviceToolUnavailableError extends Schema.TaggedError<DeviceToolUna
 }
 
 export const DeviceToolError = Schema.Union([
+  DeviceQueuedError,
   DeviceToolUnavailableError,
   DeviceHostUnavailableError,
   DevicePlatformUnavailableError,

@@ -10,6 +10,13 @@ import {
 } from "./orchestrationInstructions.ts";
 
 describe("T3 device instructions", () => {
+  it("keeps simulator workflow details out of the initial prompt", () => {
+    assert.include(T3_CODE_DEVICE_TOOL_INSTRUCTIONS, "device_open");
+    assert.isBelow(T3_CODE_DEVICE_TOOL_INSTRUCTIONS.length, 450);
+    assert.notInclude(T3_CODE_DEVICE_TOOL_INSTRUCTIONS, "simctl");
+    assert.notInclude(T3_CODE_DEVICE_TOOL_INSTRUCTIONS, "screenshot");
+  });
+
   it.each([
     ["device", "## T3 Code devices"],
     ["browser", "## T3 Code browser"],

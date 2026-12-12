@@ -3751,6 +3751,8 @@ export const layerWsRpc = (
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverGetMachineActivity]: (_input) => machineActivity.snapshot,
         [WS_METHODS.serverStopMachineDevice]: (input) => machineActivity.stopDevice(input),
+        [WS_METHODS.serverConfigureMachineQueue]: ({ simulatorLimit }) =>
+          machineActivity.setSimulatorLimit(simulatorLimit),
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
         [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
         [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),

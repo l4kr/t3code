@@ -72,6 +72,11 @@ function agentDeviceQuickStart(
           : "The Android snapshot helper installs itself on first use.";
   return [
     `${device.name} (${device.version}) runs in the background; the user can watch it in the Device panel.`,
+    ...(!host && !device.physical
+      ? [
+          `Call device_close with hostId ${device.hostId} and deviceId ${device.id} immediately after debugging, screenshots or recording, even on failure. T3 powers off simulators you started. Reopen to rejoin the queue after coding or thinking.`,
+        ]
+      : []),
     target === ""
       ? `Drive it with ${executable}. It is bound to this device and session, so it needs no --platform, --udid, --serial, --config or --session flags. Use this exact path; login shells may reset PATH.`
       : `Drive it with ${executable}. Use this exact path; login shells may reset PATH. Always pass ${target}.`,
@@ -374,6 +379,15 @@ const handlers = {
           { workspaceRoot: yield* threadWorkspaceRoot(scope.thread.threadId), openedBy: "agent" },
         )
         .pipe(
+          Effect.catchTags({
+            DeviceQueuedError: (error) =>
+              Effect.succeed({
+                status: "waiting" as const,
+                position: error.position,
+                retry: { hostId: error.hostId, deviceId: error.deviceId },
+                next: "Repeat device_open with retry as its arguments within two minutes to keep your place.",
+              }),
+          }),
           Effect.mapError((error) =>
             error._tag === "DeviceOperationError" && error.operation === "list"
               ? new DeviceToolUnavailableError({
@@ -382,6 +396,7 @@ const handlers = {
               : error,
           ),
         );
+      if ("status" in session) return session;
       const after = yield* devices.state;
       const device =
         after.devices.find(

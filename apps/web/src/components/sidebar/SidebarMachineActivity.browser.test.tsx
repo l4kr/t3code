@@ -9,6 +9,7 @@ import { page } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { formatBytes } from "~/lib/formatBytes";
+import { useShelfDockStore } from "~/shelfDockStore";
 import { render } from "../../../test/render";
 
 import { SidebarMachineActivity } from "./SidebarMachineActivity";
@@ -74,6 +75,7 @@ const busyActivity: MachineActivity = {
 };
 
 const mocks = vi.hoisted(() => ({
+  configure: vi.fn(),
   list: vi.fn(),
   open: vi.fn(),
   close: vi.fn(),
@@ -99,6 +101,7 @@ vi.mock("~/state/machineActivity", async () => {
     machineActivityEnvironment: {
       snapshot: () => "snapshot",
       stopDevice: "stop",
+      configureQueue: "configure",
       threadDemand: (key: string) => Atom.make(demands.get(key) ?? null),
     },
   };
@@ -114,7 +117,7 @@ vi.mock("~/state/presentation", async () => {
 });
 vi.mock("~/state/query", () => ({
   formatEnvironmentQueryError: () => "Device failed",
-  useEnvironmentQuery: () => ({ data: mocks.activity }),
+  useEnvironmentQuery: () => ({ data: mocks.activity, refresh: vi.fn() }),
 }));
 vi.mock("~/state/terminal", () => ({ terminalEnvironment: { close: "close" } }));
 vi.mock("../chat/useForceStopThread", () => ({
@@ -143,7 +146,13 @@ vi.mock("~/state/device", () => ({
 }));
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: (command: string) =>
-    command === "list" ? mocks.list : command === "close" ? mocks.close : mocks.open,
+    command === "configure"
+      ? mocks.configure
+      : command === "list"
+        ? mocks.list
+        : command === "close"
+          ? mocks.close
+          : mocks.open,
 }));
 vi.mock("~/rightPanelStore", () => ({
   useRightPanelStore: { getState: () => ({ openDevice: mocks.openDevice }) },
@@ -185,6 +194,81 @@ function setup(known: ReadonlyArray<DeviceSummary>, activity: MachineActivity = 
 }
 
 const target = { hostId: "local", deviceId: udid, platform: "ios", name: "iPhone" };
+
+it("shows the running thread, the shared wait order and a limit for just this machine", async () => {
+  const active = {
+    kind: "simulator" as const,
+    id: "1",
+    deviceId: udid,
+    label: "iPhone",
+    title: "Test layout",
+    threadId: gantry,
+    environmentId,
+    since: 1,
+  };
+  setup([simulator], {
+    ...busyActivity,
+    queue: {
+      simulatorLimit: 2,
+      active: [active],
+      waiting: [
+        {
+          kind: "game",
+          id: "2",
+          title: "Check controller",
+          threadId: assets,
+          environmentId,
+          since: 2,
+        },
+        { ...active, id: "3", title: "Record video", threadId: threadRef.threadId, since: 3 },
+      ],
+    },
+  });
+  mocks.configure.mockResolvedValue({ _tag: "Success" });
+  using stack = new DisposableStack();
+  const dock = document.createElement("div");
+  dock.className = "absolute right-3 bottom-3 flex w-70 flex-col";
+  document.body.append(dock);
+  useShelfDockStore.setState({ host: dock });
+  stack.defer(() => {
+    useShelfDockStore.setState({ host: null });
+    dock.remove();
+  });
+  await using _screen = await render(<SidebarMachineActivity />);
+  const trigger = page.getByRole("button", { name: /Mac/ });
+  expect(trigger.element().textContent).toContain("1/2");
+  expect(dock.contains(trigger.element())).toBe(true);
+  await trigger.click();
+  const waiting = page.getByRole("list", { name: "Waiting" });
+  await expect.element(waiting).toBeVisible();
+  expect(waiting.element().textContent).toMatch(/1.*Check controller.*2.*Record video/);
+  await page.getByRole("button", { name: "Increase simulator limit" }).click();
+  await vi.waitFor(() =>
+    expect(mocks.configure).toHaveBeenCalledWith({ environmentId, input: { simulatorLimit: 3 } }),
+  );
+  await page.getByRole("button", { name: "Test layout" }).click();
+  expect(mocks.navigate).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId, threadId: gantry },
+  });
+});
+
+it("keeps both capacities visible on an idle host and disables the lower bound", async () => {
+  setup([], {
+    ...baseActivity,
+    devices: [],
+    queue: { simulatorLimit: 1, active: [], waiting: [] },
+  });
+  await using screen = await render(<SidebarMachineActivity />);
+  await screen.getByRole("button", { name: /Mac/ }).click();
+  await expect.element(page.getByText("Exclusive game")).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Decrease simulator limit" }))
+    .toBeDisabled();
+  await expect
+    .element(page.getByRole("button", { name: "Increase simulator limit" }))
+    .toBeEnabled();
+});
 
 describe("opening a running simulator from the activity view", () => {
   it.each([

@@ -14,6 +14,8 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
+import * as MachineQueue from "../../../activity/MachineQueue.ts";
+import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -150,7 +152,25 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
     servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
   }),
 }).annotate(Tool.Destructive, true);
+export const gameSlotTool = Tool.make("t3_game_slot", {
+  ...shared,
+  dependencies: [...shared.dependencies, MachineQueue.MachineQueue, PeerForwarding.PeerForwarding],
+  description:
+    "Exclusive full-screen game slot. Repeat acquire while waiting (within 2 min). Only play when granted. Stop the game and release before reasoning, on failure or to cancel. Rejoin for each session.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    action: Schema.Literals(["acquire", "release", "renew"]),
+    leaseId: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
+  success: Schema.Struct({
+    status: Schema.Literals(["waiting", "granted", "released"]),
+    position: Schema.Int,
+    leaseId: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
+}).annotate(Tool.Destructive, false);
+
 export const EnvironmentToolkit = Toolkit.make(
+  gameSlotTool,
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,

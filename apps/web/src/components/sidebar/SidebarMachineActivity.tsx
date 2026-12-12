@@ -8,9 +8,12 @@ import {
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { processSummary } from "@t3tools/client-runtime/state/machineActivity";
 import { useRouter } from "@tanstack/react-router";
-import { ChevronRightIcon, Smartphone } from "lucide-react";
+import { ChevronRightIcon, CpuIcon, MemoryStickIcon, Smartphone } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { useShelfDockStore } from "~/shelfDockStore";
+import { MachineQueue, QueueStatus } from "./MachineQueue";
 
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
@@ -42,22 +45,30 @@ import {
 } from "./SidebarThreadResourceIndicator";
 
 export function SidebarMachineActivity() {
+  const dock = useShelfDockStore((state) => state.host);
   const { environments } = useEnvironments();
   const connected = environments.filter(
     (environment) => environment.connection.phase === "connected",
   );
   if (connected.length === 0) return null;
-  return (
-    <div className="flex flex-col">
+  const rows = (
+    <div
+      className={cn(
+        "flex min-w-0 flex-col empty:hidden",
+        dock && "dropdown-glass order-last mt-2 max-h-40 shrink-0 overflow-y-auto rounded-2xl p-1",
+      )}
+    >
       {connected.map((environment) => (
         <MachineActivityRow
           key={environment.environmentId}
           environmentId={environment.environmentId}
           label={environment.label}
+          docked={dock !== null}
         />
       ))}
     </div>
   );
+  return dock ? createPortal(rows, dock) : rows;
 }
 
 function Usage({
@@ -79,9 +90,11 @@ function Usage({
 function MachineActivityRow({
   environmentId,
   label,
+  docked,
 }: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  readonly docked: boolean;
 }) {
   const query = useEnvironmentQuery(
     machineActivityEnvironment.snapshot({ environmentId, input: {} }),
@@ -97,32 +110,45 @@ function MachineActivityRow({
         render={
           <button
             type="button"
-            className="flex h-6 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-xs text-sidebar-foreground/70 outline-hidden ring-ring hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset"
+            className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-xl px-2 text-xs text-muted-foreground outline-hidden ring-ring hover:bg-sidebar-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset data-popup-open:bg-sidebar-row-hover"
           />
         }
       >
-        <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-        {load.deviceCount > 0 ? (
-          <span className="flex shrink-0 items-center gap-0.5 tabular-nums">
-            <Smartphone aria-hidden className="size-3" />
-            {load.deviceCount}
-          </span>
-        ) : null}
+        <span className="min-w-0 flex-1 truncate text-left font-medium text-foreground">
+          {label}
+        </span>
+        <QueueStatus activity={activity} />
         <span
           className={cn(
-            "shrink-0 tabular-nums",
+            "flex shrink-0 items-center gap-1 tabular-nums",
             (load.cpuShare >= 50 || summary.cpuTone !== null) && "text-warning",
           )}
         >
+          <CpuIcon className="size-3" aria-hidden />
           {load.cpuShare}%
         </span>
         <span
-          className={cn("shrink-0 tabular-nums", summary.memoryTone !== null && "text-warning")}
+          className={cn(
+            "flex shrink-0 items-center gap-1 tabular-nums",
+            summary.memoryTone !== null && "text-warning",
+          )}
         >
+          <MemoryStickIcon className="size-3" aria-hidden />
           {formatBytes(load.memoryBytes)}
         </span>
       </PopoverTrigger>
-      <PopoverPopup side="top" align="start" padding="compact" width="md">
+      <PopoverPopup side="top" align={docked ? "end" : "start"} padding="compact" width="md">
+        {activity.queue && (
+          <div className="text-xs">
+            <MachineQueue
+              activity={activity}
+              environmentId={environmentId}
+              queue={activity.queue}
+              refresh={query.refresh}
+              onClose={() => setOpen(false)}
+            />
+          </div>
+        )}
         <MachineActivityDetails
           environmentId={environmentId}
           activity={activity}

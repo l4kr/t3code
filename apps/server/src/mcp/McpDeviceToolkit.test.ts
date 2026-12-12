@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DeviceHostUnavailableError,
+  DeviceQueuedError,
   DeviceId,
   DeviceOperationError,
   EnvironmentId,
@@ -195,6 +196,8 @@ it.effect("registers the device tools and returns the screenshot as image conten
       expect(openedContent.quickStart).toContain(
         `${openedContent.agentDevice.command} snapshot -i`,
       );
+      expect(openedContent.quickStart).toContain("device_close");
+      expect(openedContent.quickStart).toContain("rejoin");
       // The launcher selects the device by agent-device's id for it, not T3's.
       expect(openedContent.agentDevice.command).toBe(
         "/state/device/targets/thread-device/--platform_ios_--udid_SIM-UDID_--config_/host.json_--session_thread-device/agent-device",
@@ -430,6 +433,34 @@ describe("device targeting across hosts", () => {
 
   const localOpen = { hostId: device.hostId, deviceId: device.id };
   const macOpen = { hostId: macIphone.hostId, deviceId: macIphone.id };
+
+  it.effect(
+    "gives a waiting agent its position and the exact device to retry without failing the tool",
+    () =>
+      run(
+        [],
+        ({ call }) =>
+          Effect.gen(function* () {
+            const result = yield* call("device_open", macOpen);
+            expect(result.isError).toBe(false);
+            expect(result.structuredContent).toMatchObject({
+              status: "waiting",
+              position: 3,
+              retry: macOpen,
+            });
+          }),
+        {
+          open: () =>
+            Effect.fail(
+              new DeviceQueuedError({
+                ...macOpen,
+                deviceId: DeviceId.make(macOpen.deviceId),
+                position: 3,
+              }),
+            ),
+        },
+      ),
+  );
 
   it.effect.each([{ selection: "without a host filter", args: {}, open: [localOpen, macOpen] }])(
     "lists open devices for the current thread $selection",

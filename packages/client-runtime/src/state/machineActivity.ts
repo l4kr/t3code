@@ -306,6 +306,11 @@ export function createMachineActivityEnvironmentAtoms<R, E>(
     tag: WS_METHODS.serverStopMachineDevice,
   });
 
+  const configureQueue = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:machine-activity:configure-queue",
+    tag: WS_METHODS.serverConfigureMachineQueue,
+  });
+
   const threadDemand = Atom.family((key: string) => {
     const [environmentId, threadId] = splitThreadActivityKey(key);
     return Atom.make((get): ThreadResourceDemand | null => {
@@ -346,6 +351,7 @@ export function createMachineActivityEnvironmentAtoms<R, E>(
   return {
     snapshot,
     stopDevice,
+    configureQueue,
     threadDemand,
     threadActivity,
     clearEnvironment,

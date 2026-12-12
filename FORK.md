@@ -53,20 +53,29 @@ here must appear there. In detail:
 - **Automatic updates**: the desktop app and the background service download a new release as
   soon as it is out and install it once nothing on that machine is working and, on desktop, you
   have stepped away. See [Updating](docs/user/updating.md#automatic-updates).
-- **Activity at a glance**: a row per connected machine at the bottom of the sidebar shows how much
+- **Activity at a glance.** A row per connected machine at the bottom right of wide chats or in the sidebar shows how much
   of that machine T3 Code is using: CPU as a share of the whole machine and memory, for the
   server's process tree (agents, terminals and what they start) plus every booted simulator and
   emulator. Clicking it lists the busiest processes by name and each simulator or emulator with
-  its own CPU and memory and _Stop_; clicking a device goes to its thread and opens it in its own
-  window: the thread already using it, else the open thread on that machine, else that machine's latest
-  thread. `MachineActivity` samples the tree through
+  its own CPU and memory and _Stop_. Clicking a device opens it in the right panel of the thread
+  using it, the open thread on that machine or the machine's latest thread, in that order.
+  `MachineActivity` samples the tree through
   `ResourceTelemetry` and finds devices itself (`launchd_sim` per UDID, `qemu-system-*` per AVD);
   _Stop_ only acts on a device it finds running.
-- **Simulator and emulator lifecycle**: simulators and emulators T3 Code boots stay on only while a
-  thread is actively using them or the user has them open, shutting down after 15 minutes idle or
-  2 minutes after the last tab closes or the thread settles (`DeviceLifecycle`, `DeviceOwnership`
-  in `owned-devices.json`). Devices the user booted themselves stay on. `device_close` with
-  `shutdown` fails with a reason instead of silently succeeding, force-stops hung shutdowns after
+- **Machine queue.** Each host has one FIFO queue for local and SSH simulator opens and full-screen
+  games. A game waits for all simulators to stop and runs alone. A later simulator cannot pass
+  a waiting game. Select the machine to see the order and set the simulator limit, initially two.
+  Lowering it lets current work finish. T3 servers using the same account share the queue in
+  `~/.t3/machine-queue.sqlite`. Game agents acquire and release `t3_game_slot` on the target
+  environment. Games launched outside this protocol can still take the screen.
+- **Simulator and emulator lifecycle.** Agents use `device_open` for each interactive session.
+  They call `device_close` after debugging, taking screenshots or recording. Closing normally
+  shuts down the simulator the agent booted. The idle sweep catches abandoned sessions
+  when the thread goes idle or after five minutes without device activity in a running thread.
+  An ongoing recording or command keeps the simulator in use. Reopening joins the back
+  of the queue. Physical phones and cloud devices use their own
+  lifecycle. A simulator the user already had running still counts toward capacity.
+  `device_close` with `shutdown` reports failures, force-stops hung shutdowns after
   60 seconds, and reaps orphaned iOS runtime processes. Simulators and emulators created through
   `device_open` `create` are deleted once every thread that used them passes its settled-retention
   period.

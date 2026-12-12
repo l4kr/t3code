@@ -1,6 +1,8 @@
 import {
   OrchestratorMcpFailure,
   DeviceToolCloseInput,
+  DeviceHostId,
+  DeviceId,
   DeviceToolError,
   DeviceToolListResult,
   DeviceToolOpenInput,
@@ -29,7 +31,7 @@ const DeviceToolFailure = Schema.Union([DeviceToolError, OrchestratorMcpFailure]
 
 const DeviceListTool = Tool.make("device_list", {
   description:
-    "List iOS Simulators and Android Emulators on every device host, what each host can run, and what is open in this thread's Device panel. Call before `device_open` when you do not know a device id.",
+    "List devices across hosts. Pass hostId and deviceId to device_open. For a new model use its create option. Never take over another session.",
   // An empty struct serializes as `anyOf [object, array]`, which some
   // providers reject and then drop every tool on the server with it.
   parameters: Schema.Struct({
@@ -50,9 +52,17 @@ const DeviceListTool = Tool.make("device_list", {
 
 const DeviceOpenTool = Tool.make("device_open", {
   description:
-    "Open a simulator or emulator for this thread. Pass `deviceId` and `hostId` from `device_list`. Boots it if needed and shows it in the user's Device panel. Returns the `agent-device` CLI call pinned to that device. Drive the device with that CLI.",
+    "Queue and open a device in the Device panel. Retry a queued request with the returned ID until admitted. Use only its returned command for interaction. Call device_close after each session.",
   parameters: DeviceToolOpenInput,
-  success: DeviceToolOpenResult,
+  success: Schema.Union([
+    DeviceToolOpenResult,
+    Schema.Struct({
+      status: Schema.Literal("waiting"),
+      position: Schema.Int,
+      retry: Schema.Struct({ hostId: DeviceHostId, deviceId: DeviceId }),
+      next: Schema.String,
+    }),
+  ]),
   failure: DeviceToolFailure,
   dependencies: [
     ...dependencies,
@@ -86,8 +96,7 @@ export const DeviceScreenshotTool = Tool.make("device_screenshot", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const DeviceCloseTool = Tool.make("device_close", {
-  description:
-    "Remove a device from this thread's Device panel. `shutdown=true` also turns it off.",
+  description: "Close this thread's session. Simulators you booted shut down automatically.",
   parameters: DeviceToolCloseInput,
   success: Schema.Record(Schema.String, Schema.Never),
   failure: DeviceToolFailure,

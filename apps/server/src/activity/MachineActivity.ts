@@ -10,7 +10,6 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { ThreadProcesses } from "@t3tools/shared/ThreadProcesses";
-import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -21,19 +20,12 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 
+import * as MachineQueue from "./MachineQueue.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as ResourceTelemetry from "../resourceTelemetry/ResourceTelemetry.ts";
-import {
-  PS_ARGS,
-  WINDOWS_EMULATOR_SCRIPT,
-  deviceUsage,
-  findDevices,
-  parsePsTable,
-  parseWindowsProcessTable,
-  type ProcessRow,
-} from "./deviceProcesses.ts";
+import { makeDeviceProcessReader, deviceUsage, findDevices } from "./deviceProcesses.ts";
 import {
   buildThreadActivity,
   parseNvidiaSmiComputeApps,
@@ -48,7 +40,6 @@ import {
 export { processName } from "./threadActivity.ts";
 
 const TOP_PROCESSES = 5;
-const PROCESS_TABLE_BYTES = 16 * 1024 * 1024;
 const SNAPSHOT_CACHE_TTL = "2 seconds";
 const GPU_REFRESH_INTERVAL_MS = 10_000;
 const GPU_TRANSIENT_BACKOFF_MS = 60_000;
@@ -61,6 +52,7 @@ export class MachineActivity extends Context.Service<
   MachineActivity,
   {
     readonly snapshot: Effect.Effect<MachineActivitySnapshot>;
+    readonly setSimulatorLimit: (limit: number) => Effect.Effect<void, MachineActivityError>;
     readonly stopDevice: (
       input: MachineActivityStopDeviceInput,
     ) => Effect.Effect<void, MachineActivityError>;
@@ -97,7 +89,6 @@ export const make = Effect.gen(function* () {
   const devices = yield* DeviceService.DeviceService;
   const runner = yield* ProcessRunner.ProcessRunner;
   const platform = yield* HostProcess.Platform;
-  const environment = yield* HostProcess.Environment;
   const threadProcesses = yield* ThreadProcesses;
   const fileSystem = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
   const serviceScope = Option.getOrUndefined(yield* Effect.serviceOption(Scope.Scope));
@@ -112,37 +103,8 @@ export const make = Effect.gen(function* () {
   );
   const gpuState = yield* Ref.make<GpuCacheState>(INITIAL_GPU_STATE);
 
-  const readRows: Effect.Effect<ReadonlyArray<ProcessRow>> = (
-    platform === "win32"
-      ? runner
-          .run({
-            command: "tasklist",
-            args: ["/FI", "IMAGENAME eq qemu-system*", "/FO", "CSV", "/NH"],
-            timeout: "10 seconds",
-          })
-          .pipe(
-            Effect.flatMap((presence) =>
-              /qemu-system/i.test(presence.stdout)
-                ? runner
-                    .run({
-                      command: windowsPowerShellPath(environment),
-                      args: ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_EMULATOR_SCRIPT],
-                      timeout: "10 seconds",
-                      maxOutputBytes: PROCESS_TABLE_BYTES,
-                    })
-                    .pipe(Effect.map((output) => parseWindowsProcessTable(output.stdout)))
-                : Effect.succeed([]),
-            ),
-          )
-      : runner
-          .run({
-            command: "ps",
-            args: PS_ARGS,
-            timeout: "5 seconds",
-            maxOutputBytes: PROCESS_TABLE_BYTES,
-          })
-          .pipe(Effect.map((output) => parsePsTable(output.stdout)))
-  ).pipe(Effect.orElseSucceed(() => []));
+  const readRows = (yield* makeDeviceProcessReader()).pipe(Effect.orElseSucceed(() => []));
+  const queue = Option.getOrUndefined(yield* Effect.serviceOption(MachineQueue.MachineQueue));
 
   const deviceNames = devices.state.pipe(
     Effect.map(
@@ -407,7 +369,11 @@ export const make = Effect.gen(function* () {
     });
     yield* Ref.set(demandByThread, nextDemand);
 
+    const status = yield* (
+      queue?.snapshot.pipe(Effect.orElseSucceed(() => undefined)) ?? Effect.undefined
+    );
     return {
+      ...(status ? { queue: status } : {}),
       cpuCount,
       memoryTotalBytes: resources.totalMemoryBytes,
       memoryAvailableBytes: resources.availableMemoryBytes,
@@ -493,7 +459,15 @@ export const make = Effect.gen(function* () {
     yield* terminate(input.pid);
   });
 
-  return MachineActivity.of({ snapshot, stopDevice });
+  const setSimulatorLimit = Effect.fn("MachineActivity.setSimulatorLimit")(function* (
+    limit: number,
+  ) {
+    if (!queue) return yield* new MachineActivityError({ reason: "Machine queue unavailable." });
+    yield* queue.setSimulatorLimit(limit);
+    yield* Cache.invalidate(snapshotCache, "snapshot");
+  });
+
+  return MachineActivity.of({ snapshot, stopDevice, setSimulatorLimit });
 });
 
 export const layer = Layer.effect(MachineActivity, make).pipe(Layer.provide(ProcessRunner.layer));

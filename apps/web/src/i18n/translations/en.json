@@ -1,4 +1,9 @@
 {
+  "b863b9bba8971d1e": "Exclusive game",
+  "719f78d19575f30a": "Decrease simulator limit",
+  "8becb0c8d74cff45": "Increase simulator limit",
+  "3eaf47a282010368": "Machine queue",
+  "d16e6af3368004c0": "Simulator limit",
   "58340a699c9ec941": "Side chat",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread on ", ["machine"]],

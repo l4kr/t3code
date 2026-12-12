@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
   DeviceId,
   DeviceOperationError,
   LOCAL_DEVICE_HOST_ID,
@@ -12,6 +13,9 @@ import {
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@t3tools/shared/Net";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as MachineQueue from "../activity/MachineQueue.ts";
+import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Deferred from "effect/Deferred";
@@ -1170,6 +1174,152 @@ it.effect.each([{ hubReports: "off", outcome: "succeeds" }] as const)(
       }
     }).pipe(Effect.provide(ServerSettings.layerTest({ enableDeviceSupport: true }))),
 );
+
+describe("sharing a machine with games", () => {
+  const environmentId = EnvironmentId.make("desk");
+  const threadId = ThreadId.make("tester");
+  const player = { environmentId, threadId: ThreadId.make("player"), title: "Game" };
+  const input = { threadId, deviceId: "Pixel_API_35", platform: "android" as const };
+  const setup = Effect.fn("setup")(function* (bootError?: string) {
+    const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const queue = yield* MachineQueue.makeWithHost(
+      environmentId,
+      (id) => Effect.succeed(liveThreadShell(id)),
+      Effect.succeed([]),
+    ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+    const harness = yield* fixture(Effect.void, bootError).pipe(
+      Effect.provideService(MachineQueue.MachineQueue, queue),
+    );
+    yield* harness.service.configure({ enabled: true });
+    return {
+      ...harness,
+      queue,
+      play: queue.game(player, "local", { action: "acquire", waitMs: 0 }),
+    };
+  });
+
+  it.effect(
+    "reports the place in line before boot and lets a queued open retry once the game ends",
+    () =>
+      Effect.gen(function* () {
+        const { service, queue, play, requests, devices } = yield* setup();
+        expect((yield* play).status).toBe("granted");
+        devices.push({
+          id: DeviceId.make("phone"),
+          name: "Phone",
+          platform: "android",
+          version: "15",
+          booted: true,
+          physical: true,
+        });
+        yield* service.open({ ...input, deviceId: "phone" });
+        const pending = yield* service.open(input).pipe(Effect.flip, Effect.forkChild);
+        yield* TestClock.adjust("21 seconds");
+        expect((yield* Fiber.join(pending)).message).toContain("position 1");
+        expect(requests.some((url) => url.includes("/boot"))).toBe(false);
+        const ticket = (yield* queue.snapshot).waiting[0]!;
+        expect(ticket.threadId).toBe(threadId);
+        yield* queue.game(player, "local", { action: "release" });
+        yield* service.open(input);
+        expect((yield* queue.snapshot).active[0]?.id).toBe(ticket.id);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "keeps a reopened emulator reserved through a failed shutdown and admits the next game after close",
+    () =>
+      Effect.gen(function* () {
+        const { service, queue, play, connection } = yield* setup();
+        const session = yield* service.open(input);
+        yield* service.open({ ...input, deviceId: session.deviceId });
+        expect((yield* queue.snapshot).active).toHaveLength(1);
+        expect((yield* play).status).toBe("waiting");
+        connection.failShutdown = true;
+        yield* Effect.flip(service.close({ threadId, shutdown: true }));
+        expect((yield* play).status).toBe("waiting");
+        connection.failShutdown = false;
+        yield* service.close({ threadId, shutdown: true });
+        expect((yield* play).status).toBe("granted");
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "powers down an agent boot on ordinary close and an abandoned boot on the next idle sweep",
+    () =>
+      Effect.gen(function* () {
+        const { service, queue } = yield* setup();
+        const open = service.open(input, { openedBy: "agent" });
+        yield* open;
+        yield* service.close({ threadId });
+        expect((yield* service.list).devices.some((d) => d.booted)).toBe(false);
+        yield* open;
+        yield* TestClock.adjust("1 minute");
+        yield* service.releaseUnused(() => Effect.succeed({ _tag: "idle", since: 0 }));
+        expect((yield* service.list).devices.some((d) => d.booted)).toBe(false);
+        expect((yield* queue.snapshot).active).toEqual([]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("leaves a user boot alone when an agent finishes inspecting it", () =>
+    Effect.gen(function* () {
+      const { service, devices } = yield* setup();
+      devices.push({
+        id: DeviceId.make("personal"),
+        name: "iPhone",
+        platform: "ios",
+        version: "26",
+        booted: true,
+        physical: false,
+      });
+      yield* service.open(
+        { threadId, deviceId: "personal", platform: "ios" },
+        { openedBy: "agent" },
+      );
+      yield* service.close({ threadId });
+      expect((yield* service.list).devices.find((d) => d.id === "personal")?.booted).toBe(true);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("drops an interrupted request so it cannot block the next thread", () =>
+    Effect.gen(function* () {
+      const { service, queue, play } = yield* setup();
+      yield* play;
+      const opening = yield* service.open(input).pipe(Effect.forkChild);
+      yield* TestClock.adjust("4 seconds");
+      expect((yield* queue.snapshot).waiting).toHaveLength(1);
+      yield* Fiber.interrupt(opening);
+      expect((yield* queue.snapshot).waiting).toEqual([]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "reclaims an agent's unused simulator while it keeps coding, but a screenshot keeps it live",
+    () =>
+      Effect.gen(function* () {
+        const { service, queue, play } = yield* setup();
+        const session = yield* service.open(input, { openedBy: "agent" });
+        yield* TestClock.adjust("4 minutes");
+        yield* service.screenshot(session);
+        const sweep = service.releaseUnused(() => Effect.succeed({ _tag: "active" }));
+        yield* TestClock.adjust("2 minutes");
+        yield* sweep;
+        expect((yield* service.state).sessions).toHaveLength(1);
+        expect((yield* queue.snapshot).active[0]?.threadId).toBe(threadId);
+        yield* TestClock.adjust("4 minutes");
+        yield* sweep;
+        expect((yield* service.list).devices.some((d) => d.booted)).toBe(false);
+        expect((yield* play).status).toBe("granted");
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("releases capacity immediately on boot failure", () =>
+    Effect.gen(function* () {
+      const { service, play } = yield* setup("boot failed");
+      yield* Effect.flip(service.open(input));
+      expect((yield* play).status).toBe("granted");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
 
 describe("Android close with shutdown", () => {
   const openEmulator = Effect.fn("openEmulator")(function* () {

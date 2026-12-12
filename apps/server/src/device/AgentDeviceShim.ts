@@ -2,6 +2,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveNodeExecutable } from "@t3tools/shared/nodeRuntime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 const SHIM_DIR = "device/bin";
@@ -171,7 +172,7 @@ const VALUE_FLAGS: ReadonlyArray<string> = [
 // dropped tunnel alike, so check first, at --daemon-base-url if given, as agent-device prefers it.
 const launcherSource = (node: string, entryPath: string, boundArgs: ReadonlyArray<string>) =>
   `import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 const entry = ${JSON.stringify(entryPath)};
 const bound = ${JSON.stringify(boundArgs)};
@@ -232,10 +233,45 @@ const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
 delete env.AGENT_DEVICE_DAEMON_BASE_URL;
 delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
 delete env.AGENT_DEVICE_CONFIG;
+const track = bound.length > 0 && !informational;
+const recording = new URL("./recording", import.meta.url);
+const mark = () => {
+  if (track) try { writeFileSync(new URL("./last-use", import.meta.url), ""); } catch {}
+};
+mark();
+const heartbeat = track ? setInterval(mark, 30000).unref() : undefined;
 const child = spawn(${JSON.stringify(node)}, [entry, ...command], { stdio: "inherit", env });
 child.on("error", error => { console.error(error.message); process.exitCode = 1; });
-child.on("exit", code => { process.exitCode = code ?? 1; });
+child.on("exit", code => {
+  clearInterval(heartbeat);
+  mark();
+  if (track && code === 0 && name === "record") {
+    const operation = args[args.indexOf(name) + 1];
+    try {
+      if (operation === "start") writeFileSync(recording, "");
+      if (operation === "stop") rmSync(recording, { force: true });
+    } catch {}
+  }
+  process.exitCode = code ?? 1;
+});
 `;
+
+export const launcherInUse = Effect.fn("AgentDeviceShim.launcherInUse")(function* (
+  launcher: string,
+  since: number,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dir = path.dirname(launcher);
+  if (yield* fs.exists(path.join(dir, "recording"))) return true;
+  const last = yield* fs.stat(path.join(dir, "last-use")).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "NotFound",
+      () => Effect.succeed(null),
+    ),
+  );
+  return last !== null && Option.exists(last.mtime, (time) => time.getTime() >= since);
+});
 
 /** Writes a launcher into `dir` and returns the executable agents run. */
 const writeLauncher = Effect.fn("AgentDeviceShim.writeLauncher")(function* (input: {

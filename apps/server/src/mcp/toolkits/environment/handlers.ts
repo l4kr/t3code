@@ -9,6 +9,8 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as MachineQueue from "../../../activity/MachineQueue.ts";
+import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
@@ -19,7 +21,7 @@ import * as Settings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
-import { EnvironmentToolkit } from "./tools.ts";
+import { EnvironmentToolkit, gameSlotTool } from "./tools.ts";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const MARK = /^\p{M}/u;
@@ -302,6 +304,57 @@ const access = Effect.gen(function* () {
   return { ...context, descriptor, settings: yield* Settings.ServerSettingsService };
 });
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
+  t3_game_slot: McpToolAccess.afterForwarding(
+    McpToolAccess.writes(
+      (input) =>
+        Effect.gen(function* () {
+          const { scope, caller } = yield* readCaller();
+          const linked = scope.client?.linked === true ? scope.client.senderThread : undefined;
+          const sender = caller
+            ? { environmentId: scope.environmentId, threadId: caller.id, title: caller.title }
+            : linked;
+          if (!sender)
+            return yield* new OrchestratorMcpFailure({
+              code: "thread_credential_required",
+              message: "A game slot needs a T3 Code thread.",
+            });
+          const queue = yield* MachineQueue.MachineQueue;
+          return yield* queue
+            .game(sender, scope.client ? `link:${scope.client.sessionId}` : "local", input)
+            .pipe(
+              Effect.mapError(
+                (error) =>
+                  new OrchestratorMcpFailure({
+                    code: "orchestration_error",
+                    message: error.message,
+                  }),
+              ),
+            );
+        }),
+      { linkedCallers: "allowed" },
+    ),
+    (input, environmentId, result) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const leaseId = result.leaseId;
+        if (scope.thread && input.action === "acquire" && result.status === "granted" && leaseId) {
+          const peers = yield* PeerForwarding.PeerForwarding;
+          const queue = yield* MachineQueue.MachineQueue;
+          yield* queue
+            .watchGame(scope.thread.threadId, leaseId, (release) =>
+              peers
+                .call(scope, gameSlotTool, environmentId, {
+                  environmentId,
+                  action: release ? "release" : "renew",
+                  leaseId,
+                })
+                .pipe(Effect.map((next) => next.status === "granted")),
+            )
+            .pipe(Effect.mapError(unavailable));
+        }
+        return result;
+      }),
+  ),
   t3_environment_read: McpToolAccess.reads(() =>
     Effect.gen(function* () {
       const { descriptor, settings } = yield* access;

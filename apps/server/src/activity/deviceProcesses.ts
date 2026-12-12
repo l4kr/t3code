@@ -1,3 +1,7 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
+import * as Effect from "effect/Effect";
+import * as ProcessRunner from "../processRunner.ts";
 import type { DevicePlatform } from "@t3tools/contracts";
 
 export interface ProcessRow {
@@ -118,3 +122,41 @@ export function deviceUsage(
   if (root) visit(root);
   return { cpuPercent, memoryBytes, pids };
 }
+
+export const makeDeviceProcessReader = Effect.fn("DeviceProcesses.makeReader")(function* () {
+  const runner = yield* ProcessRunner.ProcessRunner;
+  const platform = yield* HostProcess.Platform;
+  const environment = yield* HostProcess.Environment;
+  const read = Effect.fn("DeviceProcesses.read")(function* (
+    command: string,
+    args: readonly string[],
+  ) {
+    const output = yield* runner.run({
+      command,
+      args,
+      timeout: "10 seconds",
+      maxOutputBytes: 16 * 1024 * 1024,
+    });
+    if (output.code !== 0 || output.timedOut || output.stdoutTruncated)
+      return yield* Effect.fail("Device process listing failed");
+    return output.stdout;
+  });
+  return Effect.gen(function* () {
+    if (platform !== "win32") return parsePsTable(yield* read("ps", PS_ARGS));
+    const presence = yield* read("tasklist", [
+      "/FI",
+      "IMAGENAME eq qemu-system*",
+      "/FO",
+      "CSV",
+      "/NH",
+    ]);
+    if (!/qemu-system/i.test(presence)) return [];
+    const output = yield* read(windowsPowerShellPath(environment), [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      WINDOWS_EMULATOR_SCRIPT,
+    ]);
+    return parseWindowsProcessTable(output);
+  });
+});

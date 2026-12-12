@@ -114,6 +114,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverGetResourceTelemetryHistory]: "server",
   [WS_METHODS.serverGetMachineActivity]: "server",
   [WS_METHODS.serverStopMachineDevice]: "device",
+  [WS_METHODS.serverConfigureMachineQueue]: "device",
   [WS_METHODS.serverRetryResourceTelemetry]: "server",
   [WS_METHODS.serverCheckOtlpEndpoint]: "server",
   [WS_METHODS.serverListTextGeneratorModels]: "server",

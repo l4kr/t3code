@@ -39,6 +39,7 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as AutoUpdate from "./autoUpdate/AutoUpdate.ts";
+import * as MachineQueue from "./activity/MachineQueue.ts";
 import * as MachineActivity from "./activity/MachineActivity.ts";
 import * as DeviceLifecycle from "./device/DeviceLifecycle.ts";
 import * as ServerConfig from "./config.ts";
@@ -597,6 +598,7 @@ const layerPreview = Layer.empty.pipe(
 );
 
 const layerDevice = DeviceService.layer.pipe(
+  Layer.provideMerge(MachineQueue.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   Layer.provide(layerServerSettings),
   Layer.provide(ProcessRunner.layer),
   Layer.provide(NetService.layer),

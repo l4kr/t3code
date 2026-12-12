@@ -27,6 +27,8 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import * as EnvironmentHandlers from "./handlers.ts";
 import { EnvironmentToolkit } from "./tools.ts";
+import * as MachineQueue from "../../../activity/MachineQueue.ts";
+import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 
 const environmentId = EnvironmentId.make("environment:preferences");
 const threadId = ThreadId.make("thread:preferences");
@@ -34,12 +36,23 @@ const projectId = ProjectId.make("project:preferences");
 
 const layerEnvironment = (overrides: {
   readonly getThreadShell: ThreadManagement.ThreadManagementService["Service"]["getThreadShell"];
+  readonly remote?: PeerForwarding.PeerForwarding["Service"]["call"];
+  readonly watchGame?: MachineQueue.MachineQueue["Service"]["watchGame"];
   readonly updateSettings?: Settings.ServerSettingsService["Service"]["updateSettings"];
   readonly updateProjectMcpServer?: Settings.ServerSettingsService["Service"]["updateProjectMcpServer"];
   readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
   readonly settings?: typeof DEFAULT_SERVER_SETTINGS;
 }) =>
   Layer.mergeAll(
+    Layer.mock(PeerForwarding.PeerForwarding)(overrides.remote ? { call: overrides.remote } : {}),
+    Layer.mock(MachineQueue.MachineQueue)({
+      ...(overrides.watchGame ? { watchGame: overrides.watchGame } : {}),
+      game: (sender, namespace) => {
+        expect(sender).toMatchObject({ environmentId, threadId });
+        expect(namespace).toBe("local");
+        return Effect.succeed({ status: "waiting", position: 3 });
+      },
+    }),
     ThreadCommandExecutor.layer,
     Layer.mock(McpSignIn.McpSignIn)({
       // Saves as settings would; sign-in cleanup is McpSignIn's own concern, tested there.
@@ -103,6 +116,66 @@ const layerEnvironment = (overrides: {
       readPressure: Effect.succeed({ ...CALM_HOST_PRESSURE, memory: "severe", cpu: "elevated" }),
     }),
   );
+
+it.effect("uses the caller's own thread to queue for the desktop and reports its place", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const result = yield* toolkit
+      .handle("t3_game_slot", { action: "acquire" })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(result.at(-1)?.result).toEqual({ status: "waiting", position: 3 });
+  }).pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+        Layer.provideMerge(
+          layerEnvironment({ getThreadShell: () => Effect.succeed(liveThreadShell(threadId)) }),
+        ),
+      ),
+    ),
+  ),
+);
+
+it.effect("renews and releases a linked machine's game from the originating thread", () => {
+  const target = EnvironmentId.make("game-pc");
+  const calls: unknown[] = [];
+  const grant = { status: "granted", position: 0, leaseId: "game-lease" };
+  return Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const result = yield* toolkit
+      .handle("t3_game_slot", { environmentId: target, action: "acquire" })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(result.at(-1)?.result).toEqual(grant);
+    expect(calls).toEqual([
+      { environmentId: target, action: "acquire" },
+      { environmentId: target, action: "renew", leaseId: grant.leaseId },
+      { environmentId: target, action: "release", leaseId: grant.leaseId },
+    ]);
+  }).pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+        Layer.provideMerge(
+          layerEnvironment({
+            getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+            remote: (scope, tool, host, params) => {
+              expect(scope.thread?.threadId).toBe(threadId);
+              expect(tool.name).toBe("t3_game_slot");
+              expect(host).toBe(target);
+              calls.push(params);
+              return Effect.succeed(grant as never);
+            },
+            watchGame: (owner, id, update) =>
+              Effect.gen(function* () {
+                expect(owner).toBe(threadId);
+                expect(id).toBe(grant.leaseId);
+                yield* update(false);
+                yield* update(true);
+              }).pipe(Effect.orDie),
+          }),
+        ),
+      ),
+    ),
+  );
+});
 
 it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it back", () => {
   const ref = SecretRef.make("secret-ref:linear");

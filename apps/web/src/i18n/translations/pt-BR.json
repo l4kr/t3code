@@ -1,4 +1,9 @@
 {
+  "b863b9bba8971d1e": "Jogo exclusivo",
+  "719f78d19575f30a": "Diminuir limite de simuladores",
+  "8becb0c8d74cff45": "Aumentar limite de simuladores",
+  "3eaf47a282010368": "Fila da máquina",
+  "d16e6af3368004c0": "Limite de simuladores",
   "58340a699c9ec941": "Chat paralelo",
   "ee478f4526b4ca8f": "Thread",
   "e059497cb4d3306a": ["Thread em ", ["machine"]],

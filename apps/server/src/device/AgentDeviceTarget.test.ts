@@ -13,6 +13,7 @@ import * as Path from "effect/Path";
 import {
   agentDeviceCloseOutcome,
   bindAgentDeviceLauncher,
+  launcherInUse,
   ensureAgentDeviceShim,
   pruneAgentDeviceLaunchers,
 } from "./AgentDeviceShim.ts";
@@ -117,11 +118,19 @@ exec '${process.execPath.replaceAll("'", "'\"'\"'")}' "$@"
           (result) => JSON.parse(result.stdout),
         );
       const bound = path.dirname(command);
+      const active = (since: number) => launcherInUse(command, since);
+      expect(yield* active(0)).toBe(false);
       expect(yield* Effect.promise(() => launch(bound, ["snapshot", "-i"]))).toEqual([
         "snapshot",
         "-i",
         ...target,
       ]);
+      expect(yield* active(0)).toBe(true);
+      expect(yield* active(Number.MAX_SAFE_INTEGER)).toBe(false);
+      yield* Effect.promise(() => launch(bound, ["record", "start", "proof.mp4"]));
+      expect(yield* active(Number.MAX_SAFE_INTEGER)).toBe(true);
+      yield* Effect.promise(() => launch(bound, ["record", "stop"]));
+      expect(yield* active(Number.MAX_SAFE_INTEGER)).toBe(false);
       // A flag the agent passes itself wins over the bound one.
       expect(yield* Effect.promise(() => launch(bound, ["open", "--session", "mine"]))).toEqual([
         "open",
