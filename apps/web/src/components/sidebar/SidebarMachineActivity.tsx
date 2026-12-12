@@ -17,7 +17,6 @@ import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { formatBytes } from "~/lib/formatBytes";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { whileOpeningDevice } from "~/surfaceWindows/pendingDeviceOpens";
 import { deviceEnvironment, useDeviceState } from "~/state/device";
 import { readThreadShells, useThreadShell } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
@@ -208,20 +207,16 @@ function MachineActivityDetails({
       name: target.name,
     };
     useRightPanelStore.getState().openDevice(threadRef, tab);
-    const opened = await whileOpeningDevice(
-      threadRef,
-      tab,
-      openDevice({
-        environmentId,
-        input: {
-          threadId: threadRef.threadId,
-          hostId: target.hostId,
-          deviceId: target.id,
-          platform: target.platform,
-          boot: false,
-        },
-      }),
-    );
+    const opened = await openDevice({
+      environmentId,
+      input: {
+        threadId: threadRef.threadId,
+        hostId: target.hostId,
+        deviceId: target.id,
+        platform: target.platform,
+        boot: false,
+      },
+    });
     setOpening(null);
     if (opened._tag === "Failure") {
       setError(formatEnvironmentQueryError(opened.cause));

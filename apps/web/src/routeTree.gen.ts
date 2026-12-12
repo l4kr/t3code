@@ -10,7 +10,6 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WelcomeRouteImport } from './routes/welcome'
-import { Route as SurfaceRouteImport } from './routes/surface'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as GuestRouteImport } from './routes/guest'
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
@@ -61,11 +60,6 @@ import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRou
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
   path: '/welcome',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SurfaceRoute = SurfaceRouteImport.update({
-  id: '/surface',
-  path: '/surface',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PairRoute = PairRouteImport.update({
@@ -314,7 +308,6 @@ export interface FileRoutesByFullPath {
   '/connect-agent': typeof ConnectAgentRoute
   '/guest': typeof GuestRoute
   '/pair': typeof PairRoute
-  '/surface': typeof SurfaceRoute
   '/welcome': typeof WelcomeRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
@@ -362,7 +355,6 @@ export interface FileRoutesByTo {
   '/connect-agent': typeof ConnectAgentRoute
   '/guest': typeof GuestRoute
   '/pair': typeof PairRoute
-  '/surface': typeof SurfaceRoute
   '/welcome': typeof WelcomeRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
@@ -413,7 +405,6 @@ export interface FileRoutesById {
   '/connect-agent': typeof ConnectAgentRoute
   '/guest': typeof GuestRoute
   '/pair': typeof PairRoute
-  '/surface': typeof SurfaceRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/new': typeof ChatNewRoute
@@ -465,7 +456,6 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/guest'
     | '/pair'
-    | '/surface'
     | '/welcome'
     | '/issues'
     | '/new'
@@ -513,7 +503,6 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/guest'
     | '/pair'
-    | '/surface'
     | '/welcome'
     | '/issues'
     | '/new'
@@ -563,7 +552,6 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/guest'
     | '/pair'
-    | '/surface'
     | '/welcome'
     | '/_chat/issues'
     | '/_chat/new'
@@ -614,7 +602,6 @@ export interface RootRouteChildren {
   ConnectAgentRoute: typeof ConnectAgentRoute
   GuestRoute: typeof GuestRoute
   PairRoute: typeof PairRoute
-  SurfaceRoute: typeof SurfaceRoute
   WelcomeRoute: typeof WelcomeRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
   ThreadsEnvironmentIdThreadIdRoute: typeof ThreadsEnvironmentIdThreadIdRoute
@@ -627,13 +614,6 @@ declare module '@tanstack/react-router' {
       path: '/welcome'
       fullPath: '/welcome'
       preLoaderRoute: typeof WelcomeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/surface': {
-      id: '/surface'
-      path: '/surface'
-      fullPath: '/surface'
-      preLoaderRoute: typeof SurfaceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pair': {
@@ -1063,7 +1043,6 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectAgentRoute: ConnectAgentRoute,
   GuestRoute: GuestRoute,
   PairRoute: PairRoute,
-  SurfaceRoute: SurfaceRoute,
   WelcomeRoute: WelcomeRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
   ThreadsEnvironmentIdThreadIdRoute: ThreadsEnvironmentIdThreadIdRoute,

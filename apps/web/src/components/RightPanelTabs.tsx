@@ -658,7 +658,7 @@ function RightPanelEmptyState(props: {
   );
 }
 
-function surfaceTitle(
+export function surfaceTitle(
   surface: RightPanelSurface,
   sessions: Readonly<Record<string, PreviewSessionSnapshot>>,
   terminalLabelsById: ReadonlyMap<string, string>,
@@ -728,7 +728,7 @@ function sameOrigin(left: string, right: string): boolean {
   }
 }
 
-function previewFaviconOf(
+export function previewFaviconOf(
   surface: RightPanelSurface,
   sessions: Readonly<Record<string, PreviewSessionSnapshot>>,
   desktopByTabId: Readonly<Record<string, DesktopPreviewOverlay>>,
@@ -741,7 +741,7 @@ function previewFaviconOf(
   return { url, capturedUrl };
 }
 
-function SurfaceIcon({
+export function SurfaceIcon({
   surface,
   previewUrl,
   previewCapturedUrl,
@@ -818,6 +818,11 @@ function SurfaceIcon({
         <Smartphone className="size-3 shrink-0" />
       );
   }
+}
+
+export function threadShellTitle(shell: EnvironmentThreadShell | null, fallback: string): string {
+  if (shell === null) return fallback;
+  return shell.lineage.sideChat === true ? shell.title : formatSubagentDisplayTitle(shell.title);
 }
 
 const SIDE_CHAT_STATE_LABELS = {
@@ -1130,12 +1135,7 @@ function RightPanelTab(
       ? scopeThreadRef(props.environmentId, surface.threadId)
       : null,
   );
-  const title =
-    sideChatShell === null
-      ? props.title
-      : sideChatShell.lineage.sideChat === true
-        ? sideChatShell.title
-        : formatSubagentDisplayTitle(sideChatShell.title);
+  const title = threadShellTitle(sideChatShell, props.title);
   const sideChatState = sideChatTabState(sideChatShell);
   const subagentsTabState =
     surface.kind !== "subagents" ||

@@ -29,11 +29,6 @@ import { readPreviewAnnotationTheme } from "./annotationTheme";
 import { useBrowserDefaults } from "./browserDefaults";
 import { useBrowserPointerStore } from "./browserPointerStore";
 import { HostedBrowserWebview } from "./HostedBrowserWebview";
-import {
-  hostsBrowserTab,
-  surfaceWindowRole,
-  useSurfaceWindowClaims,
-} from "~/surfaceWindows/surfaceWindowRegistry";
 import { openUrlInPreview } from "./openFileInPreview";
 import { rendersServerTabNatively } from "./previewRuntime";
 import { previewRuntimeTabId } from "./previewRuntimeTabId";
@@ -124,7 +119,7 @@ export function startElectronBrowserHost(): () => void {
     preview.onPointerEvent((event) => {
       useBrowserPointerStore.getState().apply(event);
     }),
-    ...(surfaceWindowRole().kind === "main" ? [preview.onOpenLink(openLinkInPreview)] : []),
+    preview.onOpenLink(openLinkInPreview),
     preview.onTunnelAccessRequest(({ requestId, environmentId }) => {
       void readPreviewTunnelUrl(environmentId).then((url) =>
         preview.resolveTunnelAccess(requestId, url),
@@ -140,11 +135,7 @@ export function ElectronBrowserHost() {
   const previewByThreadKey = useActivePreviewSessions();
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
   useDesktopHostedPreviewSessions(primaryEnvironmentId);
-  const claims = useSurfaceWindowClaims();
-  const sessions = hostedBrowserSessions(previewByThreadKey, primaryEnvironmentId).filter(
-    (session) =>
-      hostsBrowserTab(surfaceWindowRole(), claims, session.threadRef, session.snapshot.tabId),
-  );
+  const sessions = hostedBrowserSessions(previewByThreadKey, primaryEnvironmentId);
 
   if (!isElectron) return null;
   return (

@@ -32,7 +32,6 @@ import {
   selectActiveRightPanelSurface,
   useRightPanelStore,
 } from "../../rightPanelStore";
-import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../../rightPanelLayout";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { deviceEnvironment } from "../../state/device";
 import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
@@ -230,14 +229,10 @@ function hasLiveSession(
 
 /**
  * A device an agent opens joins its thread's panel as a background tab, so it never
- * pops up; sheet layouts get no tab. A session without a device summary yet stays out
+ * pops up. A session without a device summary yet stays out
  * of the baseline so a later snapshot adds it. Floating devices whose session ended close here.
  */
-export function applyDeviceSnapshot(
-  environmentId: EnvironmentId,
-  state: DeviceServiceState,
-  options: { readonly sheetLayout: boolean },
-): void {
+export function applyDeviceSnapshot(environmentId: EnvironmentId, state: DeviceServiceState): void {
   const deviceFor = (session: DeviceServiceState["sessions"][number]) =>
     state.devices.find((entry) => entry.hostId === session.hostId && entry.id === session.deviceId);
 
@@ -257,7 +252,7 @@ export function applyDeviceSnapshot(
       miniPlayer.close(ref);
   }
 
-  if (!previous || options.sheetLayout) return;
+  if (!previous) return;
   for (const session of state.sessions) {
     if (previous.has(sessionKey(session))) continue;
     const device = deviceFor(session);
@@ -375,9 +370,7 @@ function watchEnvironmentDevices(environmentId: EnvironmentId): () => void {
     (result) => {
       const state = AsyncResult.getOrElse(result, () => null);
       if (state === null) return;
-      applyDeviceSnapshot(environmentId, state, {
-        sheetLayout: window.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY).matches,
-      });
+      applyDeviceSnapshot(environmentId, state);
     },
     { immediate: true },
   );

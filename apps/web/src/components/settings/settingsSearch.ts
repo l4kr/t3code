@@ -902,16 +902,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("stacked split side by side unified inline view")],
   },
   {
-    id: "proactive-panels",
-    title: msg("Open subagents, pull requests, and changes panels proactively"),
-    to: "/settings/diffs",
-    searchTerms: [
-      msg(
-        "proactive automatically open subagents agents diff pull request pr right panel agent completion",
-      ),
-    ],
-  },
-  {
     id: "skills-in-slash-menu",
     title: msg("Show skills in slash menu"),
     to: "/settings/chat",
@@ -1392,12 +1382,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       `pr commit links ${SOURCE_CONTROL_HOST_LABELS} browser external click default pull request view panel`,
     ],
-  },
-  {
-    id: "browser-auto-show-floating-preview",
-    title: msg("Auto-show floating preview"),
-    to: "/settings/browser",
-    searchTerms: [msg("agent opens browser pop into view hide")],
   },
   {
     id: "automatic-pull",

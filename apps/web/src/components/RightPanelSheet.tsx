@@ -24,9 +24,10 @@ export function RightPanelSheet(props: {
       <SheetPopup
         transitionDurationMs={props.animationDurationMs}
         side="right"
+        variant="floating"
         showCloseButton={false}
         keepMounted
-        className="w-[min(42vw,28rem)] min-w-80 max-w-[28rem] max-[760px]:w-[min(88vw,24rem)] max-[760px]:min-w-0 wco:mt-(--workspace-topbar-height) wco:h-[calc(100%-var(--workspace-topbar-height))] wco:max-h-[calc(100%-var(--workspace-topbar-height))]"
+        className="w-[min(100%,max(36rem,min(60vw,calc((100dvh-var(--workspace-topbar-height))*1.3))))] max-[760px]:w-[min(92vw,28rem)]"
       >
         <SheetHeader className="sr-only">
           <SheetTitle>

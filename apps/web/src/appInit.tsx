@@ -28,6 +28,7 @@ import { startLegacyThreadMigrationToast } from "./components/LegacyThreadMigrat
 import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
 import { startPermissionUpdateNotices } from "./components/PermissionUpdateNotice";
 import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
+import { startPreviewOverlayDock } from "./components/preview/previewOverlayDock";
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
 import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEverythingRun";
 import { startSlowRpcRequestToasts } from "./components/SlowRpcRequestToastCoordinator";
@@ -74,13 +75,7 @@ import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
 import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommands";
 import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
 import { environmentThreadShells, threadEnvironment } from "./state/threads";
-import {
-  resolveActiveThreadRouteRef,
-  resolveThreadRouteRef,
-  resolveThreadRouteTarget,
-} from "./threadRoutes";
-import { startSurfaceWindows } from "./surfaceWindows/startSurfaceWindows";
-import { surfaceWindowRole } from "./surfaceWindows/surfaceWindowRegistry";
+import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
@@ -152,34 +147,6 @@ function readOpenThreadRef(router: AppRouter): ScopedThreadRef | null {
       ? useComposerDraftStore.getState().getDraftSession(target.draftId)
       : null;
   return resolveActiveThreadRouteRef(target, draft);
-}
-
-function readWindowThreadRef(router: AppRouter): ScopedThreadRef | null {
-  const params: Partial<Record<string, string>> = router.state.matches.at(-1)?.params ?? {};
-  if (params.linkedEnvironmentId && params.linkedThreadId) {
-    return resolveThreadRouteRef({
-      environmentId: params.linkedEnvironmentId,
-      threadId: params.linkedThreadId,
-    });
-  }
-  const target = resolveThreadRouteTarget(params);
-  const draft =
-    target?.kind === "draft"
-      ? useComposerDraftStore.getState().getDraftSession(target.draftId)
-      : null;
-  return (
-    resolveActiveThreadRouteRef(target, draft) ??
-    (draft ? scopeThreadRef(draft.environmentId, draft.threadId) : null)
-  );
-}
-
-function subscribeOpenThread(router: AppRouter, listener: () => void): () => void {
-  const stopRouter = router.subscribe("onResolved", listener);
-  const stopDrafts = useComposerDraftStore.subscribe(listener);
-  return () => {
-    stopRouter();
-    stopDrafts();
-  };
 }
 
 function windowTitleThreadStatus(
@@ -263,7 +230,8 @@ function startDocumentTitle(router: AppRouter): void {
   appAtomRegistry.subscribe(environmentProjects.projectsAtom, write);
   subscribeClientSettings(write);
   onCurrentMessagesChange(write);
-  subscribeOpenThread(router, updateOpenThread);
+  router.subscribe("onResolved", updateOpenThread);
+  useComposerDraftStore.subscribe(updateOpenThread);
 }
 
 /**
@@ -336,25 +304,14 @@ export function startAppServices(): AppRouter {
   startEnvironmentThemeRepaint();
   startThemeBackground();
   startBrowserChromeThemeSync(router);
-  const inSurfaceWindow = surfaceWindowRole().kind === "surface";
-  if (!inSurfaceWindow) {
-    startDefaultThemeAdoption();
-    startModelPreferencesMigration();
-    startGitHubStarPromptSync();
-  }
-  startSurfaceWindows(router, {
-    read: () => ({
-      threadRef: readWindowThreadRef(router),
-      place: router.state.location.pathname === "/workflows" ? router.state.location.href : null,
-    }),
-    subscribe: (listener) => subscribeOpenThread(router, listener),
-  });
-  if (!inSurfaceWindow) startAgentOpenedPreviews();
+  startDefaultThemeAdoption();
+  startModelPreferencesMigration();
+  startGitHubStarPromptSync();
+  startAgentOpenedPreviews();
+  startPreviewOverlayDock();
   if (isElectron) startElectronBrowserHost();
-  if (!inSurfaceWindow) {
-    startPreviewTitleRecording();
-    startBrowserProfileReporting();
-  }
+  startPreviewTitleRecording();
+  startBrowserProfileReporting();
   installChatRouteCommands(router);
   installCommandPaletteCommands(router);
   registerOpenFavoriteEditorCommand();
@@ -374,10 +331,8 @@ export function startAppServices(): AppRouter {
   });
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
-  if (inSurfaceWindow) return router;
-
-  startThreadVisitedMigration(appAtomRegistry);
   startBackgroundThreadAnnouncements(appAtomRegistry, router);
+  startThreadVisitedMigration(appAtomRegistry);
   startSshPasswordPromptQueue();
 
   startKeybindingsUpdateToasts();

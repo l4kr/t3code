@@ -1,13 +1,13 @@
 # Devices
 
-Stream and interact with live iOS Simulators, Android Emulators, and physical iPhones, iPads, and Android devices right beside a thread, and let agents inspect and drive them via `device_*` tools and the `agent-device` CLI.
+Stream and interact with live iOS Simulators, Android Emulators, and physical iPhones, iPads, and Android devices in a thread's right panel, and let agents inspect and drive them via `device_*` tools and the `agent-device` CLI.
 
 ## Open a device
 
 Open the right panel in a project thread and choose **Device** (first-time setup starts the device hub, checks iOS/Android tools, and asks whether agents may control devices).
 
 - Start a stopped device or attach to a running one; open additional devices via **+ → Device**.
-- Click, drag, and type directly on the live screen; use the toolbar for Home, Back, Recents, rotate, power off, **3D view** (and fold/unfold on foldables), **Tools**, or **Float device over chat**.
+- Click, drag, and type directly on the live screen; use the toolbar for Home, Back, Recents, rotate, power off, **3D view** (and fold/unfold on foldables), or **Tools**.
 - **Tools drawer**: Inspect the foreground app, toggle dark mode, text size, accessibility overlays, mock location, app permissions, iOS VoiceOver / test push notifications, and Android orientation / network toggles.
 - Devices run only while something needs them. A device T3 Code started turns off about 2 minutes after its last tab closes or its thread settles, and an agent's after 15 minutes without the agent working. A simulator a build, test, or script started turns off once it sits unused for 5 minutes with no tab open on it. T3 Code leaves those alone while another T3 Code uses devices on the same machine. Turn off **Settings → Devices → Use devices** to stop helper processes.
 

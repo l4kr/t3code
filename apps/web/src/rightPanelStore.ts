@@ -222,6 +222,7 @@ interface RightPanelStoreState {
   openDevice: (ref: ScopedThreadRef, target: DeviceTabTarget, automatic?: boolean) => void;
   renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openBrowser: (ref: ScopedThreadRef, tabId: string | null) => void;
+  parkBrowser: (ref: ScopedThreadRef, tabId: string) => void;
   openFile: (
     ref: ScopedThreadRef,
     relativePath: string,
@@ -1178,6 +1179,18 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               ? current.surfaces.filter((entry) => entry.id !== "browser:new")
               : current.surfaces;
             return upsertSurface({ ...current, surfaces: withoutPlaceholder }, surface);
+          }),
+        ),
+      parkBrowser: (ref, tabId) =>
+        set((state) =>
+          automaticUpdate(state, scopedThreadKey(ref), (current) => {
+            const surface = browserSurface(tabId);
+            if (current.surfaces.some((entry) => entry.id === surface.id)) return current;
+            return {
+              ...current,
+              surfaces: [...current.surfaces, surface],
+              activeSurfaceId: current.isOpen ? current.activeSurfaceId : surface.id,
+            };
           }),
         ),
       openPullRequest: (ref, target) =>

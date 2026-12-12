@@ -85,10 +85,17 @@ function MainWindowBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
     if (sheet?.parentElement && minZIndex > 0) {
       setLifted({ zIndex: minZIndex, container: sheet.parentElement });
     }
+    // The webview cannot follow the sheet's transform, so it waits out the sheet's motion.
+    const sheetPopup = element.closest('[data-slot="sheet-popup"]');
     const update = () => {
       const rect = element.getBoundingClientRect();
       const presentation = presentationRef.current;
       const zIndex = Math.max(presentation.zIndex, minZIndex);
+      const sheetMoving =
+        sheetPopup !== null &&
+        (sheetPopup.hasAttribute("data-starting-style") ||
+          sheetPopup.hasAttribute("data-ending-style") ||
+          sheetPopup.getAnimations().length > 0);
       const presented = lease.present(
         {
           x: Math.round(rect.x),
@@ -96,11 +103,11 @@ function MainWindowBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
           width: Math.max(1, Math.round(rect.width)),
           height: Math.max(1, Math.round(rect.height)),
         },
-        presentation.visible && rect.width > 0 && rect.height > 0,
+        presentation.visible && !sheetMoving && rect.width > 0 && rect.height > 0,
         presentation.cornerRadius,
         zIndex,
       );
-      if (presentation.visible && !presented) {
+      if (presentation.visible && !sheetMoving && !presented) {
         lease.release();
         lease = acquireBrowserSurface(tabId, fitSourceContent);
         lease.present(
@@ -128,9 +135,18 @@ function MainWindowBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
     // A sheet slides in with a transform, which moves the slot without resizing anything.
+    sheet?.addEventListener("transitionrun", update);
     sheet?.addEventListener("transitionend", update);
+    const sheetStyle = new MutationObserver(update);
+    if (sheetPopup) {
+      sheetStyle.observe(sheetPopup, {
+        attributeFilter: ["data-starting-style", "data-ending-style"],
+      });
+    }
     return () => {
       stopObserving();
+      sheetStyle.disconnect();
+      sheet?.removeEventListener("transitionrun", update);
       sheet?.removeEventListener("transitionend", update);
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);

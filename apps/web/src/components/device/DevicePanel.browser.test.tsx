@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   shutdown: vi.fn<(request: unknown) => Promise<CommandResult>>(),
   openDevice: vi.fn(),
   closeSurface: vi.fn(),
+  closePanel: vi.fn(),
+  panelOpen: true,
 }));
 const phone = {
   hostId: "local",
@@ -95,12 +97,13 @@ vi.mock("~/rightPanelStore", () => ({
       byThreadKey: {},
       openDevice: mocks.openDevice,
       closeSurface: mocks.closeSurface,
+      close: mocks.closePanel,
     }),
     subscribe: () => () => undefined,
   },
   rightPanelHostRef: (ref: unknown) => ref,
   selectThreadRightPanelState: () => ({
-    isOpen: true,
+    isOpen: mocks.panelOpen,
     activeSurfaceId: "device",
     surfaces: [picker],
   }),
@@ -170,6 +173,7 @@ const errors = () => container.querySelectorAll('[role="alert"]');
 
 function setup() {
   vi.resetAllMocks();
+  mocks.panelOpen = true;
   mocks.list.mockResolvedValue({ _tag: "Success", value: { hostId: "local", deviceId: "" } });
   currentState = deviceState;
   container = document.createElement("div");
@@ -213,6 +217,18 @@ describe("DevicePanel thread switches", () => {
       [threadB, phoneTarget],
       [threadA, phoneTarget],
     ]);
+  });
+
+  it("keeps the panel closed when the started device arrives after a dismissal", async () => {
+    setup();
+    const opening = deferred();
+    mocks.open.mockReturnValueOnce(opening.promise);
+    await using _screen = await render(devicePanel(threadA), { container });
+    await click(startButton());
+    mocks.panelOpen = false;
+    await act(async () => opening.settle(opened));
+    expect(mocks.openDevice.mock.calls).toEqual([[threadA, phoneTarget]]);
+    expect(mocks.closePanel.mock.calls).toEqual([[threadA]]);
   });
 });
 
@@ -310,83 +326,8 @@ describe("DevicePanel stopping devices", () => {
   });
 });
 
-describe("DevicePanel in its own window", () => {
-  const tab = {
-    id: "device:local:phone",
-    kind: "device",
-    target: phoneTarget,
-  } as const;
-  const deviceWindow = (onCloseWindow: () => void) => (
-    <DevicePanel
-      mode="embedded"
-      threadRef={threadB}
-      surface={tab}
-      visible
-      onDismissSetup={() => undefined}
-      onCloseWindow={onCloseWindow}
-    />
-  );
-
-  it("offers only its own device once stopped, never the list", async () => {
-    setup();
-    currentState = {
-      ...deviceState,
-      devices: [phone, { ...phone, id: "other", name: "Other" }],
-    };
-    mocks.open.mockResolvedValue(opened);
-    await using _screen = await render(
-      deviceWindow(() => undefined),
-      { container },
-    );
-    expect(container.querySelector('[aria-label="Start Other"]')).toBeNull();
-    await click(startButton());
-    expect(mocks.open).toHaveBeenCalledOnce();
-    expect(mocks.openDevice).not.toHaveBeenCalled();
-  });
-
-  it("moves to the device that started when it has another id", async () => {
-    setup();
-    mocks.open.mockResolvedValue({
-      _tag: "Success",
-      value: { hostId: "local", deviceId: "emulator-5554" },
-    });
-    const onCloseWindow = vi.fn();
-    await using _screen = await render(deviceWindow(onCloseWindow), { container });
-    await click(startButton());
-    expect(mocks.openDevice.mock.calls).toEqual([
-      [threadB, { ...phoneTarget, deviceId: "emulator-5554" }],
-    ]);
-    expect(onCloseWindow).toHaveBeenCalledOnce();
-  });
-
-  it("offers a refresh when the device is not listed", async () => {
-    setup();
-    currentState = { ...deviceState, devices: [] };
-    await using screen = await render(
-      deviceWindow(() => undefined),
-      { container },
-    );
-    await expect.element(screen.getByText("Phone", { exact: true })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Refresh devices" })).toBeVisible();
-  });
-
-  it("closes the window when its device is powered off", async () => {
-    setup();
-    currentState = {
-      ...deviceState,
-      sessions: [{ ...deviceState.sessions[0]!, threadId: threadB.threadId }],
-    };
-    mocks.close.mockResolvedValue(opened);
-    const onCloseWindow = vi.fn();
-    await using screen = await render(deviceWindow(onCloseWindow), { container });
-    await screen.getByRole("button", { name: "Power off" }).click();
-    await vi.waitFor(() => expect(onCloseWindow).toHaveBeenCalledOnce());
-    expect(mocks.closeSurface).not.toHaveBeenCalled();
-  });
-});
-
 describe("DevicePanel picking a running device", () => {
-  it("shows its window before the slow open finishes, and only once", async () => {
+  it("shows its tab before the slow open finishes, and only once", async () => {
     setup();
     currentState = { ...deviceState, devices: [{ ...phone, booted: true }], sessions: [] };
     const opening = deferred();

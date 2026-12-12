@@ -64,6 +64,7 @@ interface ChatHeaderProps {
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
+  shelvesControl?: boolean;
   /** Omitted where the project is a plain label: a thread pop-out starts no threads. */
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
@@ -90,6 +91,7 @@ export const ChatHeader = memo(function ChatHeader({
   parentThreadLink,
   onOpenThread,
   rightPanelOpen,
+  shelvesControl = false,
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
@@ -291,6 +293,7 @@ export const ChatHeader = memo(function ChatHeader({
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
         rightPanelOpen ? "pr-10" : "pr-24",
+        shelvesControl && (rightPanelOpen ? "md:pr-22" : "md:pr-36"),
       )}
       onContextMenu={handleHeaderContextMenu}
     >

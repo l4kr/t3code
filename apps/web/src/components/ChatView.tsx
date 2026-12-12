@@ -211,6 +211,7 @@ import { useTheme } from "../hooks/useTheme";
 import { copyActiveReference } from "../lib/copyThreadReference";
 import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { RIGHT_PANEL_OVERLAY_ANIMATION_MS } from "../rightPanelLayout";
 import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
 import { useRightPanelSheetLayout } from "../hooks/useRightPanelSheetLayout";
 import { PopoverCreateHandle } from "./ui/popover";
@@ -458,6 +459,8 @@ import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
+import { ComposerPanelTabs } from "./chat/ComposerPanelTabs";
+import { createPortal } from "react-dom";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
 import { ThreadNow, ThreadSyncStatus } from "./chat/ThreadNow";
@@ -944,6 +947,9 @@ export default function ChatView(props: ChatViewProps) {
   const legendListRef = useRef<LegendListRef | null>(null);
   const conversationArea = workspaceAreaProps("conversation", 1, gt`Conversation`);
   const [composerOverlayElement, setComposerOverlayElement] = useState<HTMLDivElement | null>(null);
+  const [composerShoulderTabsHost, setComposerShoulderTabsHost] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [composerTimelineInset, setComposerTimelineInset] = useState(0);
   const composerTimelineInsetRef = useRef(0);
   const [draftHeroNoticesElement, setDraftHeroNoticesElement] = useState<HTMLDivElement | null>(
@@ -1364,12 +1370,20 @@ export default function ChatView(props: ChatViewProps) {
     usePanelAnimationSettings();
   // `usePanelPresence` keeps the last open value and compares it by identity, so it takes the
   // store's own object. An object built in this render is new each time, and renders forever.
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const rightPanelAnimationMs = shouldUsePlanSidebarSheet
+    ? prefersReducedMotion
+      ? 0
+      : RIGHT_PANEL_OVERLAY_ANIMATION_MS
+    : panelAnimationsActive
+      ? panelAnimationDurationMs
+      : 0;
   const rightPanelPresence = usePanelPresence(
     rightPanelOpen && activeThreadRef !== null,
     storedRightPanelState,
-    panelAnimationsActive,
+    rightPanelAnimationMs > 0,
     activeThreadKey,
-    panelAnimationDurationMs,
+    rightPanelAnimationMs,
   );
   const rightPanelPresent = rightPanelPresence.present;
   const rightPanelControlsInPanel =
@@ -2368,6 +2382,21 @@ export default function ChatView(props: ChatViewProps) {
       threadPanelPresentation,
     ),
   );
+  const hostsShelfDock = !embedded && !poppedOut;
+  const shelvesNeedButton = useStore(chatCanvasStore, (state) => {
+    if (!hostsShelfDock) return false;
+    const measurements = selectCanvasMeasurements(state, rightPanelOpen);
+    return (
+      measurements.width > 0 &&
+      resolveChatCanvasModel({
+        measurements,
+        detailsCardMeasurement: null,
+        threadRef: null,
+        preview: null,
+        detailsCardInlineOpen: false,
+      }).preferredDetailsCard === null
+    );
+  });
   const supportsThreadPullRequests = serverConfig !== null;
   const visiblePullRequests = visibleThreadPullRequests(
     (activeThreadShell ?? activeThread)?.pullRequests ?? [],
@@ -2459,7 +2488,7 @@ export default function ChatView(props: ChatViewProps) {
   const activeRunningTurnId = activeRuntime?.activeRunId ?? null;
   useProactivePanels({
     threadRef: isServerThread && !embedded ? activeThreadRef : null,
-    enabled: settings.proactivePanelsEnabled && !shouldUsePlanSidebarSheet && !embedded,
+    enabled: settings.proactivePanelsEnabled && !prefersPlanSidebarSheet && !embedded,
     settingsHydrated: clientSettingsHydrated,
     threadDetailLoading,
     runningTurnId: activeRunningTurnId,
@@ -3271,6 +3300,11 @@ export default function ChatView(props: ChatViewProps) {
     if (activeRightPanelSurface) closeRightPanelSurface(activeRightPanelSurface);
   });
 
+  const dismissOverlayFor = (coveredSurfaceOpen: boolean) => {
+    if (!shouldUsePlanSidebarSheet || !rightPanelOpen) return true;
+    closePreviewPanelStable();
+    return !coveredSurfaceOpen;
+  };
   useChatShortcuts({
     enabled: activeThreadId !== null && !backgroundThread,
     embedded,
@@ -3289,6 +3323,13 @@ export default function ChatView(props: ChatViewProps) {
       ...terminalShortcuts,
       ...rightPanelShortcuts,
       ...threadLifecycleShortcuts,
+      "terminal.toggle": () => {
+        if (!dismissOverlayFor(Boolean(terminalUiState.terminalOpen))) return;
+        return terminalShortcuts["terminal.toggle"]();
+      },
+      "threadPanel.toggle": () => {
+        if (dismissOverlayFor(threadPanelOpen)) toggleThreadPanelStable();
+      },
       "rightPanel.close": ({ event }) => {
         if (!activeRightPanelSurface) return false;
         if (!event.repeat) closeActiveRightPanelSurfaceStable();
@@ -3960,6 +4001,7 @@ export default function ChatView(props: ChatViewProps) {
     terminalAvailable: activeProject !== null,
     terminalOpen: terminalUiState.terminalOpen,
     terminalShortcutLabel: shortcutLabelForCommand(keybindings, "terminal.toggle"),
+    showShelvesControl: shelvesNeedButton,
     threadPanelOpen,
     threadPanelPresentation,
     threadPanelPopoverHandle,
@@ -3967,8 +4009,13 @@ export default function ChatView(props: ChatViewProps) {
     rightPanelAvailable: activeProject !== null,
     rightPanelOpen,
     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
-    onToggleTerminal: toggleTerminalVisibilityStable,
-    onToggleThreadPanel: toggleThreadPanelStable,
+    onToggleTerminal: () => {
+      if (dismissOverlayFor(Boolean(terminalUiState.terminalOpen)))
+        toggleTerminalVisibilityStable();
+    },
+    onToggleThreadPanel: () => {
+      if (dismissOverlayFor(threadPanelOpen)) toggleThreadPanelStable();
+    },
     onToggleRightPanel: toggleRightPanelStable,
   } satisfies PanelLayoutControlsProps;
   const rightPanelMaximizeShortcutLabel = shortcutLabelForCommand(
@@ -4072,6 +4119,7 @@ export default function ChatView(props: ChatViewProps) {
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
+              shelvesControl={shelvesNeedButton}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
               {...(activeDraftLogicalProjectKey
@@ -4094,7 +4142,7 @@ export default function ChatView(props: ChatViewProps) {
             }}
             store={chatCanvasStore}
             rightPanelOpen={rightPanelOpen}
-            hostsShelfDock={!embedded && !poppedOut}
+            hostsShelfDock={hostsShelfDock}
             threadRef={detailsCardThread}
             preview={canvasPreview}
             detailsCardTopInset={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
@@ -4342,6 +4390,27 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                               />
                             ) : null}
+                            {composerShoulderTabsHost &&
+                            shouldUsePlanSidebarSheet &&
+                            !rightPanelOpen &&
+                            !isDraftHeroState &&
+                            !embedded &&
+                            activeThreadRef &&
+                            rightPanelState.surfaces.length > 0
+                              ? createPortal(
+                                  <ComposerPanelTabs
+                                    surfaces={rightPanelState.surfaces}
+                                    activeSurfaceId={rightPanelState.activeSurfaceId}
+                                    environmentId={activeThreadRef.environmentId}
+                                    previewSessions={activePreviewState.sessions}
+                                    desktopByTabId={activePreviewState.desktopByTabId}
+                                    terminalLabelsById={activeTerminalLabelsById}
+                                    subagentsStatus={subagentsTabStatus}
+                                    onOpen={activateRightPanelSurfaceStable}
+                                  />,
+                                  composerShoulderTabsHost,
+                                )
+                              : null}
                             {!composerMounted ? null : (
                               <ChatComposer
                                 canOperateThread={canOperateThread}
@@ -4410,6 +4479,7 @@ export default function ChatView(props: ChatViewProps) {
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
                                     : composerBannerItems
                                 }
+                                onShoulderTabsHost={setComposerShoulderTabsHost}
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
@@ -4755,13 +4825,14 @@ export default function ChatView(props: ChatViewProps) {
         ) : null}
       </div>
 
-      {rightPanelPresent && activeThreadRef && !embedded ? (
+      {(rightPanelPresent || shouldUsePlanSidebarSheet) && activeThreadRef && !embedded ? (
         <ChatRightPanel
           ref={rightPanelTabsRef}
           sheet={shouldUsePlanSidebarSheet}
+          present={rightPanelPresent}
           workspaceLayoutElement={workspaceLayoutElement}
           widthStorageKey={`t3code:preview-panel-width:${activeThreadKey}`}
-          sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
+          sheetAnimationDurationMs={rightPanelAnimationMs}
           onCloseSheet={closePreviewPanelStable}
           open={rightPanelOpen}
           keybindings={keybindings}

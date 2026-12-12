@@ -1129,14 +1129,6 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
-export const DesktopSurfaceWindowsSchema = Schema.Struct({
-  windows: Schema.Array(Schema.Struct({ name: Schema.String, visible: Schema.Boolean })).check(
-    Schema.isMaxLength(1_000),
-  ),
-  focus: Schema.NullOr(Schema.String),
-});
-export type DesktopSurfaceWindows = typeof DesktopSurfaceWindowsSchema.Type;
-
 export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
@@ -1162,7 +1154,6 @@ export interface DesktopBridge {
    * only the main process can spend a notification click's activation token.
    */
   revealWindow: () => Promise<void>;
-  syncSurfaceWindows?: (state: DesktopSurfaceWindows) => Promise<void>;
   /**
    * A thread pop-out is an empty window this page draws into. The main process refuses
    * `window.open`, so this lets the next `window.open("about:blank", name)` through.

@@ -323,7 +323,7 @@ export const DefaultAppearancePreference = Schema.Literals(["", "light", "dark",
 export type DefaultAppearancePreference = typeof DefaultAppearancePreference.Type;
 
 export const DEFAULT_BROWSER_VIEWPORT: PreviewViewportSetting = FILL_PREVIEW_VIEWPORT;
-export const DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW = true;
+const DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW = true;
 export {
   BROWSER_RECORDING_FRAME_RATES,
   BrowserRecordingFrameRate,

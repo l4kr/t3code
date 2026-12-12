@@ -97,7 +97,6 @@ import {
 import { isPreviewAnnotationPayload } from "./PickedElementPayload.ts";
 import { captureFavicon, safeHttpOrigin, selectFaviconCandidates } from "./FaviconCapture.ts";
 import { DEFAULT_RECORDING_INPUT_OPTIONS, type RecordingInputOptions } from "./RecordingInput.ts";
-import { isSurfaceWindowContents } from "../window/SurfaceWindows.ts";
 import { holdBackgroundThrottlingOff } from "../window/backgroundThrottling.ts";
 
 export type PreviewNavStatus =
@@ -2015,9 +2014,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       !wc ||
       wc.isDestroyed() ||
       wc.getType() !== "webview" ||
-      (Option.isSome(mainWindow) &&
-        wc.hostWebContents !== mainWindow.value.webContents &&
-        !isSurfaceWindowContents(wc.hostWebContents?.id ?? -1))
+      (Option.isSome(mainWindow) && wc.hostWebContents !== mainWindow.value.webContents)
     ) {
       return yield* new PreviewWebContentsNotFoundError({ tabId, webContentsId });
     }

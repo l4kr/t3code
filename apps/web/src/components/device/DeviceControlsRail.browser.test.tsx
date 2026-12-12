@@ -32,7 +32,6 @@ const rail = (hostKind: "ssh" | "simlock", physical: boolean) => (
     onScreenshot={vi.fn()}
     toolsOpen={false}
     onTools={vi.fn()}
-    onFloat={undefined}
     onClose={vi.fn()}
     onPowerOff={vi.fn()}
   />

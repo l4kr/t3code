@@ -248,6 +248,7 @@ import {
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
+  completeSidebarRouteReveal,
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
   useActiveRowReveal,
@@ -283,7 +284,11 @@ import {
 } from "../composerDraftStore";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { useShelfDockStore } from "../shelfDockStore";
-import { SidebarShelfDock, SidebarShelfDockSection } from "./sidebar/SidebarShelfDock";
+import {
+  SidebarShelfDock,
+  SidebarShelfDockButton,
+  SidebarShelfDockSection,
+} from "./sidebar/SidebarShelfDock";
 import {
   SidebarListThreadRow,
   SidebarSearchResultRow,
@@ -1178,6 +1183,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
   const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
+    completeSidebarRouteReveal(routeReveal);
     clearSelection();
     setPersistedProjectScopeKeys(keys);
     scrollSidebarToTop(sidebarContentRef.current);
@@ -1432,7 +1438,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   publishSidebarOrder({ orderedThreadKeys: allOrderedThreadKeys, threadByKey, sectionByThreadKey });
   const shelfDock = useShelfDockStore((state) => state.host);
-  const shelvesDocked = shelfDock !== null;
+  const shelfDockButton = useShelfDockStore((state) => state.button);
+  const shelvesDocked = shelfDock !== null || shelfDockButton !== null;
   const sidebarSettledThreads = shelvesDocked ? EMPTY_THREADS : renderedSettledThreads;
 
   const setThreadGroups = useSetThreadGroups();
@@ -3790,6 +3797,55 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
   };
 
+  const shelfDockSections = shelvesDocked ? (
+    <>
+      {workingThreads.length > 0 ? (
+        <SidebarShelfDockSection
+          shelf="working"
+          label={gt({ context: "sidebar section" })`Working`}
+          count={workingThreads.length}
+          expanded={workingShelfExpanded}
+          onToggle={toggleWorkingShelf}
+        >
+          {renderShelfDockRows(workingThreads, "working")}
+        </SidebarShelfDockSection>
+      ) : null}
+      {pullRequestThreads.length > 0 ? (
+        <SidebarShelfDockSection
+          shelf="pull-request"
+          label={gt({ context: "sidebar section" })`Awaiting PR`}
+          count={pullRequestThreads.length}
+          expanded={pullRequestShelfExpanded}
+          onToggle={togglePullRequestShelf}
+        >
+          {renderShelfDockRows(pullRequestThreads, "pull-request")}
+        </SidebarShelfDockSection>
+      ) : null}
+      {snoozedThreads.length > 0 ? (
+        <SidebarShelfDockSection
+          shelf="snoozed"
+          label={gt({ context: "sidebar section" })`Snoozed`}
+          count={snoozedThreads.length}
+          expanded={snoozedShelfExpanded}
+          onToggle={toggleSnoozedShelf}
+        >
+          {renderShelfDockRows(snoozedThreads, "snoozed")}
+        </SidebarShelfDockSection>
+      ) : null}
+      {settledCount > 0 ? (
+        <SidebarShelfDockSection
+          shelf="settled"
+          label={gt({ context: "sidebar section" })`Settled`}
+          count={settledCount}
+          expanded={settledShelfExpanded}
+          onToggle={toggleSettledShelf}
+        >
+          {renderShelfDockRows(renderedSettledThreads, "settled")}
+          {showMoreSettledRow}
+        </SidebarShelfDockSection>
+      ) : null}
+    </>
+  ) : null;
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
@@ -4240,56 +4296,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter />
-      {shelfDock !== null &&
+      {shelvesDocked &&
       workingThreads.length + pullRequestThreads.length + snoozedThreads.length + settledCount >
         0 ? (
-        <SidebarShelfDock host={shelfDock}>
-          {workingThreads.length > 0 ? (
-            <SidebarShelfDockSection
-              shelf="working"
-              label={gt({ context: "sidebar section" })`Working`}
-              count={workingThreads.length}
-              expanded={workingShelfExpanded}
-              onToggle={toggleWorkingShelf}
-            >
-              {renderShelfDockRows(workingThreads, "working")}
-            </SidebarShelfDockSection>
-          ) : null}
-          {pullRequestThreads.length > 0 ? (
-            <SidebarShelfDockSection
-              shelf="pull-request"
-              label={gt({ context: "sidebar section" })`Awaiting PR`}
-              count={pullRequestThreads.length}
-              expanded={pullRequestShelfExpanded}
-              onToggle={togglePullRequestShelf}
-            >
-              {renderShelfDockRows(pullRequestThreads, "pull-request")}
-            </SidebarShelfDockSection>
-          ) : null}
-          {snoozedThreads.length > 0 ? (
-            <SidebarShelfDockSection
-              shelf="snoozed"
-              label={gt({ context: "sidebar section" })`Snoozed`}
-              count={snoozedThreads.length}
-              expanded={snoozedShelfExpanded}
-              onToggle={toggleSnoozedShelf}
-            >
-              {renderShelfDockRows(snoozedThreads, "snoozed")}
-            </SidebarShelfDockSection>
-          ) : null}
-          {settledCount > 0 ? (
-            <SidebarShelfDockSection
-              shelf="settled"
-              label={gt({ context: "sidebar section" })`Settled`}
-              count={settledCount}
-              expanded={settledShelfExpanded}
-              onToggle={toggleSettledShelf}
-            >
-              {renderShelfDockRows(renderedSettledThreads, "settled")}
-              {showMoreSettledRow}
-            </SidebarShelfDockSection>
-          ) : null}
-        </SidebarShelfDock>
+        shelfDock !== null ? (
+          <SidebarShelfDock host={shelfDock}>{shelfDockSections}</SidebarShelfDock>
+        ) : shelfDockButton !== null ? (
+          <SidebarShelfDockButton
+            host={shelfDockButton}
+            workingCount={workingThreads.length}
+            routeThreadKey={routeThreadKey}
+          >
+            {shelfDockSections}
+          </SidebarShelfDockButton>
+        ) : null
       ) : null}
     </SidebarFolderDrop>
   );

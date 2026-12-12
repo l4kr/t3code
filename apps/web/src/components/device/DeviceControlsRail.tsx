@@ -7,7 +7,6 @@ import {
   Box,
   Maximize,
   MoreHorizontal,
-  PictureInPicture2,
   Power,
   RotateCcw,
   SlidersHorizontal,
@@ -32,7 +31,6 @@ import {
   MenuRadioItemIndicator,
 } from "~/components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { preloadThreadPreviewMiniPlayer } from "../preview/ThreadPreviewMiniPlayerHost";
 import type { DeviceStreamHandle, DeviceViewControls } from "./DeviceStreamView";
 import type { DeviceControls } from "./useDeviceControls";
 
@@ -47,7 +45,6 @@ export function DeviceControlsRail(props: {
   onScreenshot: () => void;
   toolsOpen: boolean;
   onTools: () => void;
-  onFloat: (() => void) | undefined;
   onClose: () => void;
   onPowerOff: () => void;
 }) {
@@ -229,16 +226,6 @@ export function DeviceControlsRail(props: {
             <MoreHorizontal />
           </MenuTrigger>
           <MenuPopup side={popupSide} align="end">
-            {props.onFloat ? (
-              <MenuItem
-                onPointerEnter={preloadThreadPreviewMiniPlayer}
-                onFocus={preloadThreadPreviewMiniPlayer}
-                onClick={props.onFloat}
-              >
-                <PictureInPicture2 />
-                <T>Float device over chat</T>
-              </MenuItem>
-            ) : null}
             <MenuItem onClick={props.onClose}>
               <X />
               <T>Close device panel</T>

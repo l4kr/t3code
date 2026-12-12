@@ -1401,10 +1401,104 @@ describe("sidebar thread card layout", () => {
       expect(screen.container.textContent).not.toContain(thread.title);
     }
 
-    await act(() => useShelfDockStore.setState({ host: null, height: 0 }));
+    const buttonHost = document.createElement("div");
+    document.body.append(buttonHost);
+    stack.defer(() => buttonHost.remove());
+    stack.defer(() => useShelfDockStore.setState({ button: null }));
+    await act(() => useShelfDockStore.setState({ host: null, height: 0, button: buttonHost }));
     expect(host.childElementCount).toBe(0);
+    expect(screen.container.textContent).not.toContain(working.title);
+    const trigger = page
+      .elementLocator(buttonHost)
+      .getByRole("button", { name: "Thread sections" });
+    await expect.element(trigger).toHaveTextContent("1");
+    await userEvent.click(trigger);
+    await expect
+      .element(page.getByRole("dialog").getByText(working.title, { exact: true }))
+      .toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(trigger).toHaveFocus();
+
+    await act(() => useShelfDockStore.setState({ button: null }));
+    expect(buttonHost.childElementCount).toBe(0);
     await expect.element(screen.getByText(working.title, { exact: true })).toBeVisible();
     await expect.element(screen.getByText(settled.title, { exact: true })).toBeVisible();
+  });
+
+  it("keeps a chosen project scope while the open thread waits in the closed shelves popover", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    const previousScopeKeys = useUiStateStore.getState().sidebarProjectScopeKeys;
+    useUiStateStore.getState().setSidebarProjectScopeKeys([]);
+    stack.defer(() => useUiStateStore.getState().setSidebarProjectScopeKeys(previousScopeKeys));
+    const busy = project("busy");
+    const other = project("other");
+    const working = makeThreadFixture({
+      environmentId: busy.environmentId,
+      id: ThreadId.make("thread-popover-route"),
+      projectId: busy.id,
+      title: "Open working thread",
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-popover-route"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-06-20T00:05:00.000Z",
+      },
+      latestRun: {
+        runId: RunId.make("run-popover-route"),
+        status: "running",
+        requestedAt: "2026-06-20T00:00:00.000Z",
+        startedAt: "2026-06-20T00:00:00.000Z",
+        completedAt: null,
+        assistantMessageId: null,
+      },
+      pendingBackgroundTasks: [],
+    });
+    const routeThreadRef: ScopedThreadRef = {
+      environmentId: busy.environmentId,
+      threadId: working.id,
+    };
+    vi.mocked(useProjects).mockReturnValue([busy, other]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([working, threadShell(other.id, 1)]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
+    stack.defer(() => vi.mocked(useThreadRouteTarget).mockReturnValue(null));
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: busy.environmentId, projectId: busy.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef,
+    });
+    const buttonHost = document.createElement("div");
+    document.body.append(buttonHost);
+    stack.defer(() => buttonHost.remove());
+    stack.defer(() => useShelfDockStore.setState({ button: null }));
+    useShelfDockStore.setState({ button: buttonHost });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+    await expect.element(screen.getByText("Thread 1", { exact: true })).toBeVisible();
+    await userEvent.click(screen.getByRole("combobox", { name: "Projects", exact: true }));
+    await userEvent.type(page.getByPlaceholder("Search projects..."), "other");
+    await expect.element(page.getByRole("option", { name: "other" })).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(screen.getByRole("combobox", { name: "Projects: other" }))
+      .toBeInTheDocument();
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual(["local:/projects/other"]);
   });
 });
 

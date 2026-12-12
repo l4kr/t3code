@@ -10,7 +10,6 @@ import { useAtomMount } from "@effect/atom-react";
 import { T, useGT, Var } from "gt-react";
 import { type ReactNode, useState } from "react";
 
-import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import {
   rightPanelHostRef,
   selectThreadRightPanelState,
@@ -34,7 +33,6 @@ import {
 } from "~/state/device";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { whileOpeningDevice } from "~/surfaceWindows/pendingDeviceOpens";
 import { DeviceLoadingView } from "./DeviceLoadingView";
 import {
   DeviceSetup,
@@ -55,7 +53,6 @@ export function DevicePanel(props: {
   readonly surface: Extract<RightPanelSurface, { kind: "device" }>;
   readonly visible: boolean;
   readonly onDismissSetup: () => void;
-  readonly onCloseWindow?: () => void;
 }) {
   const { environmentId, threadId } = props.threadRef;
   const gt = useGT();
@@ -117,10 +114,6 @@ export function DevicePanel(props: {
         (device) => device.hostId === activeSession.hostId && device.id === activeSession.deviceId,
       )
     : undefined;
-  const targetDevice = state.devices.find(
-    (device) =>
-      device.hostId === props.surface.target?.hostId && device.id === props.surface.target.deviceId,
-  );
   const activeHost = activeDevice
     ? state.hosts.find((host) => host.id === activeDevice.hostId)
     : undefined;
@@ -148,7 +141,7 @@ export function DevicePanel(props: {
       platform: device.platform,
       name: device.name,
     };
-    const showsWhileOpening = device.booted && !props.onCloseWindow;
+    const showsWhileOpening = device.booted;
     if (showsWhileOpening) useRightPanelStore.getState().openDevice(props.threadRef, target);
     // The new session's snapshot arrives before `open` resolves; the picker reveals it below.
     const untrack = trackUserDeviceOpen(environmentId, threadId, {
@@ -164,7 +157,7 @@ export function DevicePanel(props: {
       );
       if (!pickerShown) pickerClosed = true;
     });
-    const opening = open({
+    const result = await open({
       environmentId,
       input: {
         threadId,
@@ -176,12 +169,9 @@ export function DevicePanel(props: {
       untrack();
       stopWatchingPicker();
     });
-    const result = await (showsWhileOpening
-      ? whileOpeningDevice(props.threadRef, target, opening)
-      : opening);
     if (result._tag === "Failure") settleOperation(formatEnvironmentQueryError(result.cause));
     else if (
-      (props.onCloseWindow || showsWhileOpening) &&
+      showsWhileOpening &&
       result.value.hostId === target.hostId &&
       result.value.deviceId === target.deviceId
     )
@@ -189,14 +179,16 @@ export function DevicePanel(props: {
     else {
       // The server opened the device for the starting thread, so its tab opens there.
       if (showsWhileOpening || !pickerClosed) {
-        useRightPanelStore.getState().openDevice(props.threadRef, {
+        const store = useRightPanelStore.getState();
+        const panelDismissed = !selectThreadRightPanelState(store.byThreadKey, hostRef).isOpen;
+        store.openDevice(props.threadRef, {
           ...target,
           hostId: result.value.hostId,
           deviceId: result.value.deviceId,
         });
+        if (panelDismissed) store.close(props.threadRef);
       }
       settleOperation(null);
-      props.onCloseWindow?.();
     }
   };
 
@@ -221,23 +213,7 @@ export function DevicePanel(props: {
     if (failure?._tag === "Failure") setStopError(formatEnvironmentQueryError(failure.cause));
   };
 
-  const floatActive = () => {
-    if (!activeDevice) return;
-    usePreviewMiniPlayerStore.getState().open(props.threadRef, {
-      kind: "device",
-      hostId: activeDevice.hostId,
-      deviceId: activeDevice.id,
-      platform: activeDevice.platform,
-      name: activeDevice.name,
-    });
-    useRightPanelStore.getState().close(props.threadRef);
-  };
-
   const closeSurface = () => {
-    if (props.onCloseWindow) {
-      props.onCloseWindow();
-      return;
-    }
     const store = useRightPanelStore.getState();
     const { activeSurfaceId } = selectThreadRightPanelState(store.byThreadKey, props.threadRef);
     store.closeSurface(props.threadRef, props.surface.id);
@@ -353,7 +329,6 @@ export function DevicePanel(props: {
                 diagnostics.find(({ hostId }) => hostId === activeDevice.hostId)?.detail
               }
               visible={props.visible}
-              onFloat={props.onCloseWindow ? undefined : floatActive}
               onClose={() => closeActive(false)}
               onPowerOff={() => closeActive(true)}
             />
@@ -384,17 +359,6 @@ export function DevicePanel(props: {
                 </Button>
               ) : null}
             </DeviceLoadingView>
-          ) : props.onCloseWindow && props.surface.target ? (
-            <DeviceWindowLauncher
-              name={props.surface.target.name}
-              hostLabel={
-                state.hosts.find((host) => host.id === props.surface.target?.hostId)?.label
-              }
-              device={targetDevice}
-              stopping={targetDevice !== undefined && isStopping(targetDevice)}
-              onOpen={() => targetDevice && void selectDevice(deviceKey(targetDevice))}
-              onRefresh={() => void list({ environmentId, input: {} })}
-            />
           ) : (
             <div className="scrollbar-gutter-both flex size-full flex-col overflow-y-auto px-5 py-8 text-sm text-muted-foreground">
               <div
@@ -551,58 +515,6 @@ export function DevicePanel(props: {
         </div>
       </div>
     </PreviewPanelShell>
-  );
-}
-
-function DeviceWindowLauncher(props: {
-  readonly name: string;
-  readonly hostLabel: string | undefined;
-  readonly device: DeviceSummary | undefined;
-  readonly stopping: boolean;
-  readonly onOpen: () => void;
-  readonly onRefresh: () => void;
-}) {
-  const gt = useGT();
-  const { device } = props;
-  const details = [
-    props.hostLabel,
-    device?.version,
-    device
-      ? device.booted
-        ? gt({ context: "device state" })`Running`
-        : gt({ context: "device state" })`Stopped`
-      : undefined,
-  ].filter((detail) => detail !== undefined);
-  return (
-    <div className="flex size-full flex-col items-center justify-center gap-3 px-6 py-10 text-center">
-      <Smartphone className="size-6 text-muted-foreground" />
-      <div className="space-y-1">
-        <p className="text-sm font-medium">{props.name}</p>
-        {details.length > 0 ? (
-          <p className="text-xs text-muted-foreground">{details.join(" · ")}</p>
-        ) : null}
-      </div>
-      {device ? (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={props.stopping}
-          aria-label={
-            device.booted ? gt`Open ${{ name: device.name }}` : gt`Start ${{ name: device.name }}`
-          }
-          onClick={props.onOpen}
-        >
-          {device.booted ? <ArrowUpRight /> : <Play />}
-          {device.booted
-            ? gt({ context: "verb, opens a running device" })`Open`
-            : gt({ context: "verb, boots a device" })`Start`}
-        </Button>
-      ) : (
-        <Button variant="outline" size="sm" onClick={props.onRefresh}>
-          <T>Refresh devices</T>
-        </Button>
-      )}
-    </div>
   );
 }
 

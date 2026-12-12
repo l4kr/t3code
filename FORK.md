@@ -24,15 +24,10 @@ here must appear there. In detail:
   `devicectl` finds them; `pymobiledevice3`, installed on the Mac at the first open, streams and
   drives them from its own process, which stops when no one is watching. The simulator settings
   and tools stay hidden for them.
-- **Browser and device windows**: a browser tab or a simulator opens in its own window instead of
-  the right panel or the floating player, and opening it again brings that window forward. The
-  panel keeps its tabs as launchers. Closing the window hands a browser tab back to the main window,
-  hidden, so agents keep using it; the page reloads when it moves. Annotations made there land in
-  the thread's composer in the main window, and _Send_ brings that thread forward to send. On
-  desktop a thread's windows show only while that thread is open: leaving it hides them, and one
-  opened meanwhile waits for it. A window closes when its tab or device ends. On the web, windows
-  stay put, and one the browser blocks or an agent opens in another thread falls back to the panel
-  or floating player.
+- **Right panel as an overlay**: on desktop and web the right panel floats over the chat at every
+  width instead of pushing it aside, slides in and out, and closes on a click outside it or Escape.
+  Browser tabs and devices are tabs in it: there are no separate windows and no floating player, and
+  a tab an agent opens joins the panel without opening it. Maximize still fills the content area.
 - **Shelves in the corner**: on desktop and web, when the chat view is wide enough for the right-hand
   column, the Working, Awaiting PR, Snoozed and Settled sections leave the sidebar and stack in one card
   at the bottom right, under Thread details. Each section folds on its own and shares its fold state
@@ -40,8 +35,8 @@ here must appear there. In detail:
   actions and right-click menu but do not drag; the sidebar keeps a hidden Settled drop zone at its
   bottom so dragging a thread there still settles it. The chat canvas hosts the card through
   `ShelfDockHost`, the sidebar portals its sections into it (`SidebarShelfDock`), and Thread details
-  gives up the card's height. Narrow windows and non-chat pages fall back to the sidebar sections, and
-  mobile is unchanged.
+  gives up the card's height. When the card does not fit, a header button opens the
+  sections in a popover; non-chat pages fall back to the sidebar sections, and mobile is unchanged.
 - **Awaiting PR**: a thread with a linked open pull request and nothing else to do, or one parked only
   on a pull request watch, moves to its own section in the sidebar. It returns to the top of the inbox,
   by merge or close time, once no linked pull request is open, or when the thread needs you. Unread

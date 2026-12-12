@@ -39,7 +39,7 @@ function SheetViewport({
   ...props
 }: SheetPrimitive.Viewport.Props & {
   side?: "right" | "left" | "top" | "bottom";
-  variant?: "default" | "inset";
+  variant?: "default" | "inset" | "floating";
 }) {
   return (
     <SheetPrimitive.Viewport
@@ -50,6 +50,8 @@ function SheetViewport({
         side === "left" && "flex justify-start",
         side === "right" && "flex justify-end",
         variant === "inset" && "sm:p-4",
+        variant === "floating" &&
+          "min-[761px]:pt-(--workspace-topbar-height) min-[761px]:pe-2 min-[761px]:pb-2",
         className,
       )}
       data-slot="sheet-viewport"
@@ -73,7 +75,7 @@ function SheetPopup({
   keepMounted?: boolean;
   transitionDurationMs?: number;
   side?: "right" | "left" | "top" | "bottom";
-  variant?: "default" | "inset";
+  variant?: "default" | "inset" | "floating";
 }) {
   const gt = useGT();
   const transitionStyle =
@@ -85,11 +87,13 @@ function SheetPopup({
   return (
     <SheetPortal keepMounted={keepMounted}>
       <SheetBackdrop
-        className={
-          instant
-            ? "transition-none! data-ending-style:opacity-100! data-starting-style:opacity-100!"
-            : undefined
-        }
+        forceRender={variant === "floating"}
+        className={cn(
+          variant === "floating" &&
+            "bg-black/25 backdrop-blur-none transition-opacity dark:bg-black/60",
+          instant &&
+            "transition-none! data-ending-style:opacity-100! data-starting-style:opacity-100!",
+        )}
         style={transitionStyle}
       />
       <SheetViewport side={side} variant={variant}>
@@ -106,6 +110,8 @@ function SheetPopup({
               "col-start-2 w-[calc(100%-(--spacing(12)))] max-w-md border-s data-ending-style:translate-x-8 data-starting-style:translate-x-8",
             variant === "inset" &&
               "before:hidden sm:rounded-2xl sm:border sm:before:rounded-[calc(var(--radius-2xl)-1px)] sm:**:data-[slot=sheet-footer]:rounded-b-[calc(var(--radius-2xl)-1px)]",
+            variant === "floating" &&
+              "origin-right max-w-none bg-background transition-[opacity,translate,scale] ease-[cubic-bezier(0.22,1,0.36,1)] data-ending-style:scale-[0.98] data-starting-style:scale-[0.98] min-[761px]:overflow-hidden min-[761px]:rounded-2xl min-[761px]:border min-[761px]:border-foreground/12 min-[761px]:shadow-[0_28px_90px_-30px_rgb(0_0_0/0.75)] min-[761px]:before:hidden",
             instant &&
               "transition-none! will-change-auto! data-ending-style:translate-x-0! data-starting-style:translate-x-0! data-ending-style:translate-y-0! data-starting-style:translate-y-0! data-ending-style:opacity-100! data-starting-style:opacity-100!",
             className,
