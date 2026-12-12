@@ -428,7 +428,9 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         toastManager.add({
           type: "success",
           title: m(msg("Voice input is ready")),
-          description: m(msg("Press the microphone to start dictating.")),
+          ...(latestRef.current.clientSettings.showVoiceInputInComposer
+            ? { description: m(msg("Press the microphone to start dictating.")) }
+            : {}),
         });
         return;
       }

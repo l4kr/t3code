@@ -2407,7 +2407,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   ) : null;
   const speechDownload = speechInput.state.phase === "idle" ? (speechInput.download ?? null) : null;
   const speechControlsShown =
-    settings.showVoiceInputInComposer || speechInput.state.phase !== "idle" || speechDownload;
+    settings.showVoiceInputInComposer ||
+    speechInput.state.phase !== "idle" ||
+    speechDownload ||
+    speechInput.setup.downloading;
   const speechControls =
     // Another draft's recording dims this mic in place, so the footer keeps its width.
     speechControlsShown &&

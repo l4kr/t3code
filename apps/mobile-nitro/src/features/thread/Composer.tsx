@@ -749,6 +749,7 @@ export function Composer(props: {
 
   const dictation = useDictation({
     ownerKey: composerKey,
+    prewarms: showVoiceInputInComposer,
     label: props.run !== undefined ? m(msg("Thread")) : m(msg("New thread")),
     read: () => {
       const text = draftRef.current;

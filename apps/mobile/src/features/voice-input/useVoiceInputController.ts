@@ -23,6 +23,7 @@ export function useVoiceInputController(input: {
   readonly selection: ComposerEditorSelection;
   readonly disabled?: boolean;
   readonly hidden?: boolean;
+  readonly prewarms?: boolean;
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onChangeSelection: (selection: ComposerEditorSelection) => void;
 }) {
@@ -110,7 +111,8 @@ export function useVoiceInputController(input: {
   const state = owns && !globalNote ? global.state : IDLE_STATE;
   const isBusy = voiceInputBlocksSubmission(state);
   const isAvailable = global.isAvailable && (!global.isBusy || owns);
-  const micVisible = isAvailable && input.ownerKey !== null && !input.hidden;
+  const micVisible =
+    isAvailable && input.ownerKey !== null && !input.hidden && input.prewarms !== false;
   const prewarmConnection = useAtomValue(voicePrewarmConnectionAtom);
   useFocusEffect(
     useCallback(() => {

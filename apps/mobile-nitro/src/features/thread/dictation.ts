@@ -41,6 +41,7 @@ export function useDictation(draft: {
   readonly label: string;
   readonly read: () => VoiceDraftSnapshot;
   readonly commit: (text: string, selection: VoiceDraftSnapshot["selection"]) => void;
+  readonly prewarms?: boolean;
 }): Dictation {
   const global = useGlobalVoiceInput();
   const isFocused = useIsFocused();
@@ -58,7 +59,7 @@ export function useDictation(draft: {
   const isOwner = global.ownerKey === draft.ownerKey;
   const state = isOwner ? global.state : IDLE_STATE;
   const isAvailable = global.isAvailable && (!global.isBusy || isOwner);
-  const micVisible = global.isAvailable && isFocused;
+  const micVisible = global.isAvailable && isFocused && draft.prewarms !== false;
   const prewarmConnection = useAtomValue(voicePrewarmConnectionAtom);
   useEffect(() => {
     if (micVisible && prewarmConnection) prewarmVoiceDestination(prewarmConnection);

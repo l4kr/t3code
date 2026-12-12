@@ -459,8 +459,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),
     offersSideChat: props.offersSideChat === true,
   });
+  const showVoiceInputInComposer = useAtomValue(showVoiceInputInComposerAtom);
   const voiceInput = useVoiceInputController({
     ownerKey: composerDraftKey,
+    prewarms: showVoiceInputInComposer,
     label: props.selectedThread.title || gt`Untitled thread`,
     readDraftMessage: () => getComposerDraftSnapshot(composerDraftKey).text,
     selection: composerMenu.selection,
@@ -472,8 +474,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     props.interactionLocked === true || queuedEdit?.saving === true || voiceInput.blocksSubmission;
   const voicePresentation = resolveVoiceComposerPresentation(voiceInput.state, messages);
   const isRecordingDictation = voiceInput.state.phase === "recording";
-  const showsDictationButton =
-    useAtomValue(showVoiceInputInComposerAtom) || voiceInput.state.phase !== "idle";
+  const showsDictationButton = showVoiceInputInComposer || voiceInput.state.phase !== "idle";
   // The bars stand in for an empty draft until the transcript lands, so stopping never flashes the
   // placeholder. A draft that already had text stays readable, and its level floats above instead.
   const dictationCoversDraft =
