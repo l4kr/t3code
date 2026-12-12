@@ -12,7 +12,8 @@
     "app-icons": "node scripts/app-icons.ts",
     "provider-icons": "node scripts/provider-icons.ts",
     "source-control-icons": "node scripts/source-control-icons.ts",
-    "preview-stream": "node scripts/preview-stream.ts"
+    "preview-stream": "node scripts/preview-stream.ts",
+    "release:bad-apple": "node scripts/badAppleRelease.ts"
   },
   "dependencies": {
     "@effect/atom-react": "catalog:",

@@ -303,6 +303,11 @@ import {
   RelayClientStatusSchema,
 } from "./relayClient.ts";
 import {
+  RelayDeviceRegistrationRequest,
+  RelayDeviceUnregistrationParams,
+  RelayLiveActivityRegistrationRequest,
+} from "./relay.ts";
+import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationGetWorkflowScriptError,
   OrchestrationV2GetNativeChildWorkError,
@@ -799,6 +804,10 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+
+  pushDevicesRegister: "pushDevices.register",
+  pushDevicesRegisterLiveActivity: "pushDevices.registerLiveActivity",
+  pushDevicesUnregister: "pushDevices.unregister",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -818,6 +827,24 @@ const WsServerProbeRpc = Rpc.make(WS_METHODS.serverProbe, {
   success: Schema.Struct({
     serverTime: Schema.optionalKey(IsoDateTime),
   }),
+  error: EnvironmentAuthorizationError,
+});
+
+export const WsPushDevicesRegisterRpc = Rpc.make(WS_METHODS.pushDevicesRegister, {
+  payload: RelayDeviceRegistrationRequest,
+  error: EnvironmentAuthorizationError,
+});
+
+export const WsPushDevicesRegisterLiveActivityRpc = Rpc.make(
+  WS_METHODS.pushDevicesRegisterLiveActivity,
+  {
+    payload: RelayLiveActivityRegistrationRequest,
+    error: EnvironmentAuthorizationError,
+  },
+);
+
+export const WsPushDevicesUnregisterRpc = Rpc.make(WS_METHODS.pushDevicesUnregister, {
+  payload: RelayDeviceUnregistrationParams,
   error: EnvironmentAuthorizationError,
 });
 
@@ -2754,6 +2781,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersBindProjectRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
+  WsPushDevicesRegisterRpc,
+  WsPushDevicesRegisterLiveActivityRpc,
+  WsPushDevicesUnregisterRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
   WsToolsListRpc,

@@ -55,6 +55,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as DirectPush from "../push/DirectPush.ts";
 import { forkParked } from "../serverActivation.ts";
 
 export class AgentAwarenessRelay extends Context.Service<
@@ -228,6 +229,7 @@ function waitIdentity(
 }
 
 const RELAY_AGENT_ACTIVITY_DETAIL_MAX_LENGTH = 160;
+const DIRECT_PUSH_ONLY = { url: "", issuer: "", environmentCredential: "" };
 const REDACTED_RELAY_AGENT_FAILURE_DETAIL = "The agent run failed.";
 const RELAY_AGENT_ACTIVITY_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000] as const;
 const isRelayAuthInvalidError = Schema.is(RelayAuthInvalidError);
@@ -458,6 +460,9 @@ export const make = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const startedAt = (yield* DateTime.now).epochMilliseconds;
   const catchUpRequests = yield* Queue.dropping<void>(1);
+  const directPush = Option.getOrUndefined(
+    Option.filter(yield* Effect.serviceOption(DirectPush.DirectPush), (push) => push.enabled),
+  );
   const publishedStateByThreadRef = yield* Ref.make(new Map<ThreadId, string>());
   // Threads last published as starting or running, the only ones the heartbeat renews. True once
   // the sweep owes one a re-publish, and until that publish succeeds, so a failed one is retried.
@@ -483,6 +488,7 @@ export const make = Effect.gen(function* () {
       );
 
   const readRelayConfig = Effect.gen(function* () {
+    if (directPush) return DIRECT_PUSH_ONLY;
     const [url, issuer, environmentCredential] = yield* Effect.all(
       [
         readSecretString(RELAY_URL_SECRET),
@@ -496,9 +502,11 @@ export const make = Effect.gen(function* () {
       : null;
   });
 
-  const readPublishAgentActivityEnabled = readSecretString(PUBLISH_AGENT_ACTIVITY_SECRET).pipe(
-    Effect.map(isAgentActivityPublishingEnabledValue),
-  );
+  const readPublishAgentActivityEnabled = directPush
+    ? Effect.succeed(true)
+    : readSecretString(PUBLISH_AGENT_ACTIVITY_SECRET).pipe(
+        Effect.map(isAgentActivityPublishingEnabledValue),
+      );
 
   const makeRelayClient = (relayConfig: {
     readonly url: string;
@@ -611,6 +619,7 @@ export const make = Effect.gen(function* () {
       readonly state: RelayAgentActivityState | null;
       readonly reason: string;
     }) {
+      if (directPush) return yield* directPush.publish({ threadId, state: input.state });
       if (cachedRelayClient === undefined) {
         cachedRelayClient = yield* makeRelayClient(relayConfig);
       }
@@ -983,7 +992,7 @@ export const make = Effect.gen(function* () {
     const relayUrl = yield* readSecretString(RELAY_URL_SECRET).pipe(
       Effect.orElseSucceed(() => null),
     );
-    if (!relayUrl) {
+    if (!relayUrl && !directPush) {
       yield* Effect.logDebug("agent activity snapshot skipped; relay link credentials unavailable");
       return "unlinked" as const;
     }

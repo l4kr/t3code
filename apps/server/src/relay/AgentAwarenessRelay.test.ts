@@ -36,6 +36,7 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as DirectPush from "../push/DirectPush.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
@@ -168,6 +169,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+    readonly directPush?: DirectPush.DirectPush["Service"];
   } = {},
 ) {
   const values = new Map<string, Uint8Array>(
@@ -338,6 +340,9 @@ const makeTestRelay = Effect.fnUntraced(function* (
     Effect.provide(FetchHttpClient.layer),
     Effect.provideService(FetchHttpClient.Fetch, fetch),
     Effect.provide(NodeCrypto.layer),
+    options.directPush
+      ? Effect.provideService(DirectPush.DirectPush, options.directPush)
+      : (effect) => effect,
   );
   return {
     relay,
@@ -833,6 +838,32 @@ describe("AgentAwarenessRelay", () => {
       );
       yield* relay.publishThread(THREAD_ID);
       assert.equal(publications.length, 2);
+    }),
+  );
+
+  it.effect("sends only direct pushes when an APNs key is configured, and renews them", () =>
+    Effect.gen(function* () {
+      const direct: Array<RelayAgentActivityState | null> = [];
+      const { relay, publications } = yield* makeTestRelay({
+        directPush: DirectPush.DirectPush.of({
+          enabled: true,
+          registerDevice: unused,
+          registerLiveActivity: unused,
+          unregisterDevice: unused,
+          publish: ({ state }) => Effect.sync(() => void direct.push(state)),
+          sweep: Effect.void,
+        }),
+      });
+      yield* relay.start();
+      yield* relay.publishThread(THREAD_ID);
+      assert.equal(direct.length, 1);
+
+      yield* TestClock.adjust("4 minutes");
+      yield* relay.drain;
+      assert.equal(direct.length, 2);
+      assert.equal(direct[1]?.phase, "running");
+      assert.notEqual(direct[1]?.updatedAt, direct[0]?.updatedAt);
+      assert.equal(publications.length, 0);
     }),
   );
 

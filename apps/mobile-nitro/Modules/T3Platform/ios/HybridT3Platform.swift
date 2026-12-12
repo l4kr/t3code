@@ -241,10 +241,11 @@ final class HybridT3Platform: HybridT3PlatformSpec {
   func getAppBuild() throws -> AppBuild {
     let info = Bundle.main.infoDictionary ?? [:]
     #if DEBUG
-    let apsEnvironment = "sandbox"
+    let builtEnvironment = "sandbox"
     #else
-    let apsEnvironment = "production"
+    let builtEnvironment = "production"
     #endif
+    let apsEnvironment = T3AppIdentity.apsEnvironment ?? builtEnvironment
     return MainActor.assumeIsolated {
       AppBuild(
         bundleId: Bundle.main.bundleIdentifier ?? "",

@@ -31,5 +31,7 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
 	</dict>
+	<key>T3AppGroup</key>
+	<string>group.$(T3_BUNDLE_ID_PREFIX)</string>
 </dict>
 </plist>

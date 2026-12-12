@@ -9,6 +9,7 @@ import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { t3Platform } from "../../platform/native.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import { environmentCatalog } from "../../state/environments.ts";
+import { directPushEnvironmentIdsAtom } from "../notifications/directPush.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
@@ -50,7 +51,8 @@ function isAndroidLiveUpdateSettingsSupported(): boolean {
 export function NotificationsScreen() {
   const m = useMessages();
   const account = useAtomValue(cloudAccountAtom);
-  const accountLoaded = useAtomValue(cloudAccountLoadedAtom);
+  const directPushAvailable = useAtomValue(directPushEnvironmentIdsAtom).length > 0;
+  const accountLoaded = useAtomValue(cloudAccountLoadedAtom) || directPushAvailable;
   const registration = useAtomValue(pushRegistrationAtom);
   const preferences = useAtomValue(preferencesAtom);
   const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
@@ -62,7 +64,7 @@ export function NotificationsScreen() {
 
   const isAndroid = Platform.OS === "android";
   const supportsAndroidLiveUpdateSettings = isAndroidLiveUpdateSettingsSupported();
-  const isSignedIn = account !== null;
+  const isSignedIn = account !== null || directPushAvailable;
   const environmentCount = catalog.entries.size;
 
   useEffect(() => {
@@ -180,8 +182,8 @@ export function NotificationsScreen() {
         }
       }
 
-      const clerkToken = isSignedIn ? await readPushSessionClerkToken() : null;
-      if (enabled && !clerkToken) {
+      const clerkToken = account !== null ? await readPushSessionClerkToken() : null;
+      if (enabled && !clerkToken && !directPushAvailable) {
         await promptSignInForLiveActivities();
         return;
       }

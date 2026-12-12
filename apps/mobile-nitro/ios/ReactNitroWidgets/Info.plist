@@ -11,5 +11,7 @@
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.widgetkit-extension</string>
 	</dict>
+	<key>T3AppGroup</key>
+	<string>group.$(T3_BUNDLE_ID_PREFIX)</string>
 </dict>
 </plist>

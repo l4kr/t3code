@@ -278,6 +278,7 @@ import { linkCreatedPullRequest } from "./git/linkCreatedPullRequest.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
+import * as DirectPush from "./push/DirectPush.ts";
 import { threadWorkspaceRoot } from "./project/threadWorkspaceRoot.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
@@ -3237,6 +3238,16 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
+        [WS_METHODS.pushDevicesRegister]: (input) =>
+          DirectPush.withDirectPush((push) => push.registerDevice(input, currentSession.sessionId)),
+        [WS_METHODS.pushDevicesRegisterLiveActivity]: (input) =>
+          DirectPush.withDirectPush((push) =>
+            push.registerLiveActivity(input, currentSession.sessionId),
+          ),
+        [WS_METHODS.pushDevicesUnregister]: (input) =>
+          DirectPush.withDirectPush((push) =>
+            push.unregisterDevice(input, currentSession.sessionId),
+          ),
         [WS_METHODS.serverGetConfig]: (_input) =>
           loadServerConfig({
             usageLimitsCommand: false,

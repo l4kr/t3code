@@ -48,6 +48,8 @@ import {
   environmentStatusText,
   phaseColor,
 } from "./environmentStatus.ts";
+import { loadDeviceId } from "../../connection/backgroundActivity.ts";
+import { removeDirectPushEnvironment } from "../notifications/directPush.ts";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 export const MACHINE_SYMBOLS: Record<EnvironmentMachineKind, string> = {
@@ -141,7 +143,9 @@ export async function removeEnvironment(environmentId: EnvironmentId): Promise<b
     );
   }
   if (choice !== removeIndex) return false;
-  const result = await runAtomCommand(appAtomRegistry, environmentCatalog.remove, environmentId);
+  const result = await removeDirectPushEnvironment(environmentId, loadDeviceId(), () =>
+    runAtomCommand(appAtomRegistry, environmentCatalog.remove, environmentId),
+  );
   return result._tag === "Success";
 }
 

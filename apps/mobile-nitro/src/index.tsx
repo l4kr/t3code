@@ -89,6 +89,9 @@ const appLoad = Promise.all([
         void import("./state/cloud.ts")
           .then(({ startCloudAccount }) => startCloudAccount())
           .catch(() => undefined);
+        void import("./features/notifications/pushRegistration.ts")
+          .then(({ startDirectPushRegistration }) => startDirectPushRegistration())
+          .catch(() => undefined);
       };
 
       markPerf("connections-start");
