@@ -332,7 +332,8 @@ function main() {
   console.log(`Verified ${ipa} (${version}, build ${build})\nDebug symbols ${dsyms}`);
 
   if (tag) {
-    gh(["release", "upload", tag, "--repo", repo, "--clobber"], [ipa, dsyms]);
+    gh(["release", "upload", tag, "--repo", repo, "--clobber"], [dsyms]);
+    gh(["release", "upload", tag, "--repo", repo, "--clobber"], [ipa]);
     console.log(`Attached both to https://github.com/${repo}/releases/tag/${tag}`);
   }
 }

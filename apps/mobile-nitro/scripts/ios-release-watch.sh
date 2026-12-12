@@ -78,11 +78,6 @@ TAG=$(curl -fsS "https://api.github.com/repos/$REPO/releases/latest" | node -e '
 if [ -z "$TAG" ]; then
   exit 0
 fi
-if [ -f "$STATE/failed-$TAG" ]; then
-  echo "$(date -u +%FT%TZ) $TAG failed before; delete $STATE/failed-$TAG to retry."
-  exit 0
-fi
-
 echo "$(date -u +%FT%TZ) $TAG has no IPA yet: building it."
 if [ ! -d "$CHECKOUT/.git" ]; then
   git clone --quiet "https://github.com/$REPO.git" "$CHECKOUT"
@@ -92,7 +87,6 @@ git fetch --quiet --force --tags origin
 git checkout --quiet --force --detach "refs/tags/$TAG"
 git clean -fdxq -e node_modules -e apps/mobile-nitro/.nitro/ios
 if ! { vp i && node apps/mobile-nitro/scripts/iosRelease.ts --release "$TAG"; }; then
-  touch "$STATE/failed-$TAG"
   echo "$(date -u +%FT%TZ) $TAG failed."
   exit 1
 fi
