@@ -7,11 +7,11 @@ base="${1:-$(git merge-base HEAD upstream/main)}"
 mapfile -t changed < <(git diff --name-only "$base" HEAD -- . \
   ':(exclude).github' ':(exclude)fork' ':(exclude)FORK.md')
 
-mapfile -t filters < <(printf '%s\n' "${changed[@]}" | grep -oE '^(apps|packages)/[^/]+' | sort -u \
-  | while read -r pkg; do [ -f "$pkg/package.json" ] && printf -- '--filter\n./%s\n' "$pkg"; done)
-if [ "${#filters[@]}" -gt 0 ]; then
-  echo "== typecheck"
-  vp run --concurrency-limit 2 "${filters[@]}" typecheck
+mapfile -t packages < <(printf '%s\n' "${changed[@]}" | grep -oE '^(apps|packages)/[^/]+' | sort -u \
+  | while read -r pkg; do [ -f "$pkg/package.json" ] && echo "$pkg"; done)
+if [ "${#packages[@]}" -gt 0 ]; then
+  echo "== check"
+  vp exec effect-tsgo vp check --no-fmt "${packages[@]}"
 fi
 
 mapfile -t tests < <(
