@@ -1131,6 +1131,14 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     (entry: NonNullable<DeviceServiceState["bootingDevices"]>[number]) =>
       entry.hostId === hostId && entry.id === deviceId && entry.threadId === threadId;
 
+  const queuedOpens = new Set<string>();
+  const queuedKey = (entry: { hostId: DeviceHostId; id: DeviceId; threadId: ThreadId }) =>
+    JSON.stringify([entry.hostId, entry.id, entry.threadId]);
+  const bootingOn = (state: DeviceServiceState, hostId: DeviceHostId) =>
+    (state.bootingDevices ?? []).some(
+      (entry) => entry.hostId === hostId && !queuedOpens.has(queuedKey(entry)),
+    );
+
   const publishOpening = (device: DeviceSummary, threadId: ThreadId) => {
     const opening = isOpening(device.hostId, device.id, threadId);
     return publish((state) => ({
@@ -1216,8 +1224,17 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               exclusive: context?.exclusive,
               ...(context?.openedBy === "agent" ? { waitMs: MachineQueue.QUEUE_WAIT_MS } : {}),
             });
+            const queued = [device.id, input.deviceId].map((id) =>
+              queuedKey({ hostId: host.id, id, threadId: input.threadId }),
+            );
+            for (const key of queued) queuedOpens.add(key);
             const lease = yield* Effect.uninterruptibleMask((restore) =>
               restore(acquire).pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    for (const key of queued) queuedOpens.delete(key);
+                  }),
+                ),
                 Effect.tap((value) =>
                   Effect.sync(() => {
                     reservation = value;
@@ -1226,8 +1243,19 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               ),
             );
             if (lease.waited) {
+              const queuedFor = device;
               state = yield* refresh(ready);
-              device = findDeviceOrBootedAvd(state, host.id, input.deviceId, input.platform);
+              device =
+                findDeviceOrBootedAvd(state, host.id, input.deviceId, input.platform) ??
+                (queuedFor.platform === "android" && !queuedFor.physical
+                  ? state.devices.find(
+                      (other) =>
+                        other.hostId === host.id &&
+                        other.platform === "android" &&
+                        !other.physical &&
+                        other.name === queuedFor.name,
+                    )
+                  : undefined);
               if (!device)
                 return yield* missingAfterRefresh(state, host.id, input.deviceId, input.platform);
             }
@@ -1738,7 +1766,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     for (const [hostId, use] of uses) {
       if (use.sharedHost) continue;
       const { state } = yield* SynchronizedRef.get(stateRef);
-      if ((state.bootingDevices ?? []).some((entry) => entry.hostId === hostId)) continue;
+      if (bootingOn(state, hostId)) continue;
       const due: Array<{
         readonly deviceId: DeviceId;
         readonly udid: string;
@@ -2009,7 +2037,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     yield* releaseIdleSimulators(simulatorUses, now);
     for (const host of hosts.values()) {
       const ready = yield* host.current;
-      const booting = (latest.bootingDevices ?? []).some((entry) => entry.hostId === host.id);
+      const booting = bootingOn(latest, host.id);
       const runsSimulators = (yield* host.summary).platforms.some(
         (platform) => platform.platform === "ios" && platform.available,
       );
@@ -2239,7 +2267,11 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       held.set(device, taken);
       admits.set(
         device,
-        queue.waiting.length === 0 &&
+        queue.waiting.every(
+          (entry) =>
+            entry.deviceId !== undefined &&
+            running.some((active) => active.deviceId === entry.deviceId),
+        ) &&
           running.length < queue.simulatorLimit &&
           !running.some((entry) => entry.kind === "game") &&
           !taken &&

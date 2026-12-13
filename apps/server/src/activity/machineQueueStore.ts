@@ -115,7 +115,7 @@ export function transact(db: NodeSqlite.DatabaseSync, command: QueueCommand, now
               (used.has(device) || used.size < state.limit);
       }
     }
-    if (current) current.expires = now + (current.active ? 120_000 : 30_000);
+    if (current) current.expires = now + (current.active ? 120_000 : 60_000);
     const serialized = JSON.stringify(state);
     if (serialized !== previous)
       db.prepare("INSERT OR REPLACE INTO queue VALUES(1,?)").run(serialized);

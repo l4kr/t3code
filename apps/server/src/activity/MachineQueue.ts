@@ -370,7 +370,7 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
         listing = (yield* Effect.sleep("2 seconds").pipe(
           Effect.andThen(ready.devices.list),
           Effect.mapError(failed),
-          Effect.onError(() => leave),
+          Effect.tapError(() => leave),
         )).devices;
       }
     });

@@ -240,13 +240,13 @@ describe("one line per machine", () => {
     expect(queue.acquire("b", "phone").position).toBe(0);
   });
 
-  it("drops a waiting request within half a minute once nobody asks for it", () => {
+  it("drops a waiting request within a minute once nobody asks for it", () => {
     using queue = fixture();
     queue.run({ action: "limit", limit: 1 });
     const held = queue.acquire("a", "phone");
     expect(queue.acquire("b", "tablet").position).toBe(1);
     expect(queue.acquire("c", "watch").position).toBe(2);
-    queue.advance(31_000);
+    queue.advance(61_000);
     queue.run({ action: "renew", owner: "a", id: held.id! });
     expect(queue.acquire("c", "watch").position).toBe(1);
   });

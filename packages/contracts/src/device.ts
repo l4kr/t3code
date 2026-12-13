@@ -647,7 +647,7 @@ export class DeviceQueuedError extends Schema.TaggedError<DeviceQueuedError>()(
   },
 ) {
   override get message(): string {
-    return `Queued at position ${this.position}. Retry opening this device within two minutes to keep your place.`;
+    return `Queued at position ${this.position}. Retry opening this device within a minute to keep your place.`;
   }
 }
 
