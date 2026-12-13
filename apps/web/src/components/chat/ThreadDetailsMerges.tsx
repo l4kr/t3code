@@ -265,7 +265,7 @@ export function ThreadDetailsMerges({
   const count = releases.unshippedCount;
   const tag = releases.latestReleaseTag;
 
-  if (releases.targetRef === null || (count === 0 && tag === null)) {
+  if (releases.targetRef === null) {
     if (!canFetch) return null;
     return (
       <ThreadDetailsSection
@@ -296,22 +296,21 @@ export function ThreadDetailsMerges({
     );
   }
 
+  if (tag === null) return null;
+
   const countLabel = gt`${plural(
     { count },
     { one: part`${{ count }} merge`, other: part`${{ count }} merges` },
   )}`;
-  const summary =
-    tag === null
-      ? countLabel
-      : gt`${plural(
-          { count },
-          {
-            one: part`${{ count }} merge since ${{ tag }}`,
-            other: part`${{ count }} merges since ${{ tag }}`,
-          },
-        )}`;
+  const summary = gt`${plural(
+    { count },
+    {
+      one: part`${{ count }} merge since ${{ tag }}`,
+      other: part`${{ count }} merges since ${{ tag }}`,
+    },
+  )}`;
 
-  if (count === 0 && tag !== null) {
+  if (count === 0) {
     return (
       <ThreadDetailsSection
         headingId="thread-details-merges-heading"

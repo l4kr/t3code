@@ -11,13 +11,12 @@ import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
 
 export function ProjectMergesSection({ releases }: { releases: VcsProjectReleaseStatusResult }) {
   const gt = useGT();
-  if (!releases.isRepo || releases.targetRef === null) return null;
-  if (releases.commits.length === 0 && releases.latestReleaseTag === null) return null;
-  const count = releases.unshippedCount;
   const tag = releases.latestReleaseTag;
+  if (!releases.isRepo || releases.targetRef === null || tag === null) return null;
+  const count = releases.unshippedCount;
   const releasedAt = releases.latestReleaseAt;
 
-  if (count === 0 && tag !== null) {
+  if (count === 0) {
     return (
       <ListSection>
         <ListRowLayout
@@ -50,16 +49,13 @@ export function ProjectMergesSection({ releases }: { releases: VcsProjectRelease
   }
 
   const leftOut = releases.hasMoreCommits ? Math.max(0, count - releases.commits.length) : 0;
-  const title =
-    tag === null
-      ? gt`${plural({ count }, { one: part`${{ count }} merge`, other: part`${{ count }} merges` })}`
-      : gt`${plural(
-          { count },
-          {
-            one: part`${{ count }} merge since ${{ tag }}`,
-            other: part`${{ count }} merges since ${{ tag }}`,
-          },
-        )}`;
+  const title = gt`${plural(
+    { count },
+    {
+      one: part`${{ count }} merge since ${{ tag }}`,
+      other: part`${{ count }} merges since ${{ tag }}`,
+    },
+  )}`;
 
   return (
     <ListSection

@@ -1332,6 +1332,23 @@ describe("pullCurrentBranch", () => {
     ).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("background status fetch brings release tags pushed from another machine", () =>
+    Effect.gen(function* () {
+      const { cwd, updater, remoteHead } = yield* cloneBehindRemote;
+      yield* git(updater, ["tag", "-a", "v1.0.0", "-m", "v1.0.0"]);
+      yield* git(updater, ["push", "origin", "--tags"]);
+
+      yield* (yield* makeGitVcsDriverCore()).statusDetailsRemote(cwd);
+      assert.equal(yield* git(cwd, ["rev-parse", "v1.0.0^{commit}"]), remoteHead);
+
+      yield* git(updater, ["tag", "v1.0.1"]);
+      yield* git(updater, ["push", "origin", "--tags"]);
+
+      yield* (yield* makeGitVcsDriverCore()).statusDetailsRemote(cwd);
+      assert.equal(yield* git(cwd, ["rev-parse", "v1.0.1^{commit}"]), remoteHead);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("does not scan the working tree to pull", () =>
     Effect.gen(function* () {
       const { cwd, initialBranch, remoteHead } = yield* cloneBehindRemote;

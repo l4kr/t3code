@@ -13844,16 +13844,6 @@
   "a8820c942835b549": "Aus diesem Thread entfernen",
   "91a95f78cd6ddb01": "Das Repository wird weiterhin vom Projekt verfolgt",
   "eaa302b49fb534a7": "Ausgeliefert",
-  "eb0e7477c372bc6f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Merge"],
-        "other": [["count"], " Merges"]
-      }
-    ]
-  ],
   "eeaef89bd8fd8165": [
     [
       "count",

@@ -133,11 +133,12 @@ it.layer(layer)("GitVcsDriver projectReleaseStatus", (it) => {
         yield* runGit(bare, ["init", "--bare", "--initial-branch=main"]);
         yield* runGit(repo, ["init", "--initial-branch=main"]);
         yield* runGit(repo, ["remote", "add", "origin", bare]);
+        yield* fs.writeFileString(path.join(repo, "release.sh"), "#!/bin/sh\n");
         return yield* fn({ root, bare, repo });
       }),
     );
 
-  it.effect("counts all first-parent commits on main when no release tag exists", () =>
+  it.effect("lists no merges on main before its first release tag", () =>
     withTempRepos(({ repo }) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -149,7 +150,7 @@ it.layer(layer)("GitVcsDriver projectReleaseStatus", (it) => {
         yield* runGit(repo, ["commit", "-m", "Initial commit"]);
         yield* fs.writeFileString(path.join(repo, "b.txt"), "2\n");
         yield* runGit(repo, ["add", "."]);
-        yield* runGit(repo, ["commit", "-m", "Second merge"]);
+        yield* runGit(repo, ["commit", "-m", "Upstream contributor commit"]);
         yield* runGit(repo, ["push", "-u", "origin", "main"]);
 
         const status = yield* driver.projectReleaseStatus({ cwd: repo });
@@ -159,9 +160,37 @@ it.layer(layer)("GitVcsDriver projectReleaseStatus", (it) => {
         expect(status.targetRef).toBe("origin/main");
         expect(status.latestReleaseTag).toBeNull();
         expect(status.latestReleaseAt).toBeNull();
-        expect(status.unshippedCount).toBe(2);
+        expect(status.unshippedCount).toBe(0);
         expect(status.hasMoreCommits).toBe(false);
-        expect(status.commits.map((c) => c.subject)).toEqual(["Second merge", "Initial commit"]);
+        expect(status.commits).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("lists no merges in a repository nobody set up to merge and ship", () =>
+    withTempRepos(({ repo }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+
+        yield* fs.remove(path.join(repo, "release.sh"));
+        yield* fs.writeFileString(path.join(repo, "a.txt"), "1\n");
+        yield* runGit(repo, ["add", "."]);
+        yield* runGit(repo, ["commit", "-m", "Maintainer release"]);
+        yield* runGit(repo, ["tag", "v1.20.29"]);
+        yield* fs.writeFileString(path.join(repo, "b.txt"), "2\n");
+        yield* runGit(repo, ["add", "."]);
+        yield* runGit(repo, ["commit", "-m", "Maintainer commit"]);
+        yield* runGit(repo, ["push", "-u", "origin", "main", "--tags"]);
+        yield* fs.writeFileString(path.join(repo, "release.sh"), "#!/bin/sh\n");
+
+        const status = yield* driver.projectReleaseStatus({ cwd: repo });
+
+        expect(status.targetRef).toBe("origin/main");
+        expect(status.latestReleaseTag).toBeNull();
+        expect(status.unshippedCount).toBe(0);
+        expect(status.commits).toEqual([]);
       }),
     ),
   );
@@ -327,6 +356,7 @@ it.layer(layer)("GitVcsDriver projectReleaseStatus", (it) => {
           yield* fs.writeFileString(path.join(repo, "a.txt"), "1\n");
           yield* runGit(repo, ["add", "."]);
           yield* runGit(repo, ["commit", "-m", "Main base"]);
+          yield* runGit(repo, ["tag", "v1.0.0"]);
           yield* runGit(repo, ["push", "-u", "origin", "main"]);
 
           yield* runGit(repo, ["checkout", "-b", "trunk"]);
@@ -341,7 +371,7 @@ it.layer(layer)("GitVcsDriver projectReleaseStatus", (it) => {
           const status = yield* driver.projectReleaseStatus({ cwd: repo });
           expect(status.branch).toBe("trunk");
           expect(status.targetRef).toBe("trunk");
-          expect(status.unshippedCount).toBe(2);
+          expect(status.unshippedCount).toBe(1);
           expect(status.commits[0]?.subject).toBe("Trunk local commit");
         }),
       ),

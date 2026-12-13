@@ -13794,16 +13794,6 @@
   "a8820c942835b549": "Remover desta thread",
   "91a95f78cd6ddb01": "O repositório continua rastreado pelo projeto",
   "eaa302b49fb534a7": "Lançado",
-  "eb0e7477c372bc6f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " merge"],
-        "other": [["count"], " merges"]
-      }
-    ]
-  ],
   "eeaef89bd8fd8165": [
     [
       "count",

@@ -13806,16 +13806,6 @@
   "a8820c942835b549": "Quitar de este hilo",
   "91a95f78cd6ddb01": "El proyecto sigue haciendo seguimiento del repositorio",
   "eaa302b49fb534a7": "Publicado",
-  "eb0e7477c372bc6f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " merge"],
-        "other": [["count"], " merges"]
-      }
-    ]
-  ],
   "eeaef89bd8fd8165": [
     [
       "count",

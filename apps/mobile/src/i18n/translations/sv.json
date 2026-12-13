@@ -13681,16 +13681,6 @@
   "a8820c942835b549": "Ta bort från den här tråden",
   "91a95f78cd6ddb01": "Repot spåras fortfarande av projektet",
   "eaa302b49fb534a7": "Släppt",
-  "eb0e7477c372bc6f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " sammanslagning"],
-        "other": [["count"], " sammanslagningar"]
-      }
-    ]
-  ],
   "eeaef89bd8fd8165": [
     [
       "count",

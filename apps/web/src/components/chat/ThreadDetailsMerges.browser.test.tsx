@@ -96,24 +96,12 @@ it("marks the latest release shipped when nothing waits, with no list to open", 
     .toBeInTheDocument();
 });
 
-it("offers a fetch instead of claiming no releases when it found neither merges nor a release", async () => {
+it("shows nothing in a repository that was never released", async () => {
   releases({ latestReleaseTag: null, latestReleaseAt: null, unshippedCount: 0, commits: [] });
-  {
-    await using _screen = await render(
-      <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
-    );
-    await expect
-      .element(page.getByRole("button", { name: "Fetch merges and releases" }))
-      .toBeVisible();
-    await expect.element(page.getByText("No releases")).not.toBeInTheDocument();
-  }
-  releases(
-    { latestReleaseTag: null, latestReleaseAt: null, unshippedCount: 0, commits: [] },
-    { canFetch: false },
-  );
   await using screen = await render(
     <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
   );
+  await expect.element(page.getByRole("button", { name: /merge/ })).not.toBeInTheDocument();
   expect(screen.container.textContent).toBe("");
 });
 
@@ -126,23 +114,6 @@ it("shows how many merges wait to ship apart from the release tag they follow", 
   await expect.element(summary).toBeVisible();
   await expect.element(summary.getByText("2 merges", { exact: true })).toBeVisible();
   await expect.element(summary.getByText("v0.1.14-l4kr.3", { exact: true })).toBeVisible();
-});
-
-it("counts every merge when the project was never released", async () => {
-  releases({
-    latestReleaseTag: null,
-    latestReleaseAt: null,
-    unshippedCount: 1,
-    commits: twoMerges.slice(0, 1),
-  });
-  await using _screen = await render(
-    <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" />,
-  );
-  const summary = page.getByRole("button", { name: "1 merge", exact: true });
-  await expect.element(summary).toBeVisible();
-  await summary.click();
-  await expect.element(page.getByText("feat(web): merge tracker")).toBeVisible();
-  await expect.element(page.getByText("v1.2.3")).not.toBeInTheDocument();
 });
 
 it("lists what waits to ship and the release it follows", async () => {

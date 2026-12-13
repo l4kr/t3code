@@ -2361,7 +2361,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       gitCommonDir,
       "fetch",
       mode,
-      "--no-tags",
       // FETCH_HEAD is written without a lock; overlapping a user's `git pull` makes that pull fail.
       "--no-write-fetch-head",
       "--",
@@ -10393,6 +10392,24 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         return emptyProjectReleaseStatus(true);
       }
 
+      const shipSetup = yield* executeGit(
+        "GitVcsDriver.projectReleaseStatus.shipSetup",
+        commonDir,
+        [
+          ...gitDirArgs,
+          "ls-tree",
+          "--name-only",
+          fullTargetRef,
+          "--",
+          "release.sh",
+          "scripts/ship.json",
+        ],
+        { allowNonZeroExit: true },
+      );
+      if (shipSetup.exitCode !== 0 || trimAsciiWhitespace(shipSetup.stdout).length === 0) {
+        return { ...emptyProjectReleaseStatus(true), branch, targetRef };
+      }
+
       const describeResult = yield* executeGit(
         "GitVcsDriver.projectReleaseStatus.describe",
         commonDir,
@@ -10411,25 +10428,25 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         describeResult.exitCode === 0 && trimAsciiWhitespace(describeResult.stdout).length > 0
           ? trimAsciiWhitespace(describeResult.stdout)
           : null;
-      const fullTagRef = latestReleaseTag !== null ? `refs/tags/${latestReleaseTag}` : null;
-
-      const range = fullTagRef !== null ? `${fullTagRef}..${fullTargetRef}` : fullTargetRef;
+      if (latestReleaseTag === null) {
+        return { ...emptyProjectReleaseStatus(true), branch, targetRef };
+      }
+      const fullTagRef = `refs/tags/${latestReleaseTag}`;
+      const range = `${fullTagRef}..${fullTargetRef}`;
 
       const [latestReleaseAt, countResult, logResult] = yield* Effect.all(
         [
-          fullTagRef !== null
-            ? executeGit(
-                "GitVcsDriver.projectReleaseStatus.tagDate",
-                commonDir,
-                [...gitDirArgs, "log", "-1", "--format=%cI", fullTagRef],
-                { allowNonZeroExit: true },
-              ).pipe(
-                Effect.map((result) => {
-                  const value = trimAsciiWhitespace(result.stdout);
-                  return result.exitCode === 0 && value.length > 0 ? value : null;
-                }),
-              )
-            : Effect.succeed(null),
+          executeGit(
+            "GitVcsDriver.projectReleaseStatus.tagDate",
+            commonDir,
+            [...gitDirArgs, "log", "-1", "--format=%cI", fullTagRef],
+            { allowNonZeroExit: true },
+          ).pipe(
+            Effect.map((result) => {
+              const value = trimAsciiWhitespace(result.stdout);
+              return result.exitCode === 0 && value.length > 0 ? value : null;
+            }),
+          ),
           executeGit(
             "GitVcsDriver.projectReleaseStatus.count",
             commonDir,

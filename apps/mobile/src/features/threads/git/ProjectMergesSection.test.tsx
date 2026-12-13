@@ -100,15 +100,15 @@ it("says how many merges the list leaves out", () => {
   unmount();
 });
 
-it("counts every merge when nothing was released yet", () => {
+it("renders nothing when nothing was released yet", () => {
   const unmount = renderSection({
     latestReleaseTag: null,
     latestReleaseAt: null,
     unshippedCount: 1,
     commits: merges.slice(0, 1),
   });
-  expect(state.section?.title).toBe("1 merge");
-  expect(state.rows.map((row) => row.label)).toEqual(["feat: tracker"]);
+  expect(state.section).toBeNull();
+  expect(state.rows).toEqual([]);
   unmount();
 });
 

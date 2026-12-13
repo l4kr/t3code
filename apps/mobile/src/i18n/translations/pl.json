@@ -14889,18 +14889,6 @@
   "a8820c942835b549": "Usuń z tego wątku",
   "91a95f78cd6ddb01": "Repozytorium pozostaje śledzone przez projekt",
   "eaa302b49fb534a7": "Wydane",
-  "eb0e7477c372bc6f": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " scalenia"],
-        "many": [["count"], " scaleń"],
-        "one": [["count"], " scalenie"],
-        "other": [["count"], " scalenia"]
-      }
-    ]
-  ],
   "eeaef89bd8fd8165": [
     [
       "count",

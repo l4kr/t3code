@@ -13851,16 +13851,6 @@
   "a8820c942835b549": "Retirer de ce fil",
   "91a95f78cd6ddb01": "Le dépôt reste suivi par le projet",
   "eaa302b49fb534a7": "Publié",
-  "eb0e7477c372bc6f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fusion"],
-        "other": [["count"], " fusions"]
-      }
-    ]
-  ],
   "eeaef89bd8fd8165": [
     [
       "count",
