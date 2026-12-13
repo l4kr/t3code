@@ -25,6 +25,7 @@ import type { DeviceReadiness } from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { forkParked } from "../serverActivation.ts";
 import { findDevices, makeDeviceProcessReader, parseProcessAges } from "./deviceProcesses.ts";
 import { hostQueueScript, type QueueCommand, transact } from "./machineQueueStore.ts";
 
@@ -70,9 +71,11 @@ export const enforceSimulatorLimit = Effect.fn("MachineQueue.enforceSimulatorLim
   }) {
     const booted = yield* input.booted;
     if (booted.length === 0) return [];
-    const excess = simulatorsOverLimit(yield* input.snapshot, booted);
-    yield* Effect.forEach(excess, input.shutdown, { discard: true });
-    return excess;
+    // One per sweep, from a fresh read, so a slot granted during a shutdown is seen next time.
+    const newest = simulatorsOverLimit(yield* input.snapshot, booted).at(-1);
+    if (newest === undefined) return [];
+    yield* input.shutdown(newest);
+    return [newest];
   },
 );
 
@@ -365,15 +368,22 @@ export const layer = Layer.effect(
       runner
         .run({ command: "xcrun", args: ["simctl", "shutdown", id], timeout: "60 seconds" })
         .pipe(
-          Effect.andThen(
-            Effect.logWarning("Shut down a simulator booted past the simulator limit", { id }),
+          Effect.flatMap((output) =>
+            output.code === 0
+              ? Effect.logWarning("Shut down a simulator booted past the simulator limit", { id })
+              : Effect.logWarning("Could not shut down a simulator past the simulator limit", {
+                  id,
+                  stderr: output.stderr,
+                }),
           ),
           Effect.ignore,
         );
-    yield* enforceSimulatorLimit({ snapshot: queue.snapshot, booted, shutdown }).pipe(
-      Effect.ignore,
-      Effect.repeat(Schedule.spaced("5 seconds")),
-      Effect.forkScoped,
+    yield* forkParked(
+      enforceSimulatorLimit({ snapshot: queue.snapshot, booted, shutdown }).pipe(
+        Effect.ignore,
+        Effect.repeat(Schedule.spaced("5 seconds")),
+        Effect.asVoid,
+      ),
     );
     return queue;
   }),

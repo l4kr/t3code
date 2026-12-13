@@ -129,3 +129,50 @@ it.effect("keeps a simulator opened through the queue and stops one booted aroun
     expect(stopped).toEqual(["script"]);
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
+
+it.effect("rereads the queue before each shutdown so a simulator taken meanwhile survives", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* fs.makeTempDirectoryScoped();
+    const queue = yield* MachineQueue.makeWithHost(
+      environmentId,
+      (id) => Effect.succeed(liveThreadShell(id)),
+      Effect.succeed([]),
+    ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+    yield* queue.setSimulatorLimit(1);
+    let booted = [
+      { id: "old", ageMs: 9_000 },
+      { id: "middle", ageMs: 5_000 },
+      { id: "newest", ageMs: 1_000 },
+    ];
+    const take = queue.acquireSimulator({
+      threadId,
+      device: {
+        id: DeviceId.make("middle"),
+        name: "Middle",
+        platform: "ios",
+        physical: false,
+        hostId: DeviceHostId.make("local"),
+        version: "26.0",
+        booted: true,
+      },
+      ready: { hostId: DeviceHostId.make("local") } as DeviceReadiness,
+      booted: [],
+    });
+    const stopped: string[] = [];
+    const enforce = MachineQueue.enforceSimulatorLimit({
+      snapshot: queue.snapshot,
+      booted: Effect.sync(() => booted),
+      shutdown: (id) =>
+        Effect.gen(function* () {
+          stopped.push(id);
+          booted = booted.filter((device) => device.id !== id);
+          if (id === "newest") yield* Effect.orDie(take);
+        }),
+    });
+    yield* enforce;
+    yield* enforce;
+    yield* enforce;
+    expect(stopped).toEqual(["newest", "old"]);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);

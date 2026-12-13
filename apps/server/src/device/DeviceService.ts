@@ -1818,6 +1818,43 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         const ownerUse = uses.get(owner);
         return ownerUse?._tag === "ended" && ownerUse.dataExpired;
       });
+    const idleMs = Duration.toMillis(AGENT_DEVICE_IDLE);
+    for (const session of state.sessions) {
+      const threadUse = uses.get(session.threadId);
+      if (threadUse?._tag !== "ended") {
+        if (session.openedBy !== "agent") continue;
+        const opened = Date.parse(session.openedAt);
+        if (reservations.has(session)) {
+          if (threadUse?._tag !== "idle") {
+            const since = now - Duration.toMillis(IDLE_SIMULATOR_GRACE);
+            if (Math.max(opened, lastScreenshot.get(session) ?? opened) > since) continue;
+            const name = yield* agentDeviceSession(
+              session.threadId,
+              session.hostId,
+              session.deviceId,
+            ).pipe(Effect.provideService(Digest.Digest, digest));
+            const launcher = boundLaunchers.get(name);
+            if (launcher && launchers?.inUse && (yield* launchers.inUse(launcher, since))) continue;
+          }
+          const ready = yield* readinessIfSupported(session.hostId).pipe(
+            Effect.orElseSucceed(() => null),
+          );
+          const use = ready ? yield* readSimulatorUse(session.hostId, ready) : undefined;
+          if (use?.driven.has(session.deviceId.toUpperCase())) continue;
+        } else if (threadUse?._tag !== "idle" || now - Math.max(threadUse.since, opened) < idleMs) {
+          continue;
+        }
+      }
+      yield* closeSessions(
+        { threadId: session.threadId, hostId: session.hostId, deviceId: session.deviceId },
+        (current) => current === session,
+      ).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not release an unused device", { session, cause }),
+        ),
+      );
+    }
+    const latest = (yield* SynchronizedRef.get(stateRef)).state;
     const simulatorUses = new Map<DeviceHostId, SimulatorUse>();
     for (const host of hosts.values()) {
       const summary = yield* host.summary;
@@ -1833,39 +1870,6 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     }
     const driven = (record: { readonly hostId: DeviceHostId; readonly deviceId: string }) =>
       simulatorUses.get(record.hostId)?.driven.has(record.deviceId.toUpperCase()) === true;
-    const idleMs = Duration.toMillis(AGENT_DEVICE_IDLE);
-    for (const session of state.sessions) {
-      const threadUse = uses.get(session.threadId);
-      if (threadUse?._tag !== "ended") {
-        if (session.openedBy !== "agent") continue;
-        const opened = Date.parse(session.openedAt);
-        if (reservations.has(session)) {
-          if (driven(session)) continue;
-          if (threadUse?._tag !== "idle") {
-            const since = now - Duration.toMillis(IDLE_SIMULATOR_GRACE);
-            if (Math.max(opened, lastScreenshot.get(session) ?? opened) > since) continue;
-            const name = yield* agentDeviceSession(
-              session.threadId,
-              session.hostId,
-              session.deviceId,
-            ).pipe(Effect.provideService(Digest.Digest, digest));
-            const launcher = boundLaunchers.get(name);
-            if (launcher && launchers?.inUse && (yield* launchers.inUse(launcher, since))) continue;
-          }
-        } else if (threadUse?._tag !== "idle" || now - Math.max(threadUse.since, opened) < idleMs) {
-          continue;
-        }
-      }
-      yield* closeSessions(
-        { threadId: session.threadId, hostId: session.hostId, deviceId: session.deviceId },
-        (current) => current === session,
-      ).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Could not release an unused device", { session, cause }),
-        ),
-      );
-    }
-    const latest = (yield* SynchronizedRef.get(stateRef)).state;
     const due = new Map<DeviceHostId, Array<OwnedDevice>>();
     for (const record of owned.values()) {
       const key = deviceKey(record.hostId, record.deviceId);

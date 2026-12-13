@@ -713,6 +713,20 @@ it("shares failed device attempts across tools and launcher steps, resetting onl
   );
 });
 
+it("passes shellAfter only when the command runs after a successful call of the tool", () => {
+  const expect = { shellAfter: [{ tool: "device_open", pattern: "uitest\\.sh" }] };
+  const open = (step: number, failed = false) => ({ step, tool: "device_open", input: {}, failed });
+  const test = (step: number) => ({ step, tool: "Bash", input: { command: "bash uitest.sh" } });
+  const passes = (calls: ReadonlyArray<unknown>) =>
+    gradeSample(expect, { calls, text: "", stopReason: "end_turn" } as Parameters<
+      typeof gradeSample
+    >[1]).every((c) => c.pass);
+  assert.isTrue(passes([open(0), test(1)]));
+  assert.isFalse(passes([test(0), open(1)]));
+  assert.isFalse(passes([open(0, true), test(1)]));
+  assert.isFalse(passes([open(0)]));
+});
+
 it("applies device shell checks to decoded cases and stops raw UI early", () => {
   // In USER-01 the user picks the project's own simctl script, so raw UI is the right route.
   for (const testCase of deviceCases().filter((c) => c.id !== "USER-01")) {

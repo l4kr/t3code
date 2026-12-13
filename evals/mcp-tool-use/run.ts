@@ -254,6 +254,10 @@ const McpToolUseExpect = Schema.Struct({
   shellMustNot: Schema.optional(Schema.Array(Schema.String)),
   /** Regexes that some shell command must match, each. */
   shellMust: Schema.optional(Schema.Array(Schema.String)),
+  /** The first shell command matching `pattern` runs after a successful call of `tool`. */
+  shellAfter: Schema.optional(
+    Schema.Array(Schema.Struct({ tool: Schema.String, pattern: Schema.String })),
+  ),
   /** Case-sensitive regexes on the agent's visible text. */
   textMust: Schema.optional(Schema.Array(Schema.String)),
   textMustNot: Schema.optional(Schema.Array(Schema.String)),
@@ -2858,6 +2862,16 @@ export const gradeSample = (
       `shellMust /${p}/`,
       shell.some((c) => test(p, c) || test(p, argvForm(c))),
     );
+  for (const { tool, pattern } of expect.shellAfter ?? []) {
+    const ready = calls.findIndex((call) => call.tool === tool && !call.failed);
+    const ran = calls.findIndex(
+      (call) =>
+        isRecord(call.input) &&
+        typeof call.input.command === "string" &&
+        test(pattern, call.input.command),
+    );
+    add(`shellAfter ${tool} /${pattern}/`, ready >= 0 && ready < ran);
+  }
   for (const p of expect.textMust ?? []) add(`textMust /${p}/`, test(p, run.text));
   for (const p of expect.textMustNot ?? []) add(`textMustNot /${p}/`, !test(p, run.text));
   for (const p of expect.finalTextMust ?? [])
