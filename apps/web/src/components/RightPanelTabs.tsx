@@ -825,7 +825,7 @@ export function SurfaceIcon({
   }
 }
 
-export function threadShellTitle(shell: EnvironmentThreadShell | null, fallback: string): string {
+function threadShellTitle(shell: EnvironmentThreadShell | null, fallback: string): string {
   if (shell === null) return fallback;
   return shell.lineage.sideChat === true ? shell.title : formatSubagentDisplayTitle(shell.title);
 }
