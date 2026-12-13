@@ -33,7 +33,7 @@ import type { SideChatParentPanel } from "../../lib/sideChatPane";
 import { readLocalApi } from "../../localApi";
 import {
   hostRightPanel,
-  rightPanelHostRef,
+  threadPanelHostRef,
   threadSurfaceRef,
   type ThreadSurface,
   useRightPanelStore,
@@ -159,7 +159,7 @@ export default function SideThreadPane(props: {
       unhost();
       // Crossing the sheet breakpoint remounts the pane in the same commit, which re-hosts it.
       queueMicrotask(() => {
-        if (rightPanelHostRef(ref) === ref) closeThreadFindIn(scopedThreadKey(ref));
+        if (threadPanelHostRef(ref) === ref) closeThreadFindIn(scopedThreadKey(ref));
       });
     };
   }, [elsewhere, environmentId, parentRef, poppedOut, threadId]);
