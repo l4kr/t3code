@@ -22252,7 +22252,7 @@
   "f706aecb14cff5d5": ["입력: ", ["tokens"], ", ", ["cached"], " 캐시됨"],
   "4dfea773d58f15a8": ["입력: ", ["tokens"]],
   "a9de1f058a7e1f55": ["출력: ", ["tokens"]],
-  "2bc039c8ae0240f0": "Microphone in composer",
-  "8270df5e1615d6cd": "speech voice dictation mic button hide show",
-  "b949fc70f7380083": "The dictation shortcut works either way."
+  "2bc039c8ae0240f0": "입력창 마이크",
+  "8270df5e1615d6cd": "음성 말하기 받아쓰기 마이크 버튼 숨기기 표시",
+  "b949fc70f7380083": "받아쓰기 단축키는 어느 쪽이든 작동합니다."
 }

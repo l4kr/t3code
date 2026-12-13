@@ -24945,7 +24945,7 @@
   "f706aecb14cff5d5": ["Ввод: ", ["tokens"], ", ", ["cached"], " из кэша"],
   "4dfea773d58f15a8": ["Ввод: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Вывод: ", ["tokens"]],
-  "2bc039c8ae0240f0": "Microphone in composer",
-  "8270df5e1615d6cd": "speech voice dictation mic button hide show",
-  "b949fc70f7380083": "The dictation shortcut works either way."
+  "2bc039c8ae0240f0": "Микрофон в поле ввода",
+  "8270df5e1615d6cd": "речь голос диктовка микрофон кнопка скрыть показать",
+  "b949fc70f7380083": "Сочетание для диктовки работает в любом случае."
 }
