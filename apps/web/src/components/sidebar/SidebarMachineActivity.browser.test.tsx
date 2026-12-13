@@ -120,6 +120,10 @@ vi.mock("~/state/query", () => ({
   useEnvironmentQuery: () => ({ data: mocks.activity, refresh: vi.fn() }),
 }));
 vi.mock("~/state/terminal", () => ({ terminalEnvironment: { close: "close" } }));
+vi.mock("./SidebarMachineStorage", () => ({
+  MachineStorageIndicator: () => null,
+  MachineStorageSection: () => null,
+}));
 vi.mock("../chat/useForceStopThread", () => ({
   useForceStopThread: () => ({
     canForceStop: true,

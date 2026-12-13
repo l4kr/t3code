@@ -38,6 +38,7 @@ import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActi
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { StorageEnvironmentRow } from "../storage/StorageEnvironmentRow";
 import {
   canMaintainEnvironment,
   canUpdateEnvironmentProvider,
@@ -281,6 +282,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
             {notice ? <Text className="px-2 text-sm text-foreground-muted">{notice}</Text> : null}
             {config && !outdated ? (
               <>
+                <SettingsSection>
+                  <StorageEnvironmentRow environmentId={environmentId} />
+                </SettingsSection>
                 <SettingsSection title="T3 Code">
                   <View className="gap-1 p-4">
                     <Text className="text-base text-foreground">

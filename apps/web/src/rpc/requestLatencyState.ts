@@ -31,6 +31,9 @@ const pendingRpcAckRequests = new Map<string, PendingRpcAckRequest>();
 // lasts as long as the user takes on the forge.
 const untrackedRpcAckMethods = new Set<string>([
   WS_METHODS.serverGetMachineActivity,
+  WS_METHODS.serverGetStorageOverview,
+  WS_METHODS.serverGetStorageMap,
+  WS_METHODS.serverPreviewStorageRule,
   WS_METHODS.serverGetUsageSummary,
   WS_METHODS.serverReportClientActivity,
   WS_METHODS.sourceControlSignInWait,

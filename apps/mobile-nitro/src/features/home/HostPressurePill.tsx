@@ -25,6 +25,7 @@ import { Platform } from "nitro-ui-core";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
+import { openTabDetail } from "../../navigation/rootNavigation.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { orchestrationEnvironment } from "../../state/orchestration.ts";
 import {
@@ -205,6 +206,10 @@ export function HostPressurePill(props: {
                   {only === null ? (
                     <MachinesDetails
                       strained={strained}
+                      onOpenStorage={(environmentId) => {
+                        setExpanded(false);
+                        openStorage(environmentId);
+                      }}
                       onOpenThread={(target) => {
                         setExpanded(false);
                         props.onOpenThread(target);
@@ -213,6 +218,10 @@ export function HostPressurePill(props: {
                   ) : (
                     <SingleMachineDetails
                       entry={only}
+                      onOpenStorage={(environmentId) => {
+                        setExpanded(false);
+                        openStorage(environmentId);
+                      }}
                       machineName={only.label}
                       onOpenThread={(target) => {
                         setExpanded(false);
@@ -242,6 +251,22 @@ export function HostPressurePill(props: {
         ) : null}
       </View>
     </View>
+  );
+}
+
+function openStorage(environmentId: EnvironmentId) {
+  openTabDetail("SettingsTab", "Storage", { environmentId, path: null });
+}
+
+function StorageLink(props: { readonly onPress: () => void }) {
+  const theme = useTheme();
+  const m = useMessages();
+  return (
+    <Pressable onPress={props.onPress} layout={{ paddingTop: 2, paddingBottom: 2 }}>
+      <Text fontSize={13} fontWeight="medium" color={theme.primaryText}>
+        {m(msg("Storage map"))}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -325,6 +350,7 @@ function SingleMachineDetails(props: {
   readonly entry: Strained;
   readonly machineName: string | null;
   readonly onOpenThread: OpenThread;
+  readonly onOpenStorage: (environmentId: EnvironmentId) => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -341,6 +367,9 @@ function SingleMachineDetails(props: {
           <Text fontSize={13} lineHeight={18} color={theme.muted}>
             {kindExplanation(m, kind, pressure)}
           </Text>
+          {kind === "disk" ? (
+            <StorageLink onPress={() => props.onOpenStorage(props.entry.environmentId)} />
+          ) : null}
         </View>
       ))}
       <AgentRows entry={props.entry} onOpenThread={props.onOpenThread} />
@@ -351,6 +380,7 @@ function SingleMachineDetails(props: {
 function MachinesDetails(props: {
   readonly strained: ReadonlyArray<Strained>;
   readonly onOpenThread: OpenThread;
+  readonly onOpenStorage: (environmentId: EnvironmentId) => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -384,6 +414,9 @@ function MachinesDetails(props: {
               </Text>
             ) : null}
           </View>
+          {entry.kinds.includes("disk") ? (
+            <StorageLink onPress={() => props.onOpenStorage(entry.environmentId)} />
+          ) : null}
           <AgentRows entry={entry} onOpenThread={props.onOpenThread} />
         </View>
       ))}

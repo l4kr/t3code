@@ -300,6 +300,7 @@ import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as MachineActivity from "./activity/MachineActivity.ts";
+import * as StorageMap from "./storage/StorageMap.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
@@ -2199,6 +2200,7 @@ export const layerWsRpc = (
       const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
       const machineActivity = yield* MachineActivity.MachineActivity;
+      const storageMap = yield* StorageMap.StorageMap;
       const relayClient = yield* RelayClient.RelayClient;
       // Webhook URLs start agents; expose them only to operate-scoped sessions while keeping tasks readable.
       const withVisibleWebhookUrls = (result: ScheduledTaskListResult): ScheduledTaskListResult =>
@@ -3753,6 +3755,10 @@ export const layerWsRpc = (
         [WS_METHODS.serverStopMachineDevice]: (input) => machineActivity.stopDevice(input),
         [WS_METHODS.serverConfigureMachineQueue]: ({ simulatorLimit }) =>
           machineActivity.setSimulatorLimit(simulatorLimit),
+        [WS_METHODS.serverGetStorageOverview]: (_input) => storageMap.overview,
+        [WS_METHODS.serverGetStorageMap]: (input) => storageMap.getMap(input),
+        [WS_METHODS.serverRescanStorage]: (input) => storageMap.rescan(input),
+        [WS_METHODS.serverPreviewStorageRule]: (input) => storageMap.previewRule(input),
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
         [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
         [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),

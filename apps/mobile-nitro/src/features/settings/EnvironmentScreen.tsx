@@ -15,6 +15,7 @@ import { environmentSession } from "../../state/server.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
+import { StorageSection } from "../storage/StorageSection.tsx";
 import { ProvidersSection, RoutesSection, ServerUpdateSection } from "./EnvironmentSections.tsx";
 import { ConnectionEnvironmentRow, setEnvironmentPinned } from "./EnvironmentRows.tsx";
 
@@ -80,6 +81,7 @@ export function EnvironmentScreen() {
           onChange={(pinned) => setEnvironmentPinned(environmentId, pinned)}
         />
       </GroupedSection>
+      {connected && !outdated ? <StorageSection environmentId={environmentId} /> : null}
       <RoutesSection environmentId={environmentId} />
       {outdated ? (
         <ServerUpdateSection environmentId={environmentId} connected={connected} outdated />

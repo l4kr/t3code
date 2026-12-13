@@ -62,6 +62,23 @@ here must appear there. In detail:
   `MachineActivity` samples the tree through
   `ResourceTelemetry` and finds devices itself (`launchd_sim` per UDID, `qemu-system-*` per AVD);
   _Stop_ only acts on a device it finds running.
+- **Storage map and folder rules**: the _Activity at a glance_ row shows how full each machine's
+  disk is, and its details list every volume with a _Storage map_ button; the _Disk_ row in thread
+  details opens it too. `/storage` draws a
+  treemap of the volume holding the home folder (other volumes one click away), tagging worktrees,
+  scratch folders, projects, caches and build output; double-click drills in. Any folder can take a
+  rule (`storageCleanup.folderRules`): _Keep_, _Delete old items_, _Size cap_ (oldest first) or
+  _Trim build output_, optionally only while free space is under `lowSpacePercent`. The editor
+  previews what a rule would free and what it protects before saving. `StorageMap` scans in a
+  worker thread; `StorageCleanup` applies the rules in its sweep, every 10 minutes while space is
+  low. Rules never remove a thread's worktree (worktree cleanup owns those), anything holding a git
+  checkout with uncommitted, stashed or unpushed work, another disk or unreadable files, a folder a
+  running program uses, a project root, T3 Code's own data or anything under a _Keep_ rule. Removal
+  runs in a worker that never crosses a disk or follows a link, stops if the item changed since the
+  scan, and a sweep stops once the cleanup settings change; with no way to list running programs,
+  destructive rules are refused. Both mobile apps have the same map as a list, largest first, under
+  each environment's _Storage_ row and the disk-space warning, with the same rule editor; the
+  tree, rule and stepper logic lives in `@t3tools/client-runtime/state/storageMap`.
 - **Machine queue.** Each host has one FIFO queue for local and SSH simulator opens and full-screen
   games. A game waits for all simulators to stop and runs alone. A later simulator cannot pass
   a waiting game, but can pass a request for a simulator another thread holds. An agent's

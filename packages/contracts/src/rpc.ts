@@ -407,6 +407,15 @@ import {
   MachineQueueSnapshot,
 } from "./machineActivity.ts";
 import {
+  StorageMap,
+  StorageMapError,
+  StorageMapInput,
+  StorageOverview,
+  StorageRescanInput,
+  StorageRulePreview,
+  StorageRulePreviewInput,
+} from "./storageMap.ts";
+import {
   ServerConfigStreamEvent,
   DesktopUpdateCommitInput,
   OtlpEndpointCheckInput,
@@ -686,6 +695,10 @@ export const WS_METHODS = {
   serverGetProcessResourceHistory: "server.getProcessResourceHistory",
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverGetMachineActivity: "server.getMachineActivity",
+  serverGetStorageOverview: "server.getStorageOverview",
+  serverGetStorageMap: "server.getStorageMap",
+  serverRescanStorage: "server.rescanStorage",
+  serverPreviewStorageRule: "server.previewStorageRule",
   serverStopMachineDevice: "server.stopMachineDevice",
   serverConfigureMachineQueue: "server.configureMachineQueue",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
@@ -1334,6 +1347,29 @@ const WsServerGetMachineActivityRpc = Rpc.make(WS_METHODS.serverGetMachineActivi
 const WsServerConfigureMachineQueueRpc = Rpc.make(WS_METHODS.serverConfigureMachineQueue, {
   payload: Schema.Struct({ simulatorLimit: MachineQueueSnapshot.fields.simulatorLimit }),
   error: Schema.Union([MachineActivityError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetStorageOverviewRpc = Rpc.make(WS_METHODS.serverGetStorageOverview, {
+  payload: Schema.Struct({}),
+  success: StorageOverview,
+  error: Schema.Union([StorageMapError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetStorageMapRpc = Rpc.make(WS_METHODS.serverGetStorageMap, {
+  payload: StorageMapInput,
+  success: StorageMap,
+  error: Schema.Union([StorageMapError, EnvironmentAuthorizationError]),
+});
+
+const WsServerRescanStorageRpc = Rpc.make(WS_METHODS.serverRescanStorage, {
+  payload: StorageRescanInput,
+  error: Schema.Union([StorageMapError, EnvironmentAuthorizationError]),
+});
+
+const WsServerPreviewStorageRuleRpc = Rpc.make(WS_METHODS.serverPreviewStorageRule, {
+  payload: StorageRulePreviewInput,
+  success: StorageRulePreview,
+  error: Schema.Union([StorageMapError, EnvironmentAuthorizationError]),
 });
 
 const WsServerStopMachineDeviceRpc = Rpc.make(WS_METHODS.serverStopMachineDevice, {
@@ -2854,6 +2890,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetProcessResourceHistoryRpc,
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerGetMachineActivityRpc,
+  WsServerGetStorageOverviewRpc,
+  WsServerGetStorageMapRpc,
+  WsServerRescanStorageRpc,
+  WsServerPreviewStorageRuleRpc,
   WsServerStopMachineDeviceRpc,
   WsServerConfigureMachineQueueRpc,
   WsServerRetryResourceTelemetryRpc,

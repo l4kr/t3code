@@ -14214,5 +14214,83 @@
   "c868b348e6b2f4b0": "Aus Warteschlange entfernen",
   "a8edc9a3b31cf829": "Aus Warteschlange entfernen?",
   "8d4ca37ef2301ae6": "mikrofon im eingabefeld",
-  "2bc039c8ae0240f0": "Mikrofon im Eingabefeld"
+  "2bc039c8ae0240f0": "Mikrofon im Eingabefeld",
+  "23da9c9c12918c95": "Speicherkarte",
+  "009d54a3c33f470b": "Speicher",
+  "f7981dbedc18efc2": "Ordnerregel",
+  "fd03102ec6315d29": "Nichts freizugeben",
+  "1255dabe27f669a2": ["Gibt jetzt ", ["size"], " frei"],
+  "2ffbf77dee005d52": ["Gibt bei wenig Speicher ", ["size"], " frei"],
+  "50215c85ae01437e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " geschütztes Element"],
+        "other": [["count"], " geschützte Elemente"]
+      }
+    ]
+  ],
+  "e9c67d4feb92dee9": "Tage inaktiv",
+  "0d131dbc0912e008": "Alter in Tagen",
+  "f013a9a8407b7f28": "Speichereinstellungen konnten nicht gespeichert werden",
+  "75a91ff114b47703": "Max. Größe",
+  "94bed3c6703544fd": "Nur bei wenig Speicher",
+  "be1e47d669ce8735": "Regel entfernen",
+  "f63e1ba340a697c0": "Regel speichern",
+  "76e2fbdd0af19a6b": [["free"], " frei"],
+  "7d8760552f1d7e72": "Keine Regel",
+  "7dc90f72387fd764": "Diese Verbindung kann keine Dateien auf diesem Rechner lesen.",
+  "dad537d19fd2b20d": [["free"], " frei von ", ["total"]],
+  "670b67d5963d0529": ["Vor ", ["age"], " geändert"],
+  "7695c1902743a5bd": "Andere Festplatten",
+  "c3360a956f788e7e": "Worktree",
+  "4c93c0a4690ad6af": "Erledigter Worktree",
+  "654fdcc8703dfbe7": "Temporär",
+  "b023429783573db3": "Projekt",
+  "f087ddf5522c10d2": "T3 Code-Daten",
+  "0cfc99983eda83fc": "Cache",
+  "4f9ad4fd2bf38ed6": "Build-Ausgaben",
+  "33892e153a3108c2": "Ordner",
+  "dbcec3b2506fb83d": "Datei",
+  "2ce4d62d19959804": "Kleinere Elemente",
+  "7da70a92ec31309b": "Nicht gescannt",
+  "602082d678f75594": "Freier Speicher",
+  "d537b520ee11d11c": "Behalten",
+  "685806776c51e93b": "Alte Elemente löschen",
+  "976c56e7b6d0b576": "Größenlimit",
+  "0672e9be34a30462": "Build-Ausgaben bereinigen",
+  "7a3dda406c5f2009": "Nie bereinigen",
+  "1163876faf069ebd": [
+    "Elemente älter als ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Tag"],
+        "other": [["count"], " Tage"]
+      }
+    ],
+    " löschen"
+  ],
+  "5c6c802a8b992842": ["Unter ", ["size"], " halten"],
+  "6224f9e8e8b5cfbe": [
+    "Seit ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Tag"],
+        "other": [["count"], " Tagen"]
+      }
+    ],
+    " ungenutzte Build-Ausgaben bereinigen"
+  ],
+  "4bca309002dd6074": [["rule"], " · bei wenig Speicher"],
+  "48c179da7ad0221e": "Neu scannen",
+  "76418824409bfd32": [["rule"], " · von ", ["folder"]],
+  "c50f8082723447cb": "Diese Verbindung kann keine Dateien auf diesem Rechner lesen.",
+  "f29de100aecdec0f": "Wird gescannt",
+  "f22575e1b1e1823b": "Max. Größe (GB)",
+  "bdccb9dc3a57382e": "Diese Verbindung kann keine Einstellungen auf diesem Rechner ändern."
 }

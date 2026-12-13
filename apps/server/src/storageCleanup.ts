@@ -61,6 +61,7 @@ import { MAX_OVERDUE_ARM_MS } from "./orchestration-v2/usageLimitRecovery.ts";
 import * as WorktreeBranchSync from "./orchestration-v2/WorktreeBranchSync.ts";
 import { forkParked } from "./serverActivation.ts";
 import * as Settings from "./serverSettings.ts";
+import * as StorageMap from "./storage/StorageMap.ts";
 import { deleteIntegratedBranch } from "./storageCleanupBranch.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import { isFilesystemRoot, managedWorktreesDirectories } from "./worktreesDirectory.ts";
@@ -121,6 +122,8 @@ const ORPHAN_WORKTREE_GRACE_MS = 60 * 60 * 1_000;
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const REPORT_ENTRY_LIMIT = 200;
 const WORKTREE_BYTES_ENTRY_LIMIT = 2_000_000;
+const SWEEP_INTERVAL_MS = 60 * 60 * 1_000;
+const LOW_SPACE_SWEEP_INTERVAL = "10 minutes";
 const isGitCommandError = Schema.is(GitCommandError);
 const errorCode = (error: PlatformError) =>
   error.cause instanceof Error && "code" in error.cause ? error.cause.code : undefined;
@@ -352,6 +355,7 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const taskFolders = yield* TaskFolders.TaskFolders;
+  const storageMap = yield* StorageMap.StorageMap;
   const orphanSizes = new Map<string, number | null>();
 
   const isWindows = yield* HostProcess.isWindows;
@@ -1507,6 +1511,17 @@ const make = Effect.gen(function* () {
       canonicalPaths.set(resolved, key);
       return key;
     });
+    const keepRulesOf = (current: ServerSettings) =>
+      current.storageCleanup.folderRules.filter((rule) => rule.action === "keep");
+    const keepRules = yield* Effect.forEach(keepRulesOf(serverSettings), (rule) =>
+      canonical(rule.path),
+    );
+    const keptByFolderRule = (paths: ReadonlyArray<string>) =>
+      paths.some((target) =>
+        keepRules.some(
+          (rule) => rule === pathKey(target) || inside(rule, target) || inside(target, rule),
+        ),
+      );
     const deletedRows = yield* sql<{ payload_json: string; workspaceRoot: string }>`
           SELECT t.payload_json, p.workspace_root AS "workspaceRoot"
           FROM orchestration_v2_projection_threads t
@@ -1649,6 +1664,7 @@ const make = Effect.gen(function* () {
             key === worktreeKey ? Effect.succeed(false) : occupies(guardedPaths, key),
           ).pipe(Effect.map((nested) => nested.length));
         if (!exists) return;
+        if (keptByFolderRule(guardedPaths)) return keep("kept by a folder rule");
         if (deleted && !settings.worktreeOnDelete) return keep("no rules apply");
         const elsewhere = yield* threadsElsewhereInFolder(liveKeys);
         if (elsewhere > 0 || (members.length > 1 && worktreeOwner(members) === undefined))
@@ -1818,6 +1834,7 @@ const make = Effect.gen(function* () {
           return (
             currentSettings.autoResumeLimitedThreads !== serverSettings.autoResumeLimitedThreads ||
             currentSettings.snoozeLimitedThreads !== serverSettings.snoozeLimitedThreads ||
+            !Equal.equals(keepRulesOf(currentSettings), keepRulesOf(serverSettings)) ||
             Object.keys(settings).some(
               (key) =>
                 current[key as keyof typeof settings] !== settings[key as keyof typeof settings],
@@ -2556,6 +2573,32 @@ const make = Effect.gen(function* () {
         ),
       );
     }
+    yield* storageMap.invalidate(
+      entries.flatMap((entry) =>
+        entry.outcome === "removed" && entry.path !== null
+          ? [{ path: entry.path, bytes: entry.bytes, items: entry.files }]
+          : [],
+      ),
+    );
+    const deletedThreadWorktrees = yield* sql<{ payload_json: string }>`
+          SELECT payload_json FROM orchestration_v2_projection_threads WHERE deleted_at IS NOT NULL
+        `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.flatMap((rows) =>
+        Effect.forEach(rows, (row) => decodeCleanupThread(row.payload_json)),
+      ),
+      Effect.map((threads) =>
+        threads.flatMap((thread) => (thread.worktreePath === null ? [] : [thread.worktreePath])),
+      ),
+      Effect.orElseSucceed(() => null),
+    );
+    entries.push(
+      ...(yield* storageMap.applyFolderRules({
+        settings: serverSettings,
+        now,
+        deletedThreadWorktrees,
+      })),
+    );
     const counts = { removed: 0, kept: 0, failed: 0 };
     let bytesFreed = 0;
     for (const entry of entries) {
@@ -2613,12 +2656,15 @@ const make = Effect.gen(function* () {
     const changes = yield* settingsService.subscribeChanges;
     const events = engine.streamDomainEvents;
     let lastSettings = yield* settingsService.getSettings.pipe(Effect.orDie);
+    let lastScheduledSweep = Number.NEGATIVE_INFINITY;
     yield* forkParked(
-      requestSweep.pipe(
-        Effect.andThen(worker.drain),
-        Effect.repeat(Schedule.spaced("1 hour")),
-        Effect.asVoid,
-      ),
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        if (now - lastScheduledSweep < SWEEP_INTERVAL_MS && !(yield* storageMap.spaceLow)) return;
+        lastScheduledSweep = now;
+        yield* requestSweep;
+        yield* worker.drain;
+      }).pipe(Effect.repeat(Schedule.spaced(LOW_SPACE_SWEEP_INTERVAL)), Effect.asVoid),
     );
     yield* forkParked(
       Stream.runForEach(changes, (settings) => {

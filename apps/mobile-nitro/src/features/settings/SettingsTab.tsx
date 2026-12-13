@@ -14,6 +14,8 @@ import { HomeScreen } from "../home/HomeScreen.tsx";
 import { IssuesScreen } from "../issues/IssuesScreen.tsx";
 import { PullRequestsScreen } from "../pull-requests/PullRequestsScreen.tsx";
 import { UsageAccountScreen } from "../usage/UsageAccountScreen.tsx";
+import { StorageRuleScreen } from "../storage/StorageRuleScreen.tsx";
+import { StorageScreen } from "../storage/StorageScreen.tsx";
 import { UsageScreen } from "../usage/UsageScreen.tsx";
 import {
   AboutScreen,
@@ -115,6 +117,16 @@ export function SettingsTab() {
         name="Environment"
         component={StandardEnvironmentScreen}
         options={{ title: m(msg("Environment")) }}
+      />
+      <SettingsStack.Screen
+        name="Storage"
+        component={StorageScreen}
+        options={{ title: m(msg("Storage")) }}
+      />
+      <SettingsStack.Screen
+        name="StorageRule"
+        component={StorageRuleScreen}
+        options={{ title: m(msg("Folder rule")) }}
       />
       <SettingsStack.Screen
         name="AddEnvironment"

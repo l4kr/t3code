@@ -6,6 +6,7 @@ import type {
 import { resolvePastedPath } from "@t3tools/shared/path";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import { useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import {
   isAtomCommandInterrupted,
@@ -341,7 +342,9 @@ function CleanupResults({
                 : entry.path?.split(/[\\/]/).findLast(Boolean)) ?? gt`Worktrees`)
             : entry.kind === "logs"
               ? gt`Rotated logs`
-              : gt`Browser artifacts`;
+              : entry.kind === "folder"
+                ? (entry.path ?? "")
+                : gt`Browser artifacts`;
         return (
           <SettingsRow
             key={`${entry.path ?? entry.kind}:${entry.threadId ?? index}`}
@@ -475,6 +478,7 @@ function CleanupSection() {
     return (
       settings.storageCleanup.browserArtifactsAfterDays !== null ||
       settings.storageCleanup.logsAfterDays !== null ||
+      settings.storageCleanup.folderRules.some((rule) => rule.action !== "keep") ||
       enabled(resolveWorktreeCleanup(settings, null)) ||
       Object.values(settings.projectSettingsOverrides).some(
         (override) =>
@@ -897,6 +901,7 @@ export function WorktreeCleanupSection() {
 /** Retention for logs and captures, and the manual cleanup run, which covers worktrees too. */
 export function StorageCleanupSections() {
   const gt = useGT();
+  const navigate = useNavigate();
   const { scope, connectedEnvironments, targets } = useSettingsScope();
   const scopedSettings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -949,6 +954,25 @@ export function StorageCleanupSections() {
   // Machines report their databases after the page renders, so the notice goes last to push nothing down.
   return (
     <>
+      <SettingsSection id="storage-map" title={gt`Disk space`}>
+        <SettingsRow
+          title={gt`Storage map`}
+          control={
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                void navigate({
+                  to: "/storage",
+                  search: scope.kind === "environment" ? { environment: scope.environmentId } : {},
+                })
+              }
+            >
+              <T>Open</T>
+            </Button>
+          }
+        />
+      </SettingsSection>
       <SettingsSection id="storage-artifacts" title={gt`Artifacts and logs`}>
         <AnimatedHeight>
           <SettingsRow

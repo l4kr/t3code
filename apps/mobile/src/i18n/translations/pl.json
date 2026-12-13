@@ -15271,5 +15271,87 @@
   "c868b348e6b2f4b0": "Usuń z kolejki",
   "a8edc9a3b31cf829": "Usuń z kolejki?",
   "8d4ca37ef2301ae6": "mikrofon w kompozytorze",
-  "2bc039c8ae0240f0": "Mikrofon w kompozytorze"
+  "2bc039c8ae0240f0": "Mikrofon w kompozytorze",
+  "23da9c9c12918c95": "Mapa pamięci",
+  "009d54a3c33f470b": "Pamięć",
+  "f7981dbedc18efc2": "Reguła folderu",
+  "fd03102ec6315d29": "Nic do zwolnienia",
+  "1255dabe27f669a2": ["Zwolni teraz ", ["size"]],
+  "2ffbf77dee005d52": ["Zwolni ", ["size"], ", gdy brakuje miejsca"],
+  "50215c85ae01437e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " chroniony element"],
+        "few": [["count"], " chronione elementy"],
+        "many": [["count"], " chronionych elementów"],
+        "other": [["count"], " chronionego elementu"]
+      }
+    ]
+  ],
+  "e9c67d4feb92dee9": "Dni bezczynności",
+  "0d131dbc0912e008": "Wiek w dniach",
+  "f013a9a8407b7f28": "Nie udało się zapisać ustawień pamięci",
+  "75a91ff114b47703": "Maks. rozmiar",
+  "94bed3c6703544fd": "Tylko gdy brakuje miejsca",
+  "be1e47d669ce8735": "Usuń regułę",
+  "f63e1ba340a697c0": "Zapisz regułę",
+  "76e2fbdd0af19a6b": [["free"], " wolne"],
+  "7d8760552f1d7e72": "Brak reguły",
+  "7dc90f72387fd764": "To połączenie nie może odczytać plików na tym komputerze.",
+  "dad537d19fd2b20d": [["free"], " wolne z ", ["total"]],
+  "670b67d5963d0529": ["Zmieniono ", ["age"], " temu"],
+  "7695c1902743a5bd": "Inne dyski",
+  "c3360a956f788e7e": "Worktree",
+  "4c93c0a4690ad6af": "Dokończone worktree",
+  "654fdcc8703dfbe7": "Robocze",
+  "b023429783573db3": "Projekt",
+  "f087ddf5522c10d2": "Dane T3 Code",
+  "0cfc99983eda83fc": "Pamięć podręczna",
+  "4f9ad4fd2bf38ed6": "Pliki kompilacji",
+  "33892e153a3108c2": "Folder",
+  "dbcec3b2506fb83d": "Plik",
+  "2ce4d62d19959804": "Mniejsze elementy",
+  "7da70a92ec31309b": "Niezeskanowane",
+  "602082d678f75594": "Wolne miejsce",
+  "d537b520ee11d11c": "Zachowaj",
+  "685806776c51e93b": "Usuwaj stare elementy",
+  "976c56e7b6d0b576": "Limit rozmiaru",
+  "0672e9be34a30462": "Przycinaj pliki kompilacji",
+  "7a3dda406c5f2009": "Nigdy nie czyść",
+  "1163876faf069ebd": [
+    "Usuwaj elementy starsze niż ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dzień"],
+        "few": [["count"], " dni"],
+        "many": [["count"], " dni"],
+        "other": [["count"], " dnia"]
+      }
+    ]
+  ],
+  "5c6c802a8b992842": ["Utrzymuj poniżej ", ["size"]],
+  "6224f9e8e8b5cfbe": [
+    "Przycinaj pliki kompilacji nieużywane przez ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dzień"],
+        "few": [["count"], " dni"],
+        "many": [["count"], " dni"],
+        "other": [["count"], " dnia"]
+      }
+    ]
+  ],
+  "4bca309002dd6074": [["rule"], " · gdy brakuje miejsca"],
+  "48c179da7ad0221e": "Skanuj ponownie",
+  "76418824409bfd32": [["rule"], " · z ", ["folder"]],
+  "c50f8082723447cb": "To połączenie nie może odczytać plików na tym komputerze.",
+  "f29de100aecdec0f": "Skanowanie",
+  "f22575e1b1e1823b": "Maks. rozmiar (GB)",
+  "bdccb9dc3a57382e": "To połączenie nie może zmieniać ustawień na tym komputerze."
 }

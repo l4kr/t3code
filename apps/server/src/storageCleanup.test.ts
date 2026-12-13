@@ -26,6 +26,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "./config.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
+import * as StorageMap from "./storage/StorageMap.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
@@ -370,6 +371,11 @@ const cleanupFixture = (
     let events: Stream.Stream<OrchestrationV2DomainEvent> = Stream.empty;
     const activated = yield* Deferred.make<void>();
     const context = yield* Layer.build(StorageCleanup.layer).pipe(
+      Effect.provideService(StorageMap.StorageMap, {
+        applyFolderRules: () => Effect.succeed([]),
+        invalidate: () => Effect.void,
+        spaceLow: Effect.succeed(false),
+      } as unknown as StorageMap.StorageMap["Service"]),
       Effect.provideService(GitVcsDriver.GitVcsDriver, {
         ...git,
         execute: (input) =>
@@ -2442,6 +2448,46 @@ describe("storage cleanup reports and local file policies", () => {
           ],
         });
         expect(yield* fixture.fs.exists(fixture.worktree)).toBe(false);
+      }),
+    ),
+  );
+  it.effect.each([
+    {
+      name: "around it",
+      keep: (fixture: { readonly config: { readonly worktreesDir: string } }, _: string) =>
+        fixture.config.worktreesDir,
+    },
+    { name: "inside it", keep: (_: unknown, worktree: string) => `${worktree}/important` },
+  ])("keeps an eligible worktree with a keep folder rule $name", ({ keep }) =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const fixture = yield* cleanupFixture();
+        yield* fixture.fs.makeDirectory(`${fixture.worktree}/important`, { recursive: true });
+        fixture.setThreads([
+          shell({ branch: "feature", worktreePath: fixture.worktree, archivedAt: at(-DAY_MS) }),
+        ]);
+        fixture.setSettings({
+          storageCleanup: {
+            ...DEFAULT_SERVER_SETTINGS.storageCleanup,
+            worktreeAfterDays: 8,
+            folderRules: [
+              {
+                id: "keep-worktrees",
+                path: keep(fixture, fixture.worktree),
+                action: "keep",
+                days: null,
+                maxBytes: null,
+                onlyWhenLow: false,
+              },
+            ],
+          },
+        });
+        const report = yield* fixture.service.runNow;
+        expect(report.entries).toMatchObject([
+          { path: fixture.worktree, outcome: "kept", reason: "Kept by a folder rule" },
+        ]);
+        expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
       }),
     ),
   );

@@ -14180,5 +14180,81 @@
   "c868b348e6b2f4b0": "Quitar de la cola",
   "a8edc9a3b31cf829": "¿Quitar de la cola?",
   "8d4ca37ef2301ae6": "micrófono en el cuadro de mensaje",
-  "2bc039c8ae0240f0": "Micrófono en el cuadro de mensaje"
+  "2bc039c8ae0240f0": "Micrófono en el cuadro de mensaje",
+  "23da9c9c12918c95": "Mapa de almacenamiento",
+  "009d54a3c33f470b": "Almacenamiento",
+  "f7981dbedc18efc2": "Regla de carpeta",
+  "fd03102ec6315d29": "Nada que liberar",
+  "1255dabe27f669a2": ["Libera ", ["size"], " ahora"],
+  "2ffbf77dee005d52": ["Libera ", ["size"], " cuando quede poco espacio"],
+  "50215c85ae01437e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " elemento protegido"],
+        "other": [["count"], " elementos protegidos"]
+      }
+    ]
+  ],
+  "e9c67d4feb92dee9": "Días inactivo",
+  "0d131dbc0912e008": "Antigüedad en días",
+  "f013a9a8407b7f28": "No se pudieron guardar los ajustes de almacenamiento",
+  "75a91ff114b47703": "Tamaño máx.",
+  "94bed3c6703544fd": "Solo cuando quede poco espacio",
+  "be1e47d669ce8735": "Quitar regla",
+  "f63e1ba340a697c0": "Guardar regla",
+  "76e2fbdd0af19a6b": [["free"], " libres"],
+  "7d8760552f1d7e72": "Sin regla",
+  "7dc90f72387fd764": "Esta conexión no puede leer archivos en esta máquina.",
+  "dad537d19fd2b20d": [["free"], " libres de ", ["total"]],
+  "670b67d5963d0529": ["Modificado hace ", ["age"]],
+  "7695c1902743a5bd": "Otros discos",
+  "c3360a956f788e7e": "Worktree",
+  "4c93c0a4690ad6af": "Worktree resuelto",
+  "654fdcc8703dfbe7": "Borrador",
+  "b023429783573db3": "Proyecto",
+  "f087ddf5522c10d2": "Datos de T3 Code",
+  "0cfc99983eda83fc": "Caché",
+  "4f9ad4fd2bf38ed6": "Salida de compilación",
+  "33892e153a3108c2": "Carpeta",
+  "dbcec3b2506fb83d": "Archivo",
+  "2ce4d62d19959804": "Elementos más pequeños",
+  "7da70a92ec31309b": "Sin escanear",
+  "602082d678f75594": "Espacio libre",
+  "d537b520ee11d11c": "Conservar",
+  "685806776c51e93b": "Eliminar elementos antiguos",
+  "976c56e7b6d0b576": "Límite de tamaño",
+  "0672e9be34a30462": "Recortar salida de compilación",
+  "7a3dda406c5f2009": "Nunca limpiar",
+  "1163876faf069ebd": [
+    "Eliminar elementos de más de ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " día"],
+        "other": [["count"], " días"]
+      }
+    ]
+  ],
+  "5c6c802a8b992842": ["Mantener por debajo de ", ["size"]],
+  "6224f9e8e8b5cfbe": [
+    "Recortar salida de compilación inactiva ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " día"],
+        "other": [["count"], " días"]
+      }
+    ]
+  ],
+  "4bca309002dd6074": [["rule"], " · cuando quede poco espacio"],
+  "48c179da7ad0221e": "Volver a escanear",
+  "76418824409bfd32": [["rule"], " · de ", ["folder"]],
+  "c50f8082723447cb": "Esta conexión no puede leer archivos en esta máquina.",
+  "f29de100aecdec0f": "Escaneando",
+  "f22575e1b1e1823b": "Tamaño máx. (GB)",
+  "bdccb9dc3a57382e": "Esta conexión no puede cambiar los ajustes en esta máquina."
 }

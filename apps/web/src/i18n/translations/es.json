@@ -6701,6 +6701,7 @@
   "c239ef746faef305": "Usar T3 Code en otra app (MCP)",
   "c4a57796810f295b": "Abrir flujos de trabajo",
   "cb786d50180baabf": "Abrir uso",
+  "37b1a8171746118b": "Abrir almacenamiento",
   "43bf8f748f083289": "Enfocar la siguiente área de trabajo",
   "b67bb846c01caafa": "Enfocar el área de trabajo anterior",
   "534ca1f3a56c84db": "Abrir ajustes",
@@ -20363,6 +20364,8 @@
   "1076a32182269155": "Conserva las ediciones y los archivos sin seguimiento. Elimina los archivos ignorados, incluido .env.",
   "574584b1cd0a6a88": "Conservar los worktrees con cambios locales",
   "4c9d23857ae8ff93": "Artefactos y registros",
+  "db5125e5c8edcbc1": "Espacio en disco",
+  "23da9c9c12918c95": "Mapa de almacenamiento",
   "e065d797ff57c64b": "Eliminar artefactos antiguos del navegador",
   "bd4222786f070821": "Elimina las capturas del navegador guardadas tras este número de días. Los enlaces a capturas antiguas dejarán de abrirse.",
   "2c7c50c2fa083703": "Eliminar registros rotados antiguos",
@@ -20382,6 +20385,7 @@
   "a899361f5deb3476": "Cualquier archivo local",
   "8c92f29a2b29adb5": "Cambios sin commit",
   "deb572d6e83f3818": "Archivos con seguimiento editados",
+  "115c69de3202f664": "Abrir",
   "d359c0e820b71a1f": "Endpoint de trazas",
   "e3c9ceb7fbf1f7e7": "Endpoint de métricas",
   "92331a279d905231": "Endpoint de registros",
@@ -21527,6 +21531,7 @@
   "56975a06e61a31a0": "GPU",
   "0d2a85d48239cedd": "Hilo desconocido",
   "5ebee7f5891d17cb": "Todos los procesos",
+  "0acf5dd39903e9e0": "Mapa de almacenamiento",
   "7737f15cc36390b8": ", te necesita",
   "47b0ec14afc8d78e": ", con errores",
   "d65c42826207b5ea": ", terminado",
@@ -22061,6 +22066,86 @@
     " desde el botón de actualizar."
   ],
   "9e415f0ae5ad30e1": "Actualización del proveedor interrumpida",
+  "7d8760552f1d7e72": "Sin regla",
+  "d537b520ee11d11c": "Conservar",
+  "685806776c51e93b": "Eliminar elementos antiguos",
+  "976c56e7b6d0b576": "Límite de tamaño",
+  "0672e9be34a30462": "Recortar salida de compilación",
+  "7a3dda406c5f2009": "Nunca limpiar",
+  "1163876faf069ebd": [
+    "Eliminar elementos de más de ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " día"],
+        "other": [["count"], " días"]
+      }
+    ]
+  ],
+  "5c6c802a8b992842": ["Mantener por debajo de ", ["size"]],
+  "6224f9e8e8b5cfbe": [
+    "Recortar salida de compilación inactiva ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " día"],
+        "other": [["count"], " días"]
+      }
+    ]
+  ],
+  "4bca309002dd6074": [["rule"], " · cuando quede poco espacio"],
+  "fd03102ec6315d29": "Nada que liberar",
+  "1255dabe27f669a2": ["Libera ", ["size"], " ahora"],
+  "2ffbf77dee005d52": ["Libera ", ["size"], " cuando quede poco espacio"],
+  "50215c85ae01437e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " elemento protegido"],
+        "other": [["count"], " elementos protegidos"]
+      }
+    ]
+  ],
+  "e9c67d4feb92dee9": "Días inactivo",
+  "0d131dbc0912e008": "Antigüedad en días",
+  "f7981dbedc18efc2": "Regla de carpeta",
+  "f22575e1b1e1823b": "Tamaño máx. (GB)",
+  "1cb0693c10e8b773": ["Modificado ", ["age"]],
+  "8bd021fd02f5e35c": "Tamaño máx. (GB)",
+  "130fb7b57f5f15df": "Solo cuando quede poco espacio",
+  "22011b8feec185fe": "Quitar regla",
+  "51829d20001814fb": "Guardar regla",
+  "76e2fbdd0af19a6b": [["free"], " libres"],
+  "9898d70a14ff9df3": "Poco espacio por debajo de (%)",
+  "f013a9a8407b7f28": "No se pudieron guardar los ajustes de almacenamiento",
+  "009d54a3c33f470b": "Almacenamiento",
+  "ecafe3c0f57a1847": "Ruta de navegación de almacenamiento",
+  "4a60f0faf05b4ef1": "Máquina",
+  "21c0c93cc34f8003": "Vista de almacenamiento",
+  "8b9a39a233072202": "Mapa",
+  "7147fb8fe22b0517": "Reglas de carpeta",
+  "48c179da7ad0221e": "Volver a escanear",
+  "dacb7811bcbaa386": "Poco espacio por debajo de (%)",
+  "b5b4c10a447412d4": "No hay reglas de carpeta",
+  "c50f8082723447cb": "Esta conexión no puede leer archivos en esta máquina.",
+  "f29de100aecdec0f": "Escaneando",
+  "0b1c25913a24f66d": "Almacenamiento",
+  "08fb2b1463f5f0a4": "Conecta una máquina para ver su almacenamiento.",
+  "c3360a956f788e7e": "Worktree",
+  "4c93c0a4690ad6af": "Worktree resuelto",
+  "654fdcc8703dfbe7": "Borrador",
+  "b023429783573db3": "Proyecto",
+  "f087ddf5522c10d2": "Datos de T3 Code",
+  "0cfc99983eda83fc": "Caché",
+  "4f9ad4fd2bf38ed6": "Salida de compilación",
+  "33892e153a3108c2": "Carpeta",
+  "dbcec3b2506fb83d": "Archivo",
+  "2ce4d62d19959804": "Elementos más pequeños",
+  "7da70a92ec31309b": "Sin escanear",
+  "602082d678f75594": "Espacio libre",
   "aed147971ae54e39": "No se pudo copiar",
   "6f1987ad33d55517": ["Saturación y brillo de ", ["label"]],
   "7370efcc114209eb": ["Saturación de ", ["label"]],
@@ -22613,7 +22698,6 @@
   "e5f0a740f34abf81": "abrir ejecución",
   "b64bad46b0393fcc": "leer la ejecución",
   "8779da9f65deb1b4": "filtrar",
-  "115c69de3202f664": "Abrir",
   "a7cada74ffde72c4": [
     [
       "count",
@@ -23459,5 +23543,6 @@
   "a9de1f058a7e1f55": ["Salida: ", ["tokens"]],
   "2bc039c8ae0240f0": "Micrófono en el cuadro de mensaje",
   "8270df5e1615d6cd": "voz habla dictado micrófono micro botón ocultar mostrar",
-  "b949fc70f7380083": "El atajo de dictado funciona de todos modos."
+  "b949fc70f7380083": "El atajo de dictado funciona de todos modos.",
+  "d19efb6487177c0e": "Abrir mapa de almacenamiento"
 }

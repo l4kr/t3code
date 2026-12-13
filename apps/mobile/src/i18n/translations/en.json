@@ -13953,5 +13953,81 @@
   "c868b348e6b2f4b0": "Remove from queue",
   "a8edc9a3b31cf829": "Remove from queue?",
   "8d4ca37ef2301ae6": "microphone in composer",
-  "2bc039c8ae0240f0": "Microphone in composer"
+  "2bc039c8ae0240f0": "Microphone in composer",
+  "23da9c9c12918c95": "Storage map",
+  "009d54a3c33f470b": "Storage",
+  "f7981dbedc18efc2": "Folder rule",
+  "fd03102ec6315d29": "Nothing to free",
+  "1255dabe27f669a2": ["Frees ", ["size"], " now"],
+  "2ffbf77dee005d52": ["Frees ", ["size"], " when space is low"],
+  "50215c85ae01437e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " protected item"],
+        "other": [["count"], " protected items"]
+      }
+    ]
+  ],
+  "e9c67d4feb92dee9": "Days idle",
+  "0d131dbc0912e008": "Days old",
+  "f013a9a8407b7f28": "Could not save storage settings",
+  "75a91ff114b47703": "Max size",
+  "94bed3c6703544fd": "Only when space is low",
+  "be1e47d669ce8735": "Remove rule",
+  "f63e1ba340a697c0": "Save rule",
+  "76e2fbdd0af19a6b": [["free"], " free"],
+  "7d8760552f1d7e72": "No rule",
+  "7dc90f72387fd764": "This connection cannot read files on this machine.",
+  "dad537d19fd2b20d": [["free"], " free of ", ["total"]],
+  "670b67d5963d0529": ["Changed ", ["age"], " ago"],
+  "7695c1902743a5bd": "Other disks",
+  "c3360a956f788e7e": "Worktree",
+  "4c93c0a4690ad6af": "Settled worktree",
+  "654fdcc8703dfbe7": "Scratch",
+  "b023429783573db3": "Project",
+  "f087ddf5522c10d2": "T3 Code data",
+  "0cfc99983eda83fc": "Cache",
+  "4f9ad4fd2bf38ed6": "Build output",
+  "33892e153a3108c2": "Folder",
+  "dbcec3b2506fb83d": "File",
+  "2ce4d62d19959804": "Smaller items",
+  "7da70a92ec31309b": "Not scanned",
+  "602082d678f75594": "Free space",
+  "d537b520ee11d11c": "Keep",
+  "685806776c51e93b": "Delete old items",
+  "976c56e7b6d0b576": "Size cap",
+  "0672e9be34a30462": "Trim build output",
+  "7a3dda406c5f2009": "Never clean",
+  "1163876faf069ebd": [
+    "Delete items older than ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " day"],
+        "other": [["count"], " days"]
+      }
+    ]
+  ],
+  "5c6c802a8b992842": ["Keep under ", ["size"]],
+  "6224f9e8e8b5cfbe": [
+    "Trim build output idle ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " day"],
+        "other": [["count"], " days"]
+      }
+    ]
+  ],
+  "4bca309002dd6074": [["rule"], " · when space is low"],
+  "48c179da7ad0221e": "Rescan",
+  "76418824409bfd32": [["rule"], " · from ", ["folder"]],
+  "c50f8082723447cb": "This connection cannot read files on this machine.",
+  "f29de100aecdec0f": "Scanning",
+  "f22575e1b1e1823b": "Max size (GB)",
+  "bdccb9dc3a57382e": "This connection cannot change settings on this machine."
 }

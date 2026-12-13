@@ -14034,5 +14034,81 @@
   "c868b348e6b2f4b0": "Ta bort från kön",
   "a8edc9a3b31cf829": "Ta bort från kön?",
   "8d4ca37ef2301ae6": "mikrofon i inmatningsfältet",
-  "2bc039c8ae0240f0": "Mikrofon i inmatningsfältet"
+  "2bc039c8ae0240f0": "Mikrofon i inmatningsfältet",
+  "23da9c9c12918c95": "Lagringskarta",
+  "009d54a3c33f470b": "Lagring",
+  "f7981dbedc18efc2": "Mappregel",
+  "fd03102ec6315d29": "Inget att frigöra",
+  "1255dabe27f669a2": ["Frigör ", ["size"], " nu"],
+  "2ffbf77dee005d52": ["Frigör ", ["size"], " när utrymmet är lågt"],
+  "50215c85ae01437e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " skyddat objekt"],
+        "other": [["count"], " skyddade objekt"]
+      }
+    ]
+  ],
+  "e9c67d4feb92dee9": "Dagar inaktiv",
+  "0d131dbc0912e008": "Ålder i dagar",
+  "f013a9a8407b7f28": "Kunde inte spara lagringsinställningar",
+  "75a91ff114b47703": "Maxstorlek",
+  "94bed3c6703544fd": "Endast när utrymmet är lågt",
+  "be1e47d669ce8735": "Ta bort regel",
+  "f63e1ba340a697c0": "Spara regel",
+  "76e2fbdd0af19a6b": [["free"], " ledigt"],
+  "7d8760552f1d7e72": "Ingen regel",
+  "7dc90f72387fd764": "Den här anslutningen kan inte läsa filer på den här datorn.",
+  "dad537d19fd2b20d": [["free"], " ledigt av ", ["total"]],
+  "670b67d5963d0529": ["Ändrad för ", ["age"], " sedan"],
+  "7695c1902743a5bd": "Andra diskar",
+  "c3360a956f788e7e": "Worktree",
+  "4c93c0a4690ad6af": "Klar worktree",
+  "654fdcc8703dfbe7": "Tillfälliga",
+  "b023429783573db3": "Projekt",
+  "f087ddf5522c10d2": "T3 Code-data",
+  "0cfc99983eda83fc": "Cache",
+  "4f9ad4fd2bf38ed6": "Byggutdata",
+  "33892e153a3108c2": "Mapp",
+  "dbcec3b2506fb83d": "Fil",
+  "2ce4d62d19959804": "Mindre objekt",
+  "7da70a92ec31309b": "Inte skannad",
+  "602082d678f75594": "Ledigt utrymme",
+  "d537b520ee11d11c": "Behåll",
+  "685806776c51e93b": "Ta bort gamla objekt",
+  "976c56e7b6d0b576": "Storleksgräns",
+  "0672e9be34a30462": "Rensa byggutdata",
+  "7a3dda406c5f2009": "Rensa aldrig",
+  "1163876faf069ebd": [
+    "Ta bort objekt äldre än ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dag"],
+        "other": [["count"], " dagar"]
+      }
+    ]
+  ],
+  "5c6c802a8b992842": ["Håll under ", ["size"]],
+  "6224f9e8e8b5cfbe": [
+    "Rensa byggutdata inaktiv i ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dag"],
+        "other": [["count"], " dagar"]
+      }
+    ]
+  ],
+  "4bca309002dd6074": [["rule"], " · när utrymmet är lågt"],
+  "48c179da7ad0221e": "Skanna igen",
+  "76418824409bfd32": [["rule"], " · från ", ["folder"]],
+  "c50f8082723447cb": "Den här anslutningen kan inte läsa filer på den här datorn.",
+  "f29de100aecdec0f": "Skannar",
+  "f22575e1b1e1823b": "Maxstorlek (GB)",
+  "bdccb9dc3a57382e": "Den här anslutningen kan inte ändra inställningar på den här datorn."
 }

@@ -2,6 +2,7 @@ export interface NumberFieldProps {
   readonly label: string;
   readonly min: number;
   readonly max: number;
+  readonly step?: number;
   readonly formatValue?: (value: number) => string;
   readonly value: number;
   readonly onValueChange: (value: number) => void;

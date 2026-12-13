@@ -311,6 +311,8 @@ export type SettingsRoutes = {
   Settings: undefined;
   Environments: undefined;
   Environment: { readonly environmentId: EnvironmentId };
+  Storage: { readonly environmentId: EnvironmentId; readonly path: string | null };
+  StorageRule: { readonly environmentId: EnvironmentId; readonly path: string };
   /** `pairingUrl` (from a pairing link) fills in the address and code. */
   AddEnvironment: { readonly pairingUrl?: string; readonly mode?: "direct" } | undefined;
   Notifications: undefined;

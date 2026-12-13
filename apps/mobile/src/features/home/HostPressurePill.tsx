@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   canHideHostPressureUntilClear,
@@ -34,6 +35,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { hostPressureAgentUsage } from "./hostPressureAgentUsage";
 
 type GT = ReturnType<typeof useGT>;
+type OpenStorage = (environmentId: EnvironmentId) => void;
 export type OpenThread = (target: {
   readonly environmentId: string;
   readonly threadId: string;
@@ -57,6 +59,7 @@ export function HostPressurePill(props: {
   readonly onCollapsedHeightChange: (height: number) => void;
 }) {
   const gt = useGT();
+  const navigation = useNavigation();
   const configs = useServerConfigs();
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const preferences = useAtomValue(mobilePreferencesAtom);
@@ -128,6 +131,10 @@ export function HostPressurePill(props: {
           setExpanded(false);
           props.onOpenThread(target);
         }}
+        onOpenStorage={(environmentId) => {
+          setExpanded(false);
+          navigation.dispatch(StackActions.push("SettingsStorage", { environmentId, path: null }));
+        }}
       />
     </Toast>
   );
@@ -139,6 +146,7 @@ function Details(props: {
   readonly canHideUntilClear: boolean;
   readonly onHide: (choice: HostPressureHide) => void;
   readonly onOpenThread: OpenThread;
+  readonly onOpenStorage: OpenStorage;
 }) {
   const gt = useGT();
   const { height } = useWindowDimensions();
@@ -148,12 +156,17 @@ function Details(props: {
       {/* Several machines can outgrow the screen; the pill stays clear of the header. */}
       <ScrollView style={{ maxHeight: height * 0.45 }} contentContainerClassName="gap-3">
         {only === null ? (
-          <MachinesDetails strained={props.strained} onOpenThread={props.onOpenThread} />
+          <MachinesDetails
+            strained={props.strained}
+            onOpenThread={props.onOpenThread}
+            onOpenStorage={props.onOpenStorage}
+          />
         ) : (
           <SingleMachineDetails
             entry={only}
             machineName={props.machineName}
             onOpenThread={props.onOpenThread}
+            onOpenStorage={props.onOpenStorage}
           />
         )}
       </ScrollView>
@@ -168,6 +181,22 @@ function Details(props: {
         <HideOption label={gt`Tomorrow`} onPress={() => props.onHide("tomorrow")} />
       </View>
     </View>
+  );
+}
+
+function StorageMapLink(props: { readonly onPress: () => void }) {
+  const gt = useGT();
+  return (
+    <Pressable
+      accessibilityRole="link"
+      hitSlop={8}
+      onPress={props.onPress}
+      className="self-start active:opacity-70"
+    >
+      <AppText textRole="footnote" className="font-t3-medium text-primary-text">
+        {gt`Storage map`}
+      </AppText>
+    </Pressable>
   );
 }
 
@@ -240,6 +269,7 @@ function SingleMachineDetails(props: {
   readonly entry: Strained;
   readonly machineName: string | null;
   readonly onOpenThread: OpenThread;
+  readonly onOpenStorage: OpenStorage;
 }) {
   const gt = useGT();
   const { pressure } = props.entry;
@@ -255,6 +285,9 @@ function SingleMachineDetails(props: {
           <AppText textRole="footnote" className="text-foreground-muted">
             {kindExplanation(gt, kind, pressure)}
           </AppText>
+          {kind === "disk" ? (
+            <StorageMapLink onPress={() => props.onOpenStorage(props.entry.environmentId)} />
+          ) : null}
         </View>
       ))}
       <AgentRows entry={props.entry} onOpenThread={props.onOpenThread} />
@@ -266,6 +299,7 @@ function SingleMachineDetails(props: {
 function MachinesDetails(props: {
   readonly strained: ReadonlyArray<Strained>;
   readonly onOpenThread: OpenThread;
+  readonly onOpenStorage: OpenStorage;
 }) {
   const gt = useGT();
   const kinds = HOST_PRESSURE_KINDS.filter((kind) =>
@@ -297,6 +331,9 @@ function MachinesDetails(props: {
               </AppText>
             ) : null}
           </View>
+          {entry.kinds.includes("disk") ? (
+            <StorageMapLink onPress={() => props.onOpenStorage(entry.environmentId)} />
+          ) : null}
           <AgentRows entry={entry} onOpenThread={props.onOpenThread} />
         </View>
       ))}

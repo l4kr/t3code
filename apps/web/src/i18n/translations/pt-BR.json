@@ -6708,6 +6708,7 @@
   "c239ef746faef305": "Usar o T3 Code em outro app (MCP)",
   "c4a57796810f295b": "Abrir workflows",
   "cb786d50180baabf": "Abrir uso",
+  "37b1a8171746118b": "Abrir armazenamento",
   "43bf8f748f083289": "Focar a próxima área do workspace",
   "b67bb846c01caafa": "Focar a área anterior do workspace",
   "534ca1f3a56c84db": "Abrir configurações",
@@ -20392,6 +20393,8 @@
   "1076a32182269155": "Mantém edições e arquivos não rastreados. Exclui arquivos ignorados, incluindo .env.",
   "574584b1cd0a6a88": "Manter worktrees com alterações locais",
   "4c9d23857ae8ff93": "Artefatos e logs",
+  "db5125e5c8edcbc1": "Espaço em disco",
+  "23da9c9c12918c95": "Mapa de armazenamento",
   "e065d797ff57c64b": "Excluir artefatos antigos do navegador",
   "bd4222786f070821": "Exclui as capturas do navegador salvas após esta quantidade de dias. Links de capturas mais antigas deixarão de abrir.",
   "2c7c50c2fa083703": "Excluir logs rotacionados antigos",
@@ -20411,6 +20414,7 @@
   "a899361f5deb3476": "Quaisquer arquivos locais",
   "8c92f29a2b29adb5": "Alterações sem commit",
   "deb572d6e83f3818": "Arquivos rastreados editados",
+  "115c69de3202f664": "Abrir",
   "d359c0e820b71a1f": "Endpoint de traces",
   "e3c9ceb7fbf1f7e7": "Endpoint de métricas",
   "92331a279d905231": "Endpoint de logs",
@@ -21555,6 +21559,7 @@
   "56975a06e61a31a0": "GPU",
   "0d2a85d48239cedd": "Conversa desconhecida",
   "5ebee7f5891d17cb": "Todos os processos",
+  "0acf5dd39903e9e0": "Mapa de armazenamento",
   "7737f15cc36390b8": ", precisa de você",
   "47b0ec14afc8d78e": ", falhou",
   "d65c42826207b5ea": ", pronto",
@@ -22091,6 +22096,86 @@
     " novamente pelo botão de atualização."
   ],
   "9e415f0ae5ad30e1": "Atualização do provedor interrompida",
+  "7d8760552f1d7e72": "Sem regra",
+  "d537b520ee11d11c": "Manter",
+  "685806776c51e93b": "Excluir itens antigos",
+  "976c56e7b6d0b576": "Limite de tamanho",
+  "0672e9be34a30462": "Limpar saídas de build",
+  "7a3dda406c5f2009": "Nunca limpar",
+  "1163876faf069ebd": [
+    "Excluir itens com mais de ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dia"],
+        "other": [["count"], " dias"]
+      }
+    ]
+  ],
+  "5c6c802a8b992842": ["Manter abaixo de ", ["size"]],
+  "6224f9e8e8b5cfbe": [
+    "Limpar saídas de build inativas há ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dia"],
+        "other": [["count"], " dias"]
+      }
+    ]
+  ],
+  "4bca309002dd6074": [["rule"], " · quando o espaço estiver baixo"],
+  "fd03102ec6315d29": "Nada a liberar",
+  "1255dabe27f669a2": ["Libera ", ["size"], " agora"],
+  "2ffbf77dee005d52": ["Libera ", ["size"], " quando o espaço estiver baixo"],
+  "50215c85ae01437e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item protegido"],
+        "other": [["count"], " itens protegidos"]
+      }
+    ]
+  ],
+  "e9c67d4feb92dee9": "Dias inativo",
+  "0d131dbc0912e008": "Dias de idade",
+  "f7981dbedc18efc2": "Regra da pasta",
+  "f22575e1b1e1823b": "Tamanho máx. (GB)",
+  "1cb0693c10e8b773": ["Alterado ", ["age"]],
+  "8bd021fd02f5e35c": "Tamanho máx. (GB)",
+  "130fb7b57f5f15df": "Somente quando o espaço estiver baixo",
+  "22011b8feec185fe": "Remover regra",
+  "51829d20001814fb": "Salvar regra",
+  "76e2fbdd0af19a6b": [["free"], " livres"],
+  "9898d70a14ff9df3": "Pouco espaço abaixo de (%)",
+  "f013a9a8407b7f28": "Não foi possível salvar as configurações de armazenamento",
+  "009d54a3c33f470b": "Armazenamento",
+  "ecafe3c0f57a1847": "Trilha de navegação do armazenamento",
+  "4a60f0faf05b4ef1": "Máquina",
+  "21c0c93cc34f8003": "Visualização de armazenamento",
+  "8b9a39a233072202": "Mapa",
+  "7147fb8fe22b0517": "Regras de pasta",
+  "48c179da7ad0221e": "Verificar novamente",
+  "dacb7811bcbaa386": "Pouco espaço abaixo de (%)",
+  "b5b4c10a447412d4": "Nenhuma regra de pasta",
+  "c50f8082723447cb": "Esta conexão não pode ler arquivos nesta máquina.",
+  "f29de100aecdec0f": "Verificando",
+  "0b1c25913a24f66d": "Armazenamento",
+  "08fb2b1463f5f0a4": "Conecte uma máquina para ver seu armazenamento.",
+  "c3360a956f788e7e": "Worktree",
+  "4c93c0a4690ad6af": "Worktree concluído",
+  "654fdcc8703dfbe7": "Rascunho",
+  "b023429783573db3": "Projeto",
+  "f087ddf5522c10d2": "Dados do T3 Code",
+  "0cfc99983eda83fc": "Cache",
+  "4f9ad4fd2bf38ed6": "Saídas de build",
+  "33892e153a3108c2": "Pasta",
+  "dbcec3b2506fb83d": "Arquivo",
+  "2ce4d62d19959804": "Itens menores",
+  "7da70a92ec31309b": "Não verificado",
+  "602082d678f75594": "Espaço livre",
   "aed147971ae54e39": "Falha ao copiar",
   "6f1987ad33d55517": ["Saturação e brilho de ", ["label"]],
   "7370efcc114209eb": ["Saturação de ", ["label"]],
@@ -22635,7 +22720,6 @@
   "e5f0a740f34abf81": "abrir execução",
   "b64bad46b0393fcc": "ler a execução",
   "8779da9f65deb1b4": "filtrar",
-  "115c69de3202f664": "Abrir",
   "a7cada74ffde72c4": [
     [
       "count",
@@ -23467,5 +23551,6 @@
   "a9de1f058a7e1f55": ["Saída: ", ["tokens"]],
   "2bc039c8ae0240f0": "Microfone no editor de mensagens",
   "8270df5e1615d6cd": "fala voz ditado microfone botão ocultar mostrar",
-  "b949fc70f7380083": "O atalho de ditado funciona de qualquer forma."
+  "b949fc70f7380083": "O atalho de ditado funciona de qualquer forma.",
+  "d19efb6487177c0e": "Abrir mapa de armazenamento"
 }

@@ -38,6 +38,7 @@ import {
   type PressureTone,
   threadUsage,
 } from "./machineActivity.logic";
+import { MachineStorageIndicator, MachineStorageSection } from "./SidebarMachineStorage";
 import {
   MachineActivityThreadControls,
   RESOURCE_ICONS,
@@ -136,6 +137,7 @@ function MachineActivityRow({
           <MemoryStickIcon className="size-3" aria-hidden />
           {formatBytes(load.memoryBytes)}
         </span>
+        <MachineStorageIndicator environmentId={environmentId} />
       </PopoverTrigger>
       <PopoverPopup side="top" align={docked ? "end" : "start"} padding="compact" width="md">
         <MachineActivityDetails
@@ -380,6 +382,7 @@ function MachineActivityDetails({
           {error !== null ? <span className="break-words text-destructive">{error}</span> : null}
         </div>
       ) : null}
+      <MachineStorageSection environmentId={environmentId} onNavigated={onClose} />
     </div>
   );
 }

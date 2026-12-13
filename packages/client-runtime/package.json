@@ -361,6 +361,10 @@
       "types": "./src/state/machineActivity.ts",
       "default": "./src/state/machineActivity.ts"
     },
+    "./state/storageMap": {
+      "types": "./src/state/storageMap.ts",
+      "default": "./src/state/storageMap.ts"
+    },
     "./state/deviceHubAccess": {
       "types": "./src/state/deviceHubAccess.ts",
       "default": "./src/state/deviceHubAccess.ts"

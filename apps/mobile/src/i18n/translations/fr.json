@@ -14221,5 +14221,81 @@
   "c868b348e6b2f4b0": "Retirer de la file d’attente",
   "a8edc9a3b31cf829": "Retirer de la file d’attente ?",
   "8d4ca37ef2301ae6": "microphone dans la zone de saisie",
-  "2bc039c8ae0240f0": "Micro dans la zone de saisie"
+  "2bc039c8ae0240f0": "Micro dans la zone de saisie",
+  "23da9c9c12918c95": "Carte du stockage",
+  "009d54a3c33f470b": "Stockage",
+  "f7981dbedc18efc2": "Règle de dossier",
+  "fd03102ec6315d29": "Rien à libérer",
+  "1255dabe27f669a2": ["Libère ", ["size"], " maintenant"],
+  "2ffbf77dee005d52": ["Libère ", ["size"], " lorsque l’espace est faible"],
+  "50215c85ae01437e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " élément protégé"],
+        "other": [["count"], " éléments protégés"]
+      }
+    ]
+  ],
+  "e9c67d4feb92dee9": "Jours d’inactivité",
+  "0d131dbc0912e008": "Âge en jours",
+  "f013a9a8407b7f28": "Impossible d’enregistrer les paramètres de stockage",
+  "75a91ff114b47703": "Taille max.",
+  "94bed3c6703544fd": "Uniquement lorsque l’espace est faible",
+  "be1e47d669ce8735": "Supprimer la règle",
+  "f63e1ba340a697c0": "Enregistrer la règle",
+  "76e2fbdd0af19a6b": [["free"], " libres"],
+  "7d8760552f1d7e72": "Aucune règle",
+  "7dc90f72387fd764": "Cette connexion ne peut pas lire les fichiers sur cette machine.",
+  "dad537d19fd2b20d": [["free"], " libres sur ", ["total"]],
+  "670b67d5963d0529": ["Modifié il y a ", ["age"]],
+  "7695c1902743a5bd": "Autres disques",
+  "c3360a956f788e7e": "Worktree",
+  "4c93c0a4690ad6af": "Worktree clos",
+  "654fdcc8703dfbe7": "Brouillon",
+  "b023429783573db3": "Projet",
+  "f087ddf5522c10d2": "Données T3 Code",
+  "0cfc99983eda83fc": "Cache",
+  "4f9ad4fd2bf38ed6": "Sorties de build",
+  "33892e153a3108c2": "Dossier",
+  "dbcec3b2506fb83d": "Fichier",
+  "2ce4d62d19959804": "Éléments plus petits",
+  "7da70a92ec31309b": "Non analysé",
+  "602082d678f75594": "Espace libre",
+  "d537b520ee11d11c": "Conserver",
+  "685806776c51e93b": "Supprimer les anciens éléments",
+  "976c56e7b6d0b576": "Limite de taille",
+  "0672e9be34a30462": "Nettoyer les sorties de build",
+  "7a3dda406c5f2009": "Ne jamais nettoyer",
+  "1163876faf069ebd": [
+    "Supprimer les éléments de plus de ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " jour"],
+        "other": [["count"], " jours"]
+      }
+    ]
+  ],
+  "5c6c802a8b992842": ["Limiter à ", ["size"]],
+  "6224f9e8e8b5cfbe": [
+    "Nettoyer les sorties de build inactives depuis ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " jour"],
+        "other": [["count"], " jours"]
+      }
+    ]
+  ],
+  "4bca309002dd6074": [["rule"], " · lorsque l’espace est faible"],
+  "48c179da7ad0221e": "Analyser de nouveau",
+  "76418824409bfd32": [["rule"], " · de ", ["folder"]],
+  "c50f8082723447cb": "Cette connexion ne peut pas lire les fichiers sur cette machine.",
+  "f29de100aecdec0f": "Analyse en cours",
+  "f22575e1b1e1823b": "Taille max. (Go)",
+  "bdccb9dc3a57382e": "Cette connexion ne peut pas modifier les paramètres sur cette machine."
 }

@@ -6749,6 +6749,7 @@
   "c239ef746faef305": "Utiliser T3 Code dans une autre app (MCP)",
   "c4a57796810f295b": "Ouvrir les workflows",
   "cb786d50180baabf": "Ouvrir l’utilisation",
+  "37b1a8171746118b": "Ouvrir le stockage",
   "43bf8f748f083289": "Activer la zone de travail suivante",
   "b67bb846c01caafa": "Activer la zone de travail précédente",
   "534ca1f3a56c84db": "Ouvrir les paramètres",
@@ -20466,6 +20467,8 @@
   "1076a32182269155": "Conserve les modifications et les fichiers non suivis. Supprime les fichiers ignorés, y compris .env.",
   "574584b1cd0a6a88": "Conserver les worktrees avec des modifications locales",
   "4c9d23857ae8ff93": "Artefacts et journaux",
+  "db5125e5c8edcbc1": "Espace disque",
+  "23da9c9c12918c95": "Carte du stockage",
   "e065d797ff57c64b": "Supprimer les anciens artefacts du navigateur",
   "bd4222786f070821": "Supprime les captures du navigateur enregistrées après ce nombre de jours. Les liens vers les anciennes captures ne s’ouvriront plus.",
   "2c7c50c2fa083703": "Supprimer les anciens journaux archivés",
@@ -20485,6 +20488,7 @@
   "a899361f5deb3476": "Tous les fichiers locaux",
   "8c92f29a2b29adb5": "Modifications non commitées",
   "deb572d6e83f3818": "Fichiers suivis modifiés",
+  "115c69de3202f664": "Ouvrir",
   "d359c0e820b71a1f": "Point de terminaison des traces",
   "e3c9ceb7fbf1f7e7": "Point de terminaison des métriques",
   "92331a279d905231": "Point de terminaison des journaux",
@@ -21647,6 +21651,7 @@
   "56975a06e61a31a0": "GPU",
   "0d2a85d48239cedd": "Fil inconnu",
   "5ebee7f5891d17cb": "Tous les processus",
+  "0acf5dd39903e9e0": "Carte du stockage",
   "7737f15cc36390b8": ", a besoin de vous",
   "47b0ec14afc8d78e": ", en échec",
   "d65c42826207b5ea": ", terminé",
@@ -22182,6 +22187,86 @@
     " depuis le bouton de mise à jour."
   ],
   "9e415f0ae5ad30e1": "Mise à jour du fournisseur interrompue",
+  "7d8760552f1d7e72": "Aucune règle",
+  "d537b520ee11d11c": "Conserver",
+  "685806776c51e93b": "Supprimer les anciens éléments",
+  "976c56e7b6d0b576": "Limite de taille",
+  "0672e9be34a30462": "Nettoyer les sorties de build",
+  "7a3dda406c5f2009": "Ne jamais nettoyer",
+  "1163876faf069ebd": [
+    "Supprimer les éléments de plus de ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " jour"],
+        "other": [["count"], " jours"]
+      }
+    ]
+  ],
+  "5c6c802a8b992842": ["Limiter à ", ["size"]],
+  "6224f9e8e8b5cfbe": [
+    "Nettoyer les sorties de build inactives depuis ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " jour"],
+        "other": [["count"], " jours"]
+      }
+    ]
+  ],
+  "4bca309002dd6074": [["rule"], " · lorsque l’espace est faible"],
+  "fd03102ec6315d29": "Rien à libérer",
+  "1255dabe27f669a2": ["Libère ", ["size"], " maintenant"],
+  "2ffbf77dee005d52": ["Libère ", ["size"], " lorsque l’espace est faible"],
+  "50215c85ae01437e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " élément protégé"],
+        "other": [["count"], " éléments protégés"]
+      }
+    ]
+  ],
+  "e9c67d4feb92dee9": "Jours d’inactivité",
+  "0d131dbc0912e008": "Âge en jours",
+  "f7981dbedc18efc2": "Règle de dossier",
+  "f22575e1b1e1823b": "Taille max. (Go)",
+  "1cb0693c10e8b773": ["Modifié ", ["age"]],
+  "8bd021fd02f5e35c": "Taille max. (Go)",
+  "130fb7b57f5f15df": "Uniquement lorsque l’espace est faible",
+  "22011b8feec185fe": "Supprimer la règle",
+  "51829d20001814fb": "Enregistrer la règle",
+  "76e2fbdd0af19a6b": [["free"], " libres"],
+  "9898d70a14ff9df3": "Espace faible sous (%)",
+  "f013a9a8407b7f28": "Impossible d’enregistrer les paramètres de stockage",
+  "009d54a3c33f470b": "Stockage",
+  "ecafe3c0f57a1847": "Fil d’Ariane du stockage",
+  "4a60f0faf05b4ef1": "Machine",
+  "21c0c93cc34f8003": "Vue du stockage",
+  "8b9a39a233072202": "Carte",
+  "7147fb8fe22b0517": "Règles de dossier",
+  "48c179da7ad0221e": "Analyser de nouveau",
+  "dacb7811bcbaa386": "Espace faible sous (%)",
+  "b5b4c10a447412d4": "Aucune règle de dossier",
+  "c50f8082723447cb": "Cette connexion ne peut pas lire les fichiers sur cette machine.",
+  "f29de100aecdec0f": "Analyse en cours",
+  "0b1c25913a24f66d": "Stockage",
+  "08fb2b1463f5f0a4": "Connectez une machine pour voir son stockage.",
+  "c3360a956f788e7e": "Worktree",
+  "4c93c0a4690ad6af": "Worktree clos",
+  "654fdcc8703dfbe7": "Brouillon",
+  "b023429783573db3": "Projet",
+  "f087ddf5522c10d2": "Données T3 Code",
+  "0cfc99983eda83fc": "Cache",
+  "4f9ad4fd2bf38ed6": "Sorties de build",
+  "33892e153a3108c2": "Dossier",
+  "dbcec3b2506fb83d": "Fichier",
+  "2ce4d62d19959804": "Éléments plus petits",
+  "7da70a92ec31309b": "Non analysé",
+  "602082d678f75594": "Espace libre",
   "aed147971ae54e39": "Échec de la copie",
   "6f1987ad33d55517": ["Saturation et luminosité de ", ["label"]],
   "7370efcc114209eb": ["Saturation de ", ["label"]],
@@ -22730,7 +22815,6 @@
   "e5f0a740f34abf81": "ouvrir l'exécution",
   "b64bad46b0393fcc": "lire l'exécution",
   "8779da9f65deb1b4": "filtrer",
-  "115c69de3202f664": "Ouvrir",
   "a7cada74ffde72c4": [
     [
       "count",
@@ -23566,5 +23650,6 @@
   "a9de1f058a7e1f55": ["Sortie : ", ["tokens"]],
   "2bc039c8ae0240f0": "Micro dans la zone de saisie",
   "8270df5e1615d6cd": "parole voix dictée micro microphone bouton masquer afficher",
-  "b949fc70f7380083": "Le raccourci de dictée fonctionne dans les deux cas."
+  "b949fc70f7380083": "Le raccourci de dictée fonctionne dans les deux cas.",
+  "d19efb6487177c0e": "Ouvrir la carte du stockage"
 }

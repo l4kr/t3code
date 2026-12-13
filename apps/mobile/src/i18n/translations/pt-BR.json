@@ -14160,5 +14160,81 @@
   "c868b348e6b2f4b0": "Remover da fila",
   "a8edc9a3b31cf829": "Remover da fila?",
   "8d4ca37ef2301ae6": "microfone no editor de mensagens",
-  "2bc039c8ae0240f0": "Microfone no editor de mensagens"
+  "2bc039c8ae0240f0": "Microfone no editor de mensagens",
+  "23da9c9c12918c95": "Mapa de armazenamento",
+  "009d54a3c33f470b": "Armazenamento",
+  "f7981dbedc18efc2": "Regra da pasta",
+  "fd03102ec6315d29": "Nada a liberar",
+  "1255dabe27f669a2": ["Libera ", ["size"], " agora"],
+  "2ffbf77dee005d52": ["Libera ", ["size"], " quando o espaço estiver baixo"],
+  "50215c85ae01437e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item protegido"],
+        "other": [["count"], " itens protegidos"]
+      }
+    ]
+  ],
+  "e9c67d4feb92dee9": "Dias inativo",
+  "0d131dbc0912e008": "Dias de idade",
+  "f013a9a8407b7f28": "Não foi possível salvar as configurações de armazenamento",
+  "75a91ff114b47703": "Tamanho máx.",
+  "94bed3c6703544fd": "Somente quando o espaço estiver baixo",
+  "be1e47d669ce8735": "Remover regra",
+  "f63e1ba340a697c0": "Salvar regra",
+  "76e2fbdd0af19a6b": [["free"], " livres"],
+  "7d8760552f1d7e72": "Sem regra",
+  "7dc90f72387fd764": "Esta conexão não pode ler arquivos nesta máquina.",
+  "dad537d19fd2b20d": [["free"], " livres de ", ["total"]],
+  "670b67d5963d0529": ["Alterado há ", ["age"]],
+  "7695c1902743a5bd": "Outros discos",
+  "c3360a956f788e7e": "Worktree",
+  "4c93c0a4690ad6af": "Worktree concluído",
+  "654fdcc8703dfbe7": "Rascunho",
+  "b023429783573db3": "Projeto",
+  "f087ddf5522c10d2": "Dados do T3 Code",
+  "0cfc99983eda83fc": "Cache",
+  "4f9ad4fd2bf38ed6": "Saídas de build",
+  "33892e153a3108c2": "Pasta",
+  "dbcec3b2506fb83d": "Arquivo",
+  "2ce4d62d19959804": "Itens menores",
+  "7da70a92ec31309b": "Não verificado",
+  "602082d678f75594": "Espaço livre",
+  "d537b520ee11d11c": "Manter",
+  "685806776c51e93b": "Excluir itens antigos",
+  "976c56e7b6d0b576": "Limite de tamanho",
+  "0672e9be34a30462": "Limpar saídas de build",
+  "7a3dda406c5f2009": "Nunca limpar",
+  "1163876faf069ebd": [
+    "Excluir itens com mais de ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dia"],
+        "other": [["count"], " dias"]
+      }
+    ]
+  ],
+  "5c6c802a8b992842": ["Manter abaixo de ", ["size"]],
+  "6224f9e8e8b5cfbe": [
+    "Limpar saídas de build inativas há ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dia"],
+        "other": [["count"], " dias"]
+      }
+    ]
+  ],
+  "4bca309002dd6074": [["rule"], " · quando o espaço estiver baixo"],
+  "48c179da7ad0221e": "Verificar novamente",
+  "76418824409bfd32": [["rule"], " · de ", ["folder"]],
+  "c50f8082723447cb": "Esta conexão não pode ler arquivos nesta máquina.",
+  "f29de100aecdec0f": "Verificando",
+  "f22575e1b1e1823b": "Tamanho máx. (GB)",
+  "bdccb9dc3a57382e": "Esta conexão não pode alterar configurações nesta máquina."
 }

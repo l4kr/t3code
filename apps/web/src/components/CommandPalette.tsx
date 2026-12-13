@@ -67,6 +67,7 @@ import {
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  HardDriveIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -2041,6 +2042,17 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "usage.open",
     run: async () => {
       await navigate({ to: "/usage" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:storage",
+    searchTerms: ["storage", "disk", "space", "free", "map", "cleanup", "folders"],
+    title: gt`Open storage`,
+    icon: <HardDriveIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/storage" });
     },
   });
 

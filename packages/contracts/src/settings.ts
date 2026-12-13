@@ -26,6 +26,11 @@ import {
   TrimmedString,
 } from "./baseSchemas.ts";
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
+import {
+  DEFAULT_STORAGE_LOW_SPACE_PERCENT,
+  StorageFolderRule,
+  StorageLowSpacePercent,
+} from "./storageMap.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
@@ -1391,7 +1396,7 @@ export function databaseReclaimMinutes(status: DatabaseStorageStatus): number {
 }
 
 export const StorageCleanupReportEntry = Schema.Struct({
-  kind: Schema.Literals(["worktree", "browser-artifacts", "logs"]),
+  kind: Schema.Literals(["worktree", "browser-artifacts", "logs", "folder"]),
   outcome: Schema.Literals(["removed", "kept", "failed"]),
   reason: Schema.String,
   path: Schema.NullOr(Schema.String),
@@ -1428,6 +1433,10 @@ export const StorageCleanupSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   logsAfterDays: StorageRetentionDays.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  folderRules: Schema.Array(StorageFolderRule).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  lowSpacePercent: StorageLowSpacePercent.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_STORAGE_LOW_SPACE_PERCENT)),
+  ),
 });
 export type StorageCleanupSettings = typeof StorageCleanupSettings.Type;
 
@@ -2228,6 +2237,8 @@ export const ServerSettingsPatch = Schema.Struct({
       worktreeUnchanged: Schema.optionalKey(Schema.Boolean),
       browserArtifactsAfterDays: Schema.optionalKey(StorageRetentionDays),
       logsAfterDays: Schema.optionalKey(StorageRetentionDays),
+      folderRules: Schema.optionalKey(Schema.Array(StorageFolderRule)),
+      lowSpacePercent: Schema.optionalKey(StorageLowSpacePercent),
     }),
   ),
   worktreesDirectory: Schema.optionalKey(TrimmedString),

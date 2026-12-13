@@ -6645,6 +6645,7 @@
   "c239ef746faef305": "Använd T3 Code i en annan app (MCP)",
   "c4a57796810f295b": "Öppna arbetsflöden",
   "cb786d50180baabf": "Öppna användning",
+  "37b1a8171746118b": "Öppna lagring",
   "43bf8f748f083289": "Fokusera nästa område i arbetsytan",
   "b67bb846c01caafa": "Fokusera föregående område i arbetsytan",
   "534ca1f3a56c84db": "Öppna inställningar",
@@ -20257,6 +20258,8 @@
   "1076a32182269155": "Behåller redigeringar och ospårade filer. Tar bort ignorerade filer, inklusive .env.",
   "574584b1cd0a6a88": "Behåll worktrees med lokala ändringar",
   "4c9d23857ae8ff93": "Artefakter och loggar",
+  "db5125e5c8edcbc1": "Diskutrymme",
+  "23da9c9c12918c95": "Lagringskarta",
   "e065d797ff57c64b": "Ta bort gamla webbläsarartefakter",
   "bd4222786f070821": "Ta bort sparade webbläsarfångster efter så här många dagar. Äldre länkar till fångster öppnas inte längre.",
   "2c7c50c2fa083703": "Ta bort gamla roterade loggar",
@@ -20276,6 +20279,7 @@
   "a899361f5deb3476": "Alla lokala filer",
   "8c92f29a2b29adb5": "Ej committade ändringar",
   "deb572d6e83f3818": "Redigerade spårade filer",
+  "115c69de3202f664": "Öppna",
   "d359c0e820b71a1f": "Slutpunkt för spårningar",
   "e3c9ceb7fbf1f7e7": "Slutpunkt för mätvärden",
   "92331a279d905231": "Slutpunkt för loggar",
@@ -21423,6 +21427,7 @@
   "56975a06e61a31a0": "GPU",
   "0d2a85d48239cedd": "Okänd tråd",
   "5ebee7f5891d17cb": "Alla processer",
+  "0acf5dd39903e9e0": "Lagringskarta",
   "7737f15cc36390b8": ", behöver dig",
   "47b0ec14afc8d78e": ", misslyckades",
   "d65c42826207b5ea": ", klar",
@@ -21952,6 +21957,86 @@
     " igen med uppdateringsknappen."
   ],
   "9e415f0ae5ad30e1": "Leverantörsuppdateringen avbröts",
+  "7d8760552f1d7e72": "Ingen regel",
+  "d537b520ee11d11c": "Behåll",
+  "685806776c51e93b": "Ta bort gamla objekt",
+  "976c56e7b6d0b576": "Storleksgräns",
+  "0672e9be34a30462": "Rensa byggutdata",
+  "7a3dda406c5f2009": "Rensa aldrig",
+  "1163876faf069ebd": [
+    "Ta bort objekt äldre än ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dag"],
+        "other": [["count"], " dagar"]
+      }
+    ]
+  ],
+  "5c6c802a8b992842": ["Håll under ", ["size"]],
+  "6224f9e8e8b5cfbe": [
+    "Rensa byggutdata inaktiv i ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dag"],
+        "other": [["count"], " dagar"]
+      }
+    ]
+  ],
+  "4bca309002dd6074": [["rule"], " · när utrymmet är lågt"],
+  "fd03102ec6315d29": "Inget att frigöra",
+  "1255dabe27f669a2": ["Frigör ", ["size"], " nu"],
+  "2ffbf77dee005d52": ["Frigör ", ["size"], " när utrymmet är lågt"],
+  "50215c85ae01437e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " skyddat objekt"],
+        "other": [["count"], " skyddade objekt"]
+      }
+    ]
+  ],
+  "e9c67d4feb92dee9": "Dagar inaktiv",
+  "0d131dbc0912e008": "Ålder i dagar",
+  "f7981dbedc18efc2": "Mappregel",
+  "f22575e1b1e1823b": "Maxstorlek (GB)",
+  "1cb0693c10e8b773": ["Ändrad ", ["age"]],
+  "8bd021fd02f5e35c": "Maxstorlek (GB)",
+  "130fb7b57f5f15df": "Endast när utrymmet är lågt",
+  "22011b8feec185fe": "Ta bort regel",
+  "51829d20001814fb": "Spara regel",
+  "76e2fbdd0af19a6b": [["free"], " ledigt"],
+  "9898d70a14ff9df3": "Lågt utrymme under (%)",
+  "f013a9a8407b7f28": "Kunde inte spara lagringsinställningar",
+  "009d54a3c33f470b": "Lagring",
+  "ecafe3c0f57a1847": "Sökväg i lagring",
+  "4a60f0faf05b4ef1": "Dator",
+  "21c0c93cc34f8003": "Lagringsvy",
+  "8b9a39a233072202": "Karta",
+  "7147fb8fe22b0517": "Mappregler",
+  "48c179da7ad0221e": "Skanna igen",
+  "dacb7811bcbaa386": "Lågt utrymme under (%)",
+  "b5b4c10a447412d4": "Inga mappregler",
+  "c50f8082723447cb": "Den här anslutningen kan inte läsa filer på den här datorn.",
+  "f29de100aecdec0f": "Skannar",
+  "0b1c25913a24f66d": "Lagring",
+  "08fb2b1463f5f0a4": "Anslut en dator för att se dess lagring.",
+  "c3360a956f788e7e": "Worktree",
+  "4c93c0a4690ad6af": "Klar worktree",
+  "654fdcc8703dfbe7": "Tillfälliga",
+  "b023429783573db3": "Projekt",
+  "f087ddf5522c10d2": "T3 Code-data",
+  "0cfc99983eda83fc": "Cache",
+  "4f9ad4fd2bf38ed6": "Byggutdata",
+  "33892e153a3108c2": "Mapp",
+  "dbcec3b2506fb83d": "Fil",
+  "2ce4d62d19959804": "Mindre objekt",
+  "7da70a92ec31309b": "Inte skannad",
+  "602082d678f75594": "Ledigt utrymme",
   "aed147971ae54e39": "Kunde inte kopiera",
   "6f1987ad33d55517": ["Mättnad och ljusstyrka för ", ["label"]],
   "7370efcc114209eb": ["Mättnad för ", ["label"]],
@@ -22469,7 +22554,6 @@
   "e5f0a740f34abf81": "öppna körning",
   "b64bad46b0393fcc": "läs körningen",
   "8779da9f65deb1b4": "filtrera",
-  "115c69de3202f664": "Öppna",
   "a7cada74ffde72c4": [
     [
       "count",
@@ -23300,5 +23384,6 @@
   "a9de1f058a7e1f55": ["Utdata: ", ["tokens"]],
   "2bc039c8ae0240f0": "Mikrofon i inmatningsfältet",
   "8270df5e1615d6cd": "tal röst diktering mikrofon knapp dölj visa",
-  "b949fc70f7380083": "Kortkommandot för diktering fungerar i båda fallen."
+  "b949fc70f7380083": "Kortkommandot för diktering fungerar i båda fallen.",
+  "d19efb6487177c0e": "Öppna lagringskartan"
 }

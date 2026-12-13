@@ -113,6 +113,8 @@ function setup() {
       worktreeUnchanged: false,
       browserArtifactsAfterDays: null,
       logsAfterDays: null,
+      folderRules: [],
+      lowSpacePercent: 10,
     },
     projectSettingsOverrides: {},
   };

@@ -1,15 +1,16 @@
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
+import { stepNumber } from "../../lib/numberSteps";
 import { AppText } from "./AppText";
 import { IconButton } from "./IconButton";
 import type { NumberFieldProps } from "./NumberField.types";
 
 export function NumberField(props: NumberFieldProps) {
   const gt = useGT();
-  const adjust = (amount: number) => {
+  const adjust = (direction: 1 | -1) => {
     if (props.disabled) return;
-    const next = Math.max(props.min, Math.min(props.max, props.value + amount));
+    const next = stepNumber(props.value, direction, props.step ?? 1, props);
     if (next !== props.value) props.onValueChange(next);
   };
 

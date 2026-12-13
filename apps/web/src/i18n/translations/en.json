@@ -6572,6 +6572,7 @@
   "c239ef746faef305": "Use T3 Code in another app (MCP)",
   "c4a57796810f295b": "Open workflows",
   "cb786d50180baabf": "Open usage",
+  "37b1a8171746118b": "Open storage",
   "43bf8f748f083289": "Focus Next Workspace Area",
   "b67bb846c01caafa": "Focus Previous Workspace Area",
   "534ca1f3a56c84db": "Open settings",
@@ -20141,6 +20142,8 @@
   "1076a32182269155": "Keeps edits and untracked files. Deletes ignored files, including .env.",
   "574584b1cd0a6a88": "Keep worktrees with local changes",
   "4c9d23857ae8ff93": "Artifacts and logs",
+  "db5125e5c8edcbc1": "Disk space",
+  "23da9c9c12918c95": "Storage map",
   "e065d797ff57c64b": "Delete old browser artifacts",
   "bd4222786f070821": "Delete saved browser captures after this many days. Older capture links will no longer open.",
   "2c7c50c2fa083703": "Delete old rotated logs",
@@ -20160,6 +20163,7 @@
   "a899361f5deb3476": "Any local files",
   "8c92f29a2b29adb5": "Uncommitted changes",
   "deb572d6e83f3818": "Edited tracked files",
+  "115c69de3202f664": "Open",
   "d359c0e820b71a1f": "Traces endpoint",
   "e3c9ceb7fbf1f7e7": "Metrics endpoint",
   "92331a279d905231": "Logs endpoint",
@@ -21272,6 +21276,7 @@
   "56975a06e61a31a0": "GPU",
   "0d2a85d48239cedd": "Unknown thread",
   "5ebee7f5891d17cb": "All processes",
+  "0acf5dd39903e9e0": "Storage map",
   "7737f15cc36390b8": ", needs you",
   "47b0ec14afc8d78e": ", failed",
   "d65c42826207b5ea": ", done",
@@ -21800,6 +21805,86 @@
     " again from the update button."
   ],
   "9e415f0ae5ad30e1": "Provider update interrupted",
+  "7d8760552f1d7e72": "No rule",
+  "d537b520ee11d11c": "Keep",
+  "685806776c51e93b": "Delete old items",
+  "976c56e7b6d0b576": "Size cap",
+  "0672e9be34a30462": "Trim build output",
+  "7a3dda406c5f2009": "Never clean",
+  "1163876faf069ebd": [
+    "Delete items older than ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " day"],
+        "other": [["count"], " days"]
+      }
+    ]
+  ],
+  "5c6c802a8b992842": ["Keep under ", ["size"]],
+  "6224f9e8e8b5cfbe": [
+    "Trim build output idle ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " day"],
+        "other": [["count"], " days"]
+      }
+    ]
+  ],
+  "4bca309002dd6074": [["rule"], " · when space is low"],
+  "fd03102ec6315d29": "Nothing to free",
+  "1255dabe27f669a2": ["Frees ", ["size"], " now"],
+  "2ffbf77dee005d52": ["Frees ", ["size"], " when space is low"],
+  "50215c85ae01437e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " protected item"],
+        "other": [["count"], " protected items"]
+      }
+    ]
+  ],
+  "e9c67d4feb92dee9": "Days idle",
+  "0d131dbc0912e008": "Days old",
+  "f7981dbedc18efc2": "Folder rule",
+  "f22575e1b1e1823b": "Max size (GB)",
+  "1cb0693c10e8b773": ["Changed ", ["age"]],
+  "8bd021fd02f5e35c": "Max size (GB)",
+  "130fb7b57f5f15df": "Only when space is low",
+  "22011b8feec185fe": "Remove rule",
+  "51829d20001814fb": "Save rule",
+  "76e2fbdd0af19a6b": [["free"], " free"],
+  "9898d70a14ff9df3": "Low space below (%)",
+  "f013a9a8407b7f28": "Could not save storage settings",
+  "009d54a3c33f470b": "Storage",
+  "ecafe3c0f57a1847": "Storage breadcrumb",
+  "4a60f0faf05b4ef1": "Machine",
+  "21c0c93cc34f8003": "Storage view",
+  "8b9a39a233072202": "Map",
+  "7147fb8fe22b0517": "Folder rules",
+  "48c179da7ad0221e": "Rescan",
+  "dacb7811bcbaa386": "Low space below (%)",
+  "b5b4c10a447412d4": "No folder rules",
+  "c50f8082723447cb": "This connection cannot read files on this machine.",
+  "f29de100aecdec0f": "Scanning",
+  "0b1c25913a24f66d": "Storage",
+  "08fb2b1463f5f0a4": "Connect a machine to see its storage.",
+  "c3360a956f788e7e": "Worktree",
+  "4c93c0a4690ad6af": "Settled worktree",
+  "654fdcc8703dfbe7": "Scratch",
+  "b023429783573db3": "Project",
+  "f087ddf5522c10d2": "T3 Code data",
+  "0cfc99983eda83fc": "Cache",
+  "4f9ad4fd2bf38ed6": "Build output",
+  "33892e153a3108c2": "Folder",
+  "dbcec3b2506fb83d": "File",
+  "2ce4d62d19959804": "Smaller items",
+  "7da70a92ec31309b": "Not scanned",
+  "602082d678f75594": "Free space",
   "aed147971ae54e39": "Failed to copy",
   "6f1987ad33d55517": [["label"], " saturation and brightness"],
   "7370efcc114209eb": [["label"], " saturation"],
@@ -22338,7 +22423,6 @@
   "e5f0a740f34abf81": "open run",
   "b64bad46b0393fcc": "read the run",
   "8779da9f65deb1b4": "filter",
-  "115c69de3202f664": "Open",
   "a7cada74ffde72c4": [
     [
       "count",
@@ -23159,5 +23243,6 @@
   "a9de1f058a7e1f55": ["Output: ", ["tokens"]],
   "2bc039c8ae0240f0": "Microphone in composer",
   "8270df5e1615d6cd": "speech voice dictation mic button hide show",
-  "b949fc70f7380083": "The dictation shortcut works either way."
+  "b949fc70f7380083": "The dictation shortcut works either way.",
+  "d19efb6487177c0e": "Open storage map"
 }
