@@ -26,9 +26,7 @@ function ShelfDockCard(props: { className: string; children: ReactNode }) {
 
 export function SidebarShelfDock(props: { host: HTMLElement; children: ReactNode }) {
   return createPortal(
-    <ShelfDockCard className="dropdown-glass isolate max-h-[inherit] rounded-2xl">
-      {props.children}
-    </ShelfDockCard>,
+    <ShelfDockCard className="dropdown-glass isolate rounded-2xl">{props.children}</ShelfDockCard>,
     props.host,
   );
 }

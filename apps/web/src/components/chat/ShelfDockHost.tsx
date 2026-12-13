@@ -24,7 +24,7 @@ export function ShelfDockHost() {
     <div
       ref={attachShelfDockHost}
       data-shelf-dock-host
-      className="absolute z-20 flex flex-col"
+      className="absolute z-20 grid grid-rows-[minmax(0,1fr)_auto]"
       style={{
         right: gutter.right,
         bottom: THREAD_DETAILS_CARD_GAP,
