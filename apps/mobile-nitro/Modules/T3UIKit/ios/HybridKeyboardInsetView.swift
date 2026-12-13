@@ -17,6 +17,25 @@ final class HybridKeyboardInsetView: HybridKeyboardInsetViewSpec {
   var contentRise: Double = 0 {
     didSet { view.contentRise = CGFloat(contentRise) }
   }
+
+  func appendChild(child: any HybridViewSpec) throws {
+    view.contentViews.add(child.view)
+    view.addSubview(child.view)
+    child.parentReference = self
+  }
+
+  func insertBefore(child: any HybridViewSpec, beforeChild: any HybridViewSpec) throws {
+    if child === beforeChild { return }
+    view.contentViews.add(child.view)
+    view.insertSubview(child.view, belowSubview: beforeChild.view)
+    child.parentReference = self
+  }
+
+  func removeChild(child: any HybridViewSpec) throws {
+    child.view.removeFromSuperview()
+    view.contentViews.remove(child.view)
+    child.parentReference = nil
+  }
 }
 
 /// Follows `keyboardLayoutGuide` through a hidden tracker view. UIKit lays the tracker out inside the
@@ -24,6 +43,7 @@ final class HybridKeyboardInsetView: HybridKeyboardInsetViewSpec {
 /// `layoutSubviews` changes moves with the keyboard.
 final class KeyboardInsetHostView: UIView {
   private let tracker = UIView()
+  let contentViews = NSHashTable<UIView>.weakObjects()
   private var appliedInset: CGFloat = 0
   private var appliedIndicatorInset: CGFloat = 0
   private weak var insetScrollView: UIScrollView?
@@ -112,7 +132,7 @@ final class KeyboardInsetHostView: UIView {
     lastBottomSafeArea = safeAreaInsets.bottom
     // The children already sit above the home indicator, so only the keyboard beyond it counts.
     let overlap = max(0, tracker.frame.height - safeAreaInsets.bottom)
-    let children = subviews.filter { $0 !== tracker && $0 !== scrollToEnd }
+    let children = subviews.filter { contentViews.contains($0) }
     let composer = children.last
     let targetTransform = CGAffineTransform(
       translationX: 0, y: railDrop(of: composer, overlap: overlap) - overlap)
