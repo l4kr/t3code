@@ -11,7 +11,11 @@ import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
 import { mFallback, msg, type M } from "gt-i18n";
 
 import { resolveThreadProviderStack, type EnvironmentThreadShell } from "./models.ts";
-import { createInboxReturnTracker, isThreadWorking } from "./threadInbox.ts";
+import {
+  createInboxReturnTracker,
+  isThreadAwaitingPullRequest,
+  isThreadWorking,
+} from "./threadInbox.ts";
 import {
   createMemoizedSettledThreadSorter,
   deriveThreadListShelves,
@@ -484,8 +488,13 @@ export interface ThreadListV2Item {
   readonly isLast: boolean;
 }
 
+export type ThreadListView = "inbox" | "working" | "pullRequest" | "snoozed" | "settled";
+export type ThreadListSectionCounts = Readonly<Record<Exclude<ThreadListView, "inbox">, number>>;
+
 export interface ThreadListV2Layout {
   readonly items: ThreadListV2Item[];
+  /** Threads in each section, with Awaiting PR apart from Working, whatever the view or search. */
+  readonly sectionCounts: ThreadListSectionCounts;
   readonly projectFolders?: ReadonlyArray<ThreadListV2ProjectFolder> | null;
   readonly hiddenSettledCount: number;
   /** The settled rows the shelf may list, before its visible limit. */
@@ -870,8 +879,11 @@ export function buildThreadListV2Items(input: {
   readonly isListedSettled?: (thread: EnvironmentThreadShell) => boolean;
   /** Settled threads in scope that are not local (older settled threads not loaded). */
   readonly unloadedSettledCount?: number;
+  /** Any section but the inbox lists only that section's threads. */
+  readonly view?: ThreadListView;
 }): ThreadListV2Layout {
   const now = input.now;
+  const view = input.view ?? "inbox";
   const pending =
     input.pendingOrder == null
       ? null
@@ -905,13 +917,58 @@ export function buildThreadListV2Items(input: {
     sortSettled: sortSettledThreadsReusingLast,
   });
 
+  const selectedThreadKey = input.selectedThreadKey ?? null;
+  const shelves = deriveThreadListShelves({
+    workingThreads: partition.workingThreads,
+    snoozedThreads: partition.snoozedThreads,
+    settledThreads: partition.settledThreads,
+    workingShelfExpanded: input.workingShelfExpanded === true,
+    snoozedShelfExpanded: input.snoozedShelfExpanded === true,
+    settledShelfExpanded: view === "settled" || input.settledShelfExpanded !== false,
+    workingRouteThreadKey: selectedThreadKey,
+    parkedRouteThreadKey: selectedThreadKey,
+    settledLimit: input.settledLimit ?? Number.POSITIVE_INFINITY,
+    isListedSettled: input.isListedSettled,
+    unloadedSettledCount: input.unloadedSettledCount,
+  });
+  // The Working shelf can hold threads waiting on a pull request; the sections keep them apart.
+  const workingOnly: EnvironmentThreadShell[] = [];
+  const pullRequestThreads: EnvironmentThreadShell[] = [...partition.pullRequestThreads];
+  for (const thread of partition.workingThreads) {
+    (isThreadAwaitingPullRequest(thread) ? pullRequestThreads : workingOnly).push(thread);
+  }
+  const sectionCounts = {
+    working: workingOnly.length,
+    pullRequest: pullRequestThreads.length,
+    snoozed: shelves.snoozedCount,
+    settled: shelves.settledCount,
+  };
+  const viewThreads =
+    view === "working"
+      ? workingOnly
+      : view === "pullRequest"
+        ? pullRequestThreads
+        : view === "snoozed"
+          ? partition.snoozedThreads
+          : view === "settled"
+            ? shelves.visibleSettledThreads
+            : null;
+
   if (foldSearchQuery(input.searchQuery).length > 0) {
     // Searching lists every match by rank across shelves, as the palette and
     // the web sidebar do, then threads listed for their messages in the
     // server's order. Each row keeps its shelf's look.
     const { projectTitleByKey, environmentLabelById } = input;
+    const inView =
+      viewThreads === null
+        ? null
+        : new Set(view === "settled" ? partition.settledThreads : viewThreads);
     const { titleMatches, contentMatches } = searchThreadList(
-      filterSearchableThreads(partition.searchableThreads),
+      filterSearchableThreads(
+        inView === null
+          ? partition.searchableThreads
+          : partition.searchableThreads.filter((thread) => inView.has(thread)),
+      ),
       input.searchQuery,
       input.matchedThreadKeys,
       Date.parse(now),
@@ -948,6 +1005,7 @@ export function buildThreadListV2Items(input: {
         wokeAt: slim.has(thread) ? null : resolveThreadListV2WokeAt(thread, { now }),
         isLast: index === results.length - 1,
       })),
+      sectionCounts,
       hiddenSettledCount: 0,
       listedSettledThreads: [],
       workingCount: 0,
@@ -958,6 +1016,37 @@ export function buildThreadListV2Items(input: {
       settledShelfHeaderIndex: null,
       nextSnoozeWakeAt: partition.nextSnoozeWakeAt,
       contentOnlyThreadKeys,
+    };
+  }
+
+  if (viewThreads !== null) {
+    const slim = view === "snoozed" || view === "settled";
+    const outlines = threadGroupRows(
+      viewThreads,
+      view === "settled" ? partition.settledThreads : viewThreads,
+    );
+    return {
+      items: viewThreads.map((thread, index) => ({
+        thread,
+        outline: outlines.get(thread),
+        variant: slim ? "slim" : "card",
+        snoozed: view === "snoozed",
+        pinned: false,
+        wokeAt: slim ? null : resolveThreadListV2WokeAt(thread, { now }),
+        isLast: index === viewThreads.length - 1,
+      })),
+      sectionCounts,
+      projectFolders: null,
+      hiddenSettledCount: view === "settled" ? shelves.hiddenSettledCount : 0,
+      listedSettledThreads: shelves.listedSettledThreads,
+      workingCount: shelves.workingCount,
+      workingShelfHeaderIndex: null,
+      snoozedCount: shelves.snoozedCount,
+      snoozedShelfHeaderIndex: null,
+      settledCount: shelves.settledCount,
+      settledShelfHeaderIndex: null,
+      nextSnoozeWakeAt: partition.nextSnoozeWakeAt,
+      contentOnlyThreadKeys: NO_CONTENT_ONLY_KEYS,
     };
   }
 
@@ -972,20 +1061,6 @@ export function buildThreadListV2Items(input: {
           applyPendingThreadOrder(partition.activeThreads, "active", pending),
           true,
         );
-  const selectedThreadKey = input.selectedThreadKey ?? null;
-  const shelves = deriveThreadListShelves({
-    workingThreads: partition.workingThreads,
-    snoozedThreads: partition.snoozedThreads,
-    settledThreads: partition.settledThreads,
-    workingShelfExpanded: input.workingShelfExpanded === true,
-    snoozedShelfExpanded: input.snoozedShelfExpanded === true,
-    settledShelfExpanded: input.settledShelfExpanded !== false,
-    workingRouteThreadKey: selectedThreadKey,
-    parkedRouteThreadKey: selectedThreadKey,
-    settledLimit: input.settledLimit ?? Number.POSITIVE_INFINITY,
-    isListedSettled: input.isListedSettled,
-    unloadedSettledCount: input.unloadedSettledCount,
-  });
 
   const items: ThreadListV2Item[] = [];
   const push = (
@@ -1036,6 +1111,7 @@ export function buildThreadListV2Items(input: {
   }
   return {
     items,
+    sectionCounts,
     projectFolders: folders,
     hiddenSettledCount: shelves.hiddenSettledCount,
     listedSettledThreads: shelves.listedSettledThreads,

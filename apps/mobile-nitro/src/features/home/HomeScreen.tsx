@@ -14,6 +14,7 @@ import {
   type ProjectFolderDot,
   type ThreadListV2ProjectFolders,
   type ThreadListV2ThreadListItem,
+  type ThreadListView,
 } from "@t3tools/client-runtime/state/thread-list";
 import { computeThreadMoveAvailability } from "@t3tools/client-runtime/state/thread-order";
 import {
@@ -174,6 +175,11 @@ import {
   type ThreadRowContext,
   type ThreadRowData,
 } from "./ThreadListRow.tsx";
+import {
+  SECTION_CHIP_PREFIX,
+  threadListSectionChips,
+  threadListSectionEmptyTitle,
+} from "./threadListSections.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
 type ShelfKind = "working" | "snoozed" | "settled";
@@ -227,7 +233,7 @@ type Rows = {
     readonly onPress: () => void;
     readonly sidebarPane: boolean;
   };
-  empty: { readonly title: string; readonly detail: string };
+  empty: { readonly title: string; readonly detail: string | null };
 };
 
 const SHELF_PREFERENCE = {
@@ -755,9 +761,10 @@ function ChatsContent() {
     environmentLabelById: searchEnvironmentLabelById,
   });
 
+  const [view, setView] = useState<ThreadListView>("inbox");
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
   const [selection, setSelection] = useState<ThreadSelectionState>(IDLE_THREAD_SELECTION);
-  const settledResetKey = `${environmentFilter}:${projectFilter}:${searchQuery}`;
+  const settledResetKey = `${environmentFilter}:${projectFilter}:${view}:${searchQuery}`;
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
   const resetSelection = lastSettledResetKey !== settledResetKey;
   if (resetSelection) {
@@ -874,8 +881,10 @@ function ChatsContent() {
         snoozedShelfExpanded,
         settledShelfExpanded,
         selectedThreadKey,
+        view,
       }),
     [
+      view,
       pendingOrder,
       threads,
       environmentFilter,
@@ -916,7 +925,7 @@ function ChatsContent() {
     () =>
       buildThreadListV2ListItems({
         items: layout.items,
-        pendingTasks,
+        pendingTasks: view === "inbox" ? pendingTasks : [],
         projectFolders: layout.projectFolders,
         workingCount: layout.workingCount,
         workingShelfExpanded,
@@ -935,6 +944,7 @@ function ChatsContent() {
     [
       layout,
       pendingTasks,
+      view,
       workingShelfExpanded,
       snoozedShelfExpanded,
       settledShelfExpanded,
@@ -1053,9 +1063,15 @@ function ChatsContent() {
   }, [visibleKeys]);
 
   const hasVisibleThreads = visibleThreads.length > 0;
+  const { sectionCounts } = layout;
+  const sectionChips = useMemo(
+    () => threadListSectionChips(sectionCounts, view, setView, m),
+    [sectionCounts, view, m],
+  );
   const { rowChips, rowChipsKey } = useMemo(() => {
     const groups: ReadonlyArray<FilterGroup | ChipButton> = hasVisibleThreads
       ? [
+          ...sectionChips,
           ...listChips,
           {
             id: "select-threads",
@@ -1065,12 +1081,22 @@ function ChatsContent() {
             onPress: selectionMode ? cancelSelection : () => startMultiSelect(),
           },
         ]
-      : listChips;
+      : [...sectionChips, ...listChips];
+    const sectionsKey = sectionChips.map((chip) => `${chip.id}=${chip.label}`).join(",");
     return {
       rowChips: groups,
-      rowChipsKey: `${chipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
+      rowChipsKey: `${chipsKey}:${sectionsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
     };
-  }, [listChips, chipsKey, hasVisibleThreads, m, selectionMode, cancelSelection, startMultiSelect]);
+  }, [
+    sectionChips,
+    listChips,
+    chipsKey,
+    hasVisibleThreads,
+    m,
+    selectionMode,
+    cancelSelection,
+    startMultiSelect,
+  ]);
 
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
@@ -1208,23 +1234,25 @@ function ChatsContent() {
               title: m(msg("No results")),
               detail: m(msg`No threads matching "${{ query: searchQuery }}".`),
             }
-          : projectScope !== null
-            ? {
-                title: m(msg`No threads in ${{ name: projectScope.title }}`),
-                detail: m(msg("Choose another project or create a new task.")),
-              }
-            : environmentFilter !== "all"
+          : view !== "inbox"
+            ? { title: threadListSectionEmptyTitle(view, m), detail: null }
+            : projectScope !== null
               ? {
-                  title:
-                    selectedEnvironmentLabel === null
-                      ? m(msg("No threads in this environment"))
-                      : m(msg`No threads in ${{ name: selectedEnvironmentLabel }}`),
-                  detail: m(msg("Choose another environment or create a new task.")),
+                  title: m(msg`No threads in ${{ name: projectScope.title }}`),
+                  detail: m(msg("Choose another project or create a new task.")),
                 }
-              : {
-                  title: m(msg("No threads yet")),
-                  detail: m(msg("Create a task to start a new coding session.")),
-                };
+              : environmentFilter !== "all"
+                ? {
+                    title:
+                      selectedEnvironmentLabel === null
+                        ? m(msg("No threads in this environment"))
+                        : m(msg`No threads in ${{ name: selectedEnvironmentLabel }}`),
+                    detail: m(msg("Choose another environment or create a new task.")),
+                  }
+                : {
+                    title: m(msg("No threads yet")),
+                    detail: m(msg("Create a task to start a new coding session.")),
+                  };
 
   const [rows] = useState(() => createListDataSource<Rows>({ isContentEqualByType: rowContent }));
   const [noticeClearance, setNoticeClearance] = useState(0);
@@ -1288,10 +1316,14 @@ function ChatsContent() {
   useLayoutEffect(() => {
     if (!focused || !hasAnyThreads) return;
     // Android keeps Environment/Project filters in the header's funnel menu like apps/mobile.
-    // A recalled search has no other visible sign, so its chip shows on Android too.
+    // A recalled search and the sections have no other visible sign, so they show on Android too.
     const shownChips =
       Platform.OS === "android"
-        ? rowChips.filter((chip) => "id" in chip && chip.id === "recalled-search")
+        ? rowChips.filter(
+            (chip) =>
+              "id" in chip &&
+              (chip.id === "recalled-search" || chip.id.startsWith(SECTION_CHIP_PREFIX)),
+          )
         : rowChips;
     const chips =
       environmentCount > 0 && shownChips.length > 0
@@ -1397,7 +1429,7 @@ function ChatsContent() {
         key: "empty",
         data: { title: emptyTitle, detail: emptyDetail },
       });
-    if (settledShelfExpanded && hiddenSettledCount > 0) {
+    if ((settledShelfExpanded || view === "settled") && hiddenSettledCount > 0) {
       listRows.push({
         type: "showMore",
         key: "show-more",
@@ -1455,6 +1487,7 @@ function ChatsContent() {
     emptyTitle,
     emptyDetail,
     settledShelfExpanded,
+    view,
     hiddenSettledCount,
     showMoreSettled,
     rows,
