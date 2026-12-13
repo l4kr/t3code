@@ -23,7 +23,8 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 case "${1:-}" in
   -h|--help) usage; exit 0 ;;
   --install)
-    mkdir -p "$(dirname "$PLIST")" "$HOME/Library/Logs"
+    mkdir -p "$(dirname "$PLIST")" "$HOME/Library/Logs" "$STATE"
+    install -m 755 "$0" "$STATE/ios-release-watch.sh"
     cat >"$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -31,7 +32,7 @@ case "${1:-}" in
 <dict>
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
-  <array><string>/bin/bash</string><string>$(cd "$(dirname "$0")" && pwd)/$(basename "$0")</string></array>
+  <array><string>/bin/bash</string><string>$STATE/ios-release-watch.sh</string></array>
   <key>StartInterval</key><integer>1800</integer>
   <key>StandardOutPath</key><string>$HOME/Library/Logs/t3code-ios-release.log</string>
   <key>StandardErrorPath</key><string>$HOME/Library/Logs/t3code-ios-release.log</string>

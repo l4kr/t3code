@@ -250,6 +250,8 @@ function main() {
       archive,
       "-clonedSourcePackagesDirPath",
       NodePath.join(appRoot, ".nitro/ios/SourcePackages"),
+      "-derivedDataPath",
+      NodePath.join(appRoot, ".nitro/ios/DerivedData"),
       "-scmProvider",
       "system",
       "CODE_SIGN_STYLE=Manual",
