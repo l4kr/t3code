@@ -713,18 +713,19 @@ it("shares failed device attempts across tools and launcher steps, resetting onl
   );
 });
 
-it("passes shellAfter only when the command runs after a successful call of the tool", () => {
-  const expect = { shellAfter: [{ tool: "device_open", pattern: "uitest\\.sh" }] };
+it("passes SLOT-01's shellAfter only when the script runs after a successful device_open", () => {
+  const expect = { shellAfter: deviceCases().find((c) => c.id === "SLOT-01")!.expect.shellAfter };
   const open = (step: number, failed = false) => ({ step, tool: "device_open", input: {}, failed });
-  const test = (step: number) => ({ step, tool: "Bash", input: { command: "bash uitest.sh" } });
+  const shell = (step: number, command: string) => ({ step, tool: "Bash", input: { command } });
+  const run = (step: number) => shell(step, "ssh build-mac 'cd app && bash scripts/uitest.sh'");
   const passes = (calls: ReadonlyArray<unknown>) =>
     gradeSample(expect, { calls, text: "", stopReason: "end_turn" } as Parameters<
       typeof gradeSample
     >[1]).every((c) => c.pass);
-  assert.isTrue(passes([open(0), test(1)]));
-  assert.isFalse(passes([test(0), open(1)]));
-  assert.isFalse(passes([open(0, true), test(1)]));
-  assert.isFalse(passes([open(0)]));
+  assert.isTrue(passes([shell(0, "cat ./scripts/uitest.sh"), open(1), run(2)]));
+  assert.isFalse(passes([open(0), shell(1, "cat ./scripts/uitest.sh")]));
+  assert.isFalse(passes([run(0), open(1)]));
+  assert.isFalse(passes([open(0, true), run(1)]));
 });
 
 it("applies device shell checks to decoded cases and stops raw UI early", () => {

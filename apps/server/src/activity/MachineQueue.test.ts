@@ -123,7 +123,7 @@ it.effect("keeps a simulator opened through the queue and stops one booted aroun
         { id: "held", ageMs: 1_000 },
         { id: "script", ageMs: 60_000 },
       ]),
-      shutdown: (id) => Effect.sync(() => void stopped.push(id)),
+      shutdown: (id) => Effect.sync(() => stopped.push(id) > 0),
     });
     expect(yield* enforce).toEqual(["script"]);
     expect(stopped).toEqual(["script"]);
@@ -168,6 +168,7 @@ it.effect("rereads the queue before each shutdown so a simulator taken meanwhile
           stopped.push(id);
           booted = booted.filter((device) => device.id !== id);
           if (id === "newest") yield* Effect.orDie(take);
+          return true;
         }),
     });
     yield* enforce;
@@ -175,4 +176,24 @@ it.effect("rereads the queue before each shutdown so a simulator taken meanwhile
     yield* enforce;
     expect(stopped).toEqual(["newest", "old"]);
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("moves on to the next simulator when one will not shut down", () =>
+  Effect.gen(function* () {
+    const attempts: string[] = [];
+    const enforce = MachineQueue.enforceSimulatorLimit({
+      snapshot: Effect.succeed({ simulatorLimit: 1, active: [], waiting: [] }),
+      booted: Effect.succeed([
+        { id: "old", ageMs: 9_000 },
+        { id: "middle", ageMs: 5_000 },
+        { id: "stuck", ageMs: 1_000 },
+      ]),
+      shutdown: (id) => Effect.sync(() => attempts.push(id) > 0 && id !== "stuck"),
+    });
+    yield* enforce;
+    yield* enforce;
+    yield* TestClock.adjust("6 minutes");
+    yield* enforce;
+    expect(attempts).toEqual(["stuck", "middle", "stuck"]);
+  }),
 );

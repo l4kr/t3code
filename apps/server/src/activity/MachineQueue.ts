@@ -63,21 +63,26 @@ export const simulatorsOverLimit = (
     .map((device) => device.id);
 };
 
-export const enforceSimulatorLimit = Effect.fn("MachineQueue.enforceSimulatorLimit")(
-  function* (input: {
-    readonly snapshot: Effect.Effect<MachineQueueSnapshot, MachineActivityError>;
-    readonly booted: Effect.Effect<ReadonlyArray<BootedSimulator>, MachineActivityError>;
-    readonly shutdown: (id: string) => Effect.Effect<void>;
-  }) {
+export const enforceSimulatorLimit = (input: {
+  readonly snapshot: Effect.Effect<MachineQueueSnapshot, MachineActivityError>;
+  readonly booted: Effect.Effect<ReadonlyArray<BootedSimulator>, MachineActivityError>;
+  readonly shutdown: (id: string) => Effect.Effect<boolean>;
+}) => {
+  const failedUntil = new Map<string, number>();
+  return Effect.gen(function* () {
     const booted = yield* input.booted;
     if (booted.length === 0) return [];
+    const now = yield* Clock.currentTimeMillis;
+    for (const [id, until] of failedUntil) if (until <= now) failedUntil.delete(id);
     // One per sweep, from a fresh read, so a slot granted during a shutdown is seen next time.
-    const newest = simulatorsOverLimit(yield* input.snapshot, booted).at(-1);
+    const newest = simulatorsOverLimit(yield* input.snapshot, booted).findLast(
+      (id) => !failedUntil.has(id),
+    );
     if (newest === undefined) return [];
-    yield* input.shutdown(newest);
+    if (!(yield* input.shutdown(newest))) failedUntil.set(newest, now + 300_000);
     return [newest];
-  },
-);
+  }).pipe(Effect.withSpan("MachineQueue.enforceSimulatorLimit"));
+};
 
 export interface SimulatorLease {
   readonly id: string;
@@ -370,13 +375,15 @@ export const layer = Layer.effect(
         .pipe(
           Effect.flatMap((output) =>
             output.code === 0
-              ? Effect.logWarning("Shut down a simulator booted past the simulator limit", { id })
+              ? Effect.logWarning("Shut down a simulator booted past the simulator limit", {
+                  id,
+                }).pipe(Effect.as(true))
               : Effect.logWarning("Could not shut down a simulator past the simulator limit", {
                   id,
                   stderr: output.stderr,
-                }),
+                }).pipe(Effect.as(false)),
           ),
-          Effect.ignore,
+          Effect.orElseSucceed(() => false),
         );
     yield* forkParked(
       enforceSimulatorLimit({ snapshot: queue.snapshot, booted, shutdown }).pipe(
