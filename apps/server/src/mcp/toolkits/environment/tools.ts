@@ -156,7 +156,7 @@ export const gameSlotTool = Tool.make("t3_game_slot", {
   ...shared,
   dependencies: [...shared.dependencies, MachineQueue.MachineQueue, PeerForwarding.PeerForwarding],
   description:
-    "Exclusive full-screen game slot. Repeat acquire while waiting (within 2 min). Only play when granted. Stop the game and release before reasoning, on failure or to cancel. Rejoin for each session.",
+    "Exclusive full-screen game slot. acquire waits for its turn; if it still returns waiting, acquire again. Only play when granted. Stop the game and release before reasoning, on failure or to cancel. Rejoin for each session.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     action: Schema.Literals(["acquire", "release", "renew"]),

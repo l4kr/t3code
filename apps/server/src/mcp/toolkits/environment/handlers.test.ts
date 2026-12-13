@@ -135,7 +135,7 @@ it.effect("uses the caller's own thread to queue for the desktop and reports its
   ),
 );
 
-it.effect("renews and releases a linked machine's game from the originating thread", () => {
+it.effect("waits out a linked machine's queue, then renews and releases its game", () => {
   const target = EnvironmentId.make("game-pc");
   const calls: unknown[] = [];
   const grant = { status: "granted", position: 0, leaseId: "game-lease" };
@@ -146,6 +146,7 @@ it.effect("renews and releases a linked machine's game from the originating thre
       .pipe(Stream.unwrap, Stream.runCollect);
     expect(result.at(-1)?.result).toEqual(grant);
     expect(calls).toEqual([
+      { environmentId: target, action: "acquire" },
       { environmentId: target, action: "acquire" },
       { environmentId: target, action: "renew", leaseId: grant.leaseId },
       { environmentId: target, action: "release", leaseId: grant.leaseId },
@@ -161,7 +162,9 @@ it.effect("renews and releases a linked machine's game from the originating thre
               expect(tool.name).toBe("t3_game_slot");
               expect(host).toBe(target);
               calls.push(params);
-              return Effect.succeed(grant as never);
+              return Effect.succeed(
+                (calls.length === 1 ? { status: "waiting", position: 1 } : grant) as never,
+              );
             },
             watchGame: (owner, id, update) =>
               Effect.gen(function* () {

@@ -41,6 +41,8 @@ type KeepAlive = (
   release: boolean,
 ) => Effect.Effect<boolean, MachineActivityError | OrchestratorMcpFailure>;
 const decodeResult = Schema.decodeEffect(Schema.fromJsonString(Result));
+// Stays under the agents' 65-minute T3 MCP tool timeout, so a queued call simply waits its turn.
+export const QUEUE_WAIT_MS = 55 * 60_000;
 const ownerKey = (...parts: string[]) => JSON.stringify(parts);
 
 export interface BootedSimulator {
@@ -115,6 +117,7 @@ export class MachineQueue extends Context.Service<
       ready: DeviceReadiness;
       booted: readonly DeviceSummary[];
       exclusive?: boolean | undefined;
+      waitMs?: number | undefined;
     }) => Effect.Effect<
       DeviceLease,
       DeviceHostUnavailableError | DeviceQueuedError | DeviceInUseError
@@ -240,28 +243,27 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
           : released;
       }
       const request = { ...sender, title: sender.title.slice(0, 160), kind: "game" as const };
-      const until = (yield* Clock.currentTimeMillis) + (input.waitMs ?? 15_000);
+      const until = (yield* Clock.currentTimeMillis) + (input.waitMs ?? QUEUE_WAIT_MS);
       let ticket = yield* local({ action: "join", owner, request, booted: [] });
       const id = ticket.id!;
-      while (ticket.position !== 0) {
-        if (!ticket.id) return released;
-        if (ticket.position === 1 && ticket.snapshot.active.length === 0) {
-          const ids = yield* bootedIds;
-          ticket = yield* local({
-            action: "acquire",
-            id,
-            owner,
-            request,
-            booted: ids,
-          });
-          if (!ticket.id) return released;
-          if (ticket.position === 0) break;
+      const wait = Effect.gen(function* () {
+        while (ticket.id && ticket.position !== 0) {
+          if (ticket.position === 1 && ticket.snapshot.active.length === 0) {
+            const ids = yield* bootedIds;
+            ticket = yield* local({ action: "acquire", id, owner, request, booted: ids });
+            if (!ticket.id || ticket.position === 0) return;
+          }
+          const left = until - (yield* Clock.currentTimeMillis);
+          if (left <= 0) return;
+          yield* Effect.sleep(Math.min(left, 1500));
+          ticket = yield* local({ action: "join", id, owner, request, booted: [] });
         }
-        const left = until - (yield* Clock.currentTimeMillis);
-        if (left <= 0) return { status: "waiting" as const, position: ticket.position! };
-        yield* Effect.sleep(Math.min(left, 1500));
-        ticket = yield* local({ action: "join", id, owner, request, booted: [] });
-      }
+      });
+      yield* wait.pipe(
+        Effect.onInterrupt(() => local({ action: "leave", owner, id }).pipe(Effect.ignore)),
+      );
+      if (!ticket.id) return released;
+      if (ticket.position !== 0) return { status: "waiting" as const, position: ticket.position! };
       if (namespace === "local")
         yield* watchGame(sender.threadId, id, (release) =>
           local({ action: release ? "release" : "renew", owner, id }).pipe(
@@ -289,7 +291,7 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
   const deviceUsers = new Map<string, number>();
   const acquireDevice: MachineQueue["Service"]["acquireDevice"] = Effect.fn(
     "MachineQueue.acquireDevice",
-  )(function* ({ threadId, device, ready, booted, exclusive }) {
+  )(function* ({ threadId, device, ready, booted, exclusive, waitMs }) {
     const hostId = device.hostId;
     const store = storeFor(ready);
     const { physical } = device;
@@ -305,70 +307,74 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
       deviceId,
       label: device.name,
     };
-    const until = (yield* Clock.currentTimeMillis) + 20_000;
+    const until = (yield* Clock.currentTimeMillis) + (waitMs ?? 20_000);
     let listing: readonly Omit<DeviceSummary, "hostId">[] = booted;
     let waited = false;
     const failed = (cause: unknown) =>
       new DeviceHostUnavailableError({ hostId, reason: unavailable().message, cause });
-    while (true) {
-      const ids = listing
-        .filter((d) => d.booted && !d.physical)
-        .map((d) => (d.platform === "android" ? d.name : d.id));
-      const result = yield* store({
-        action: "acquire",
-        owner,
-        request,
-        booted: ids,
-        ...(physical && exclusive ? { exclusive } : {}),
-      }).pipe(Effect.mapError(failed));
-      if (result.id === null)
-        return yield* new DeviceInUseError({
-          hostId,
-          deviceId: device.id,
-          threadIds: (result.snapshot.devices ?? []).flatMap((entry) =>
-            entry.deviceId === deviceId ? [entry.threadId] : [],
-          ),
-        });
-      const id = result.id;
-      if (result.position === 0) {
-        deviceUsers.set(id, (deviceUsers.get(id) ?? 0) + 1);
-        let closed = false;
-        yield* watch(
-          id,
-          store({ action: "renew", owner, id }).pipe(Effect.map((t) => t.id === id)),
-        );
-        return {
-          id,
-          waited,
-          physical,
-          release: Effect.gen(function* () {
-            if (closed) return;
-            closed = true;
-            const remaining = (deviceUsers.get(id) ?? 1) - 1;
-            if (remaining > 0) {
-              deviceUsers.set(id, remaining);
-              return;
-            }
-            deviceUsers.delete(id);
-            watching.delete(id);
-            yield* store({ action: "release", owner, id }).pipe(Effect.ignore);
-          }),
-        };
+    const leave = store({ action: "leave", owner }).pipe(Effect.ignore);
+    const wait = Effect.gen(function* () {
+      while (true) {
+        const ids = listing
+          .filter((d) => d.booted && !d.physical)
+          .map((d) => (d.platform === "android" ? d.name : d.id));
+        const result = yield* store({
+          action: "acquire",
+          owner,
+          request,
+          booted: ids,
+          ...(physical && exclusive ? { exclusive } : {}),
+        }).pipe(Effect.mapError(failed));
+        if (result.id === null)
+          return yield* new DeviceInUseError({
+            hostId,
+            deviceId: device.id,
+            threadIds: (result.snapshot.devices ?? []).flatMap((entry) =>
+              entry.deviceId === deviceId ? [entry.threadId] : [],
+            ),
+          });
+        const id = result.id;
+        if (result.position === 0) {
+          deviceUsers.set(id, (deviceUsers.get(id) ?? 0) + 1);
+          let closed = false;
+          yield* watch(
+            id,
+            store({ action: "renew", owner, id }).pipe(Effect.map((t) => t.id === id)),
+          );
+          return {
+            id,
+            waited,
+            physical,
+            release: Effect.gen(function* () {
+              if (closed) return;
+              closed = true;
+              const remaining = (deviceUsers.get(id) ?? 1) - 1;
+              if (remaining > 0) {
+                deviceUsers.set(id, remaining);
+                return;
+              }
+              deviceUsers.delete(id);
+              watching.delete(id);
+              yield* store({ action: "release", owner, id }).pipe(Effect.ignore);
+            }),
+          };
+        }
+        if ((yield* Clock.currentTimeMillis) >= until) {
+          return yield* new DeviceQueuedError({
+            hostId,
+            deviceId: device.id,
+            position: result.position!,
+          });
+        }
+        waited = true;
+        listing = (yield* Effect.sleep("2 seconds").pipe(
+          Effect.andThen(ready.devices.list),
+          Effect.mapError(failed),
+          Effect.onError(() => leave),
+        )).devices;
       }
-      if ((yield* Clock.currentTimeMillis) >= until) {
-        return yield* new DeviceQueuedError({
-          hostId,
-          deviceId: device.id,
-          position: result.position!,
-        });
-      }
-      waited = true;
-      listing = (yield* Effect.sleep("2 seconds").pipe(
-        Effect.andThen(ready.devices.list),
-        Effect.mapError(failed),
-        Effect.onError(() => store({ action: "leave", owner, id }).pipe(Effect.ignore)),
-      )).devices;
-    }
+    });
+    return yield* wait.pipe(Effect.onInterrupt(() => leave));
   });
 
   return MachineQueue.of({

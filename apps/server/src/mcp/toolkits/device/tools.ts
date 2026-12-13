@@ -52,7 +52,7 @@ const DeviceListTool = Tool.make("device_list", {
 
 const DeviceOpenTool = Tool.make("device_open", {
   description:
-    "Queue and open a device in the Device panel. It holds a simulator's slot, so open one before `xcodebuild test` or a script boots it. Retry a queued request with the returned ID until admitted. Use only its returned command for interaction. Call device_close after each session.",
+    "Open a device in the Device panel, waiting in the machine's queue until it is free. It holds a simulator's slot, so open one before `xcodebuild test` or a script boots it. Use only its returned command for interaction. Call device_close after each session.",
   parameters: DeviceToolOpenInput,
   success: Schema.Union([
     DeviceToolOpenResult,

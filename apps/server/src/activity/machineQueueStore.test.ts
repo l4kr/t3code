@@ -228,6 +228,29 @@ describe("one line per machine", () => {
     expect(stored.devices).toHaveLength(1);
   });
 
+  it("lets a thread past one that waits for a simulator another thread holds", () => {
+    using queue = fixture();
+    expect(queue.acquire("a", "phone").position).toBe(0);
+    expect(queue.acquire("b", "phone").position).toBe(1);
+    expect(queue.acquire("c", "tablet").position).toBe(0);
+    expect(queue.acquire("d", "watch").position).toBe(2);
+    expect(queue.acquire("e").position).toBe(3);
+    queue.release("a");
+    expect(queue.acquire("d", "watch").position).toBe(2);
+    expect(queue.acquire("b", "phone").position).toBe(0);
+  });
+
+  it("drops a waiting request within half a minute once nobody asks for it", () => {
+    using queue = fixture();
+    queue.run({ action: "limit", limit: 1 });
+    const held = queue.acquire("a", "phone");
+    expect(queue.acquire("b", "tablet").position).toBe(1);
+    expect(queue.acquire("c", "watch").position).toBe(2);
+    queue.advance(31_000);
+    queue.run({ action: "renew", owner: "a", id: held.id! });
+    expect(queue.acquire("c", "watch").position).toBe(1);
+  });
+
   it("expires abandoned requests and protects a replacement from late cleanup or a different owner", () => {
     using queue = fixture();
     const old = queue.acquire("a");

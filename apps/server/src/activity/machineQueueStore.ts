@@ -93,13 +93,16 @@ export function transact(db: NodeSqlite.DatabaseSync, command: QueueCommand, now
         };
         tickets.push(current);
       }
+      const running = tickets.filter((t) => t.active);
+      const held = (t: Ticket) =>
+        t.entry.deviceId !== undefined &&
+        running.some((r) => r.entry.deviceId === t.entry.deviceId);
       if (
         current &&
         command.action === "acquire" &&
         !current.active &&
-        tickets.find((t) => !t.active) === current
+        tickets.find((t) => !t.active && !held(t)) === current
       ) {
-        const running = tickets.filter((t) => t.active);
         const used = new Set(command.booted);
         for (const t of running) if (t.entry.deviceId) used.add(t.entry.deviceId);
         const device = current.entry.deviceId;
@@ -112,7 +115,7 @@ export function transact(db: NodeSqlite.DatabaseSync, command: QueueCommand, now
               (used.has(device) || used.size < state.limit);
       }
     }
-    if (current) current.expires = now + 120_000;
+    if (current) current.expires = now + (current.active ? 120_000 : 30_000);
     const serialized = JSON.stringify(state);
     if (serialized !== previous)
       db.prepare("INSERT OR REPLACE INTO queue VALUES(1,?)").run(serialized);

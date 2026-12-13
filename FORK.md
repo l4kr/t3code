@@ -64,7 +64,9 @@ here must appear there. In detail:
   _Stop_ only acts on a device it finds running.
 - **Machine queue.** Each host has one FIFO queue for local and SSH simulator opens and full-screen
   games. A game waits for all simulators to stop and runs alone. A later simulator cannot pass
-  a waiting game. Select the machine to see the order and set the simulator limit, initially two.
+  a waiting game, but can pass a request for a simulator another thread holds. An agent's
+  `device_open` or `t3_game_slot` call stays open on the server until its turn, so a queued agent
+  spends no tokens; cancelling the call leaves the line. Select the machine to see the order and set the simulator limit, initially two.
   Lowering it lets current work finish. T3 servers using the same account share the queue in
   `~/.t3/machine-queue.sqlite`. Game agents acquire and release `t3_game_slot` on the target
   environment. Games launched outside this protocol can still take the screen. On a Mac, the

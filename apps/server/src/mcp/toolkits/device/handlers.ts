@@ -432,7 +432,7 @@ const handlers = {
                 status: "waiting" as const,
                 position: error.position,
                 retry: { hostId: error.hostId, deviceId: error.deviceId },
-                next: "Repeat device_open with retry as its arguments within two minutes to keep your place.",
+                next: "Still queued after waiting nearly an hour. Call device_open with retry as its arguments to keep waiting.",
               }),
           }),
           Effect.mapError((error) =>

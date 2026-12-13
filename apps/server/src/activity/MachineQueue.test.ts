@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { DeviceHostId, DeviceId, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as TestClock from "effect/testing/TestClock";
 import type { DeviceReadiness } from "../device/DeviceService.ts";
@@ -62,6 +63,61 @@ it.effect(
       yield* queue.game(player, "local", { action: "release" });
       expect((yield* queue.snapshot).active).toEqual([]);
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "holds a queued device or game call open until its turn and leaves the line when the call is cancelled",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const queue = yield* MachineQueue.makeWithHost(
+        environmentId,
+        (id) => Effect.succeed(liveThreadShell(id)),
+        Effect.succeed([]),
+      ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+      yield* queue.setSimulatorLimit(1);
+      const simulator = (id: string) => ({
+        id: DeviceId.make(id),
+        name: id,
+        platform: "ios" as const,
+        physical: false,
+        hostId: DeviceHostId.make("local"),
+        version: "26.0",
+        booted: false,
+      });
+      const ready = {
+        hostId: DeviceHostId.make("local"),
+        devices: { list: Effect.succeed({ devices: [] }) },
+      } as unknown as DeviceReadiness;
+      const open = (thread: string, device: string) =>
+        queue.acquireDevice({
+          threadId: ThreadId.make(thread),
+          device: simulator(device),
+          ready,
+          booted: [],
+          waitMs: MachineQueue.QUEUE_WAIT_MS,
+        });
+      const first = yield* open("first", "a");
+      const second = yield* open("second", "b").pipe(Effect.forkChild({ startImmediately: true }));
+      const game = yield* queue
+        .game({ ...player, threadId: ThreadId.make("gamer") }, "local", { action: "acquire" })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* TestClock.adjust("20 minutes");
+      expect((yield* queue.snapshot).waiting.map((e) => e.threadId)).toEqual(["second", "gamer"]);
+      yield* Fiber.interrupt(game);
+      expect((yield* queue.snapshot).waiting.map((e) => e.threadId)).toEqual(["second"]);
+      yield* first.release;
+      yield* TestClock.adjust("2 seconds");
+      const lease = yield* Fiber.join(second);
+      expect(lease.waited).toBe(true);
+      const third = yield* open("third", "c").pipe(Effect.forkChild({ startImmediately: true }));
+      yield* TestClock.adjust("1 minute");
+      expect((yield* queue.snapshot).waiting.map((e) => e.threadId)).toEqual(["third"]);
+      yield* Fiber.interrupt(third);
+      expect((yield* queue.snapshot).waiting).toEqual([]);
+      yield* lease.release;
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
 const entry = (deviceId: string, kind: "simulator" | "game" = "simulator") => ({

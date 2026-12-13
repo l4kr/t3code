@@ -1214,6 +1214,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               ready,
               booted: state.devices.filter((other) => other.hostId === host.id),
               exclusive: context?.exclusive,
+              ...(context?.openedBy === "agent" ? { waitMs: MachineQueue.QUEUE_WAIT_MS } : {}),
             });
             const lease = yield* Effect.uninterruptibleMask((restore) =>
               restore(acquire).pipe(

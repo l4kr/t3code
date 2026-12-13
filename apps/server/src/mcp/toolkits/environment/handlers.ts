@@ -7,6 +7,7 @@ import {
   type SecretRef,
   type ServerSettings,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as MachineQueue from "../../../activity/MachineQueue.ts";
@@ -303,6 +304,8 @@ const access = Effect.gen(function* () {
     });
   return { ...context, descriptor, settings: yield* Settings.ServerSettingsService };
 });
+// A call that arrives over a link answers before T3 Connect's ~100 s idle drop; the caller asks again.
+const LINKED_GAME_WAIT_MS = 45_000;
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
   t3_game_slot: McpToolAccess.afterForwarding(
     McpToolAccess.writes(
@@ -320,7 +323,11 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
             });
           const queue = yield* MachineQueue.MachineQueue;
           return yield* queue
-            .game(sender, scope.client ? `link:${scope.client.sessionId}` : "local", input)
+            .game(
+              sender,
+              scope.client ? `link:${scope.client.sessionId}` : "local",
+              scope.client ? { ...input, waitMs: LINKED_GAME_WAIT_MS } : input,
+            )
             .pipe(
               Effect.mapError(
                 (error) =>
@@ -333,12 +340,23 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         }),
       { linkedCallers: "allowed" },
     ),
-    (input, environmentId, result) =>
+    (input, environmentId, first) =>
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
+        const peers = yield* PeerForwarding.PeerForwarding;
+        const until = (yield* Clock.currentTimeMillis) + MachineQueue.QUEUE_WAIT_MS;
+        let result = first;
+        while (
+          input.action === "acquire" &&
+          result.status === "waiting" &&
+          (yield* Clock.currentTimeMillis) < until
+        )
+          result = yield* peers.call(scope, gameSlotTool, environmentId, {
+            ...input,
+            environmentId,
+          });
         const leaseId = result.leaseId;
         if (scope.thread && input.action === "acquire" && result.status === "granted" && leaseId) {
-          const peers = yield* PeerForwarding.PeerForwarding;
           const queue = yield* MachineQueue.MachineQueue;
           yield* queue
             .watchGame(scope.thread.threadId, leaseId, (release) =>
