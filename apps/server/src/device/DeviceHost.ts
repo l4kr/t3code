@@ -86,6 +86,7 @@ export type HostDevice = Omit<DeviceSummary, "hostId">;
 export interface DeviceOpenContext {
   readonly workspaceRoot?: string | undefined;
   readonly openedBy?: "user" | "agent" | undefined;
+  readonly exclusive?: boolean | undefined;
   readonly onBooted?: ((bootedId: string) => Effect.Effect<void>) | undefined;
 }
 

@@ -32,6 +32,7 @@ import {
   useDeviceState,
 } from "~/state/device";
 import { formatEnvironmentQueryError } from "~/state/query";
+import { releaseRealDevice } from "./releaseRealDevice";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { DeviceLoadingView } from "./DeviceLoadingView";
 import {
@@ -172,6 +173,31 @@ export function DevicePanel(props: {
     if (result._tag === "Failure") settleOperation(formatEnvironmentQueryError(result.cause));
     else if (
       showsWhileOpening &&
+      device.physical &&
+      result.value.hostId === target.hostId &&
+      result.value.deviceId === target.deviceId &&
+      !selectThreadRightPanelState(
+        useRightPanelStore.getState().byThreadKey,
+        hostRef,
+      ).surfaces.some(
+        (surface) =>
+          surface.kind === "device" &&
+          surface.target?.hostId === target.hostId &&
+          surface.target.deviceId === target.deviceId,
+      )
+    ) {
+      void close({
+        environmentId,
+        input: {
+          threadId,
+          hostId: target.hostId,
+          deviceId: target.deviceId,
+          shutdown: false,
+        },
+      });
+      settleOperation(null);
+    } else if (
+      showsWhileOpening &&
       result.value.hostId === target.hostId &&
       result.value.deviceId === target.deviceId
     )
@@ -222,7 +248,9 @@ export function DevicePanel(props: {
 
   const closeActive = (powerOff: boolean) => {
     if (!powerOff) {
+      const release = releaseRealDevice(state, props.threadRef, props.surface.target);
       closeSurface();
+      if (release) void close({ environmentId, input: release });
       return;
     }
     if (!activeSession) return;

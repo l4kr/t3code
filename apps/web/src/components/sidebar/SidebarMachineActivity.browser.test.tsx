@@ -253,6 +253,49 @@ it("shows the running thread, the shared wait order and a limit for just this ma
   });
 });
 
+it("shows who is using each real device apart from the simulator limit", async () => {
+  setup([], {
+    ...baseActivity,
+    devices: [],
+    realDevices: [
+      { platform: "android", id: "serial", name: "Google Pixel 8" },
+      { platform: "ios", id: "spare", name: "Spare iPhone" },
+    ],
+    queue: {
+      simulatorLimit: 2,
+      active: [],
+      waiting: [],
+      devices: [
+        {
+          kind: "device",
+          id: "4",
+          deviceId: "serial",
+          label: "Google Pixel 8",
+          title: "Check push on hardware",
+          threadId: gantry,
+          environmentId,
+          since: 4,
+        },
+      ],
+    },
+  });
+  await using screen = await render(<SidebarMachineActivity />);
+  const trigger = screen.getByRole("button", { name: /Mac/ });
+  expect(trigger.element().textContent).toContain("0/2");
+  await expect.element(trigger.getByLabelText("Real devices in use")).toHaveTextContent("1");
+  await trigger.click();
+  const real = page.getByRole("list", { name: "Real devices" });
+  await expect.element(real).toBeVisible();
+  expect(real.element().textContent).toMatch(
+    /Check push on hardware.*Google Pixel 8.*Free.*Spare iPhone/,
+  );
+  await page.getByRole("button", { name: "Check push on hardware" }).click();
+  expect(mocks.navigate).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId, threadId: gantry },
+  });
+});
+
 it("keeps both capacities visible on an idle host and disables the lower bound", async () => {
   setup([], {
     ...baseActivity,

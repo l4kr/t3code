@@ -72,6 +72,12 @@ function agentDeviceQuickStart(
           : "The Android snapshot helper installs itself on first use.";
   return [
     `${device.name} (${device.version}) runs in the background; the user can watch it in the Device panel.`,
+    ...(device.physical && !host
+      ? [
+          "It is a real device, not a simulator: install builds made for devices.",
+          `Call device_close with hostId ${device.hostId} and deviceId ${device.id} when you finish with it, so other threads can use it.`,
+        ]
+      : []),
     ...(!host && !device.physical
       ? [
           `Call device_close with hostId ${device.hostId} and deviceId ${device.id} immediately after debugging, screenshots or recording, even on failure. T3 powers off simulators you started. Reopen to rejoin the queue after coding or thinking.`,
@@ -323,9 +329,10 @@ const handlers = {
           Object.entries(state.hostStatuses).filter(([id]) => !hostId || id === hostId),
         ),
         hosts: hostId ? state.hosts.filter((host) => host.id === hostId) : state.hosts,
-        devices: hostId
+        devices: (hostId
           ? state.devices.filter((device) => device.hostId === hostId)
-          : state.devices,
+          : state.devices
+        ).toSorted((a, b) => Number(b.physical) - Number(a.physical)),
         open,
       };
     }).pipe(Effect.mapError(toolError)),
@@ -362,7 +369,16 @@ const handlers = {
         );
       // Resolve consent and agent connectivity before creating, booting or registering a session.
       if (create) yield* agentReady(hostId ?? LOCAL_DEVICE_HOST_ID);
-      const target = create
+      const agentUsable = (device: DeviceSummary) =>
+        devices.agentReadinessIfSupported(device.hostId).pipe(
+          Effect.map((ready) => ready !== null),
+          Effect.orElseSucceed(() => false),
+        );
+      const routed =
+        create || input.deviceId !== undefined || input.platform === undefined
+          ? undefined
+          : yield* devices.routeDevice({ platform: input.platform, hostId });
+      const picked = create
         ? yield* devices.create({
             threadId: scope.thread.threadId,
             hostId,
@@ -370,8 +386,25 @@ const handlers = {
             model: create.model,
             runtime: create.runtime,
           })
-        : yield* pickDevice(state, { ...input, hostId });
-      if (!create) yield* agentReady(target.hostId);
+        : routed && (yield* agentUsable(routed))
+          ? routed
+          : yield* pickDevice(state, { ...input, hostId });
+      if (!create) yield* agentReady(picked.hostId);
+      if (
+        !create &&
+        input.deviceId === undefined &&
+        picked !== routed &&
+        !(yield* devices.realDeviceFree(picked, scope.thread.threadId))
+      )
+        return yield* new DeviceToolUnavailableError({
+          reason: `${picked.name} is in use by another thread, and no other ${picked.platform} device is free. Try again in a few minutes.`,
+        });
+      const target =
+        create || picked === routed
+          ? picked
+          : yield* devices.preferRealDevice(picked, scope.thread.threadId);
+      const requested =
+        !create && input.deviceId !== undefined && target !== picked ? picked : undefined;
       const session = yield* devices
         .open(
           {
@@ -380,10 +413,20 @@ const handlers = {
             deviceId: target.id,
             platform: target.platform,
           },
-          { workspaceRoot: yield* threadWorkspaceRoot(scope.thread.threadId), openedBy: "agent" },
+          {
+            workspaceRoot: yield* threadWorkspaceRoot(scope.thread.threadId),
+            openedBy: "agent",
+            exclusive: target.physical && (input.deviceId === undefined || target !== picked),
+          },
         )
         .pipe(
           Effect.catchTags({
+            DeviceInUseError: () =>
+              Effect.fail(
+                new DeviceToolUnavailableError({
+                  reason: `${target.name} was just taken by another thread. Call device_open again to get another device.`,
+                }),
+              ),
             DeviceQueuedError: (error) =>
               Effect.succeed({
                 status: "waiting" as const,
@@ -434,6 +477,11 @@ const handlers = {
         device,
         agentDevice: { command, targetArgs, session: agent.session },
         quickStart: [
+          ...(requested
+            ? [
+                `You asked for ${requested.name}, but real devices come first, so this is the real device ${device.name}${device.hostId === requested.hostId ? "" : ` on host ${device.hostId}`}. If you need ${requested.name} as well, call device_open with its id again.`,
+              ]
+            : []),
           ...(holders.length > 0
             ? [
                 holders.length === 1

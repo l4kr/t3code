@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DeviceHostUnavailableError,
+  DeviceInUseError,
   DeviceQueuedError,
   DeviceId,
   DeviceOperationError,
@@ -131,6 +132,9 @@ const layerDeviceServiceMock = Layer.mock(DeviceService.DeviceService)({
     }),
 
   sessionsForThread: (id) => Effect.succeed(id === threadId ? [openSession] : []),
+  preferRealDevice: Effect.succeed,
+  routeDevice: () => Effect.undefined,
+  realDeviceFree: () => Effect.succeed(true),
   agentClaims: () => Effect.succeed([]),
   locateSession: (input) =>
     Effect.succeed(
@@ -258,6 +262,7 @@ it.effect("rejects unavailable agent access before booting or opening a device",
         new DeviceHostUnavailableError({ hostId: "local", reason: "Agent access is disabled." }),
       ),
     open: () => Effect.die("Must not boot or register a device when agent access fails"),
+    routeDevice: () => Effect.succeed(device),
   });
   return Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -360,6 +365,9 @@ describe("device targeting across hosts", () => {
           return session(input.hostId ?? "local", input.deviceId, input.platform);
         }),
       sessionsForThread: () => Effect.succeed(sessions),
+      preferRealDevice: Effect.succeed,
+      routeDevice: () => Effect.undefined,
+      realDeviceFree: () => Effect.succeed(true),
       agentClaims: () => Effect.succeed([]),
       locateDevice: (input) =>
         Effect.succeed(
@@ -433,6 +441,84 @@ describe("device targeting across hosts", () => {
 
   const localOpen = { hostId: device.hostId, deviceId: device.id };
   const macOpen = { hostId: macIphone.hostId, deviceId: macIphone.id };
+
+  it.effect("opens a free real device in place of the simulator the agent picked", () => {
+    const phone = { ...macIphone, id: "PHONE-UDID", name: "Test iPhone", physical: true };
+    return run(
+      [],
+      ({ call, opened }) =>
+        Effect.gen(function* () {
+          const result = yield* call("device_open", macOpen);
+          expect(opened).toEqual([{ hostId: "mac-mini", deviceId: "PHONE-UDID" }]);
+          expect(text(result)).toContain("real devices come first");
+          expect(text(result)).toContain(
+            "device_close with hostId mac-mini and deviceId PHONE-UDID",
+          );
+        }),
+      {
+        list: Effect.succeed({ ...multiHostState, devices: [...multiHostState.devices, phone] }),
+        state: Effect.succeed({ ...multiHostState, devices: [...multiHostState.devices, phone] }),
+        preferRealDevice: (picked) => Effect.succeed(picked.id === macIphone.id ? phone : picked),
+      },
+    );
+  });
+
+  it.effect("tells an agent to wait when the only device is a phone another thread holds", () => {
+    const phone = { ...localPixel, id: "serial", name: "Pixel 8", booted: true, physical: true };
+    const onlyPhone = { ...multiHostState, devices: [device, phone] };
+    return run(
+      [],
+      ({ call, opened }) =>
+        Effect.gen(function* () {
+          const result = yield* call("device_open", { platform: "android", hostId: "local" });
+          expect(result.isError).toBe(true);
+          expect(text(result)).toContain("Pixel 8 is in use by another thread");
+          expect(opened).toEqual([]);
+        }),
+      {
+        list: Effect.succeed(onlyPhone),
+        state: Effect.succeed(onlyPhone),
+        realDeviceFree: () => Effect.succeed(false),
+      },
+    );
+  });
+
+  it.effect("claims a routed phone alone and sends a thread that lost it back to routing", () => {
+    const phone = { ...localPixel, id: "serial", name: "Pixel 8", booted: true, physical: true };
+    const withPhone = { ...multiHostState, devices: [device, phone] };
+    const claims: Array<boolean | undefined> = [];
+    return run(
+      [],
+      ({ call }) =>
+        Effect.gen(function* () {
+          const result = yield* call("device_open", { platform: "android" });
+          expect(claims).toEqual([true]);
+          expect(result.isError).toBe(true);
+          expect(text(result)).toContain("Pixel 8 was just taken by another thread");
+          yield* call("device_open", { hostId: "local", deviceId: "serial" });
+          expect(claims).toEqual([true, false]);
+        }),
+      {
+        list: Effect.succeed(withPhone),
+        state: Effect.succeed(withPhone),
+        routeDevice: () => Effect.succeed(phone),
+        locateDevice: () => Effect.succeedSome(phone),
+        open: (input, context) =>
+          Effect.suspend(() => {
+            claims.push(context?.exclusive ?? false);
+            return context?.exclusive
+              ? Effect.fail(
+                  new DeviceInUseError({
+                    hostId: phone.hostId,
+                    deviceId: phone.id,
+                    threadIds: [ThreadId.make("other")],
+                  }),
+                )
+              : Effect.succeed(session(input.hostId ?? "local", input.deviceId, input.platform));
+          }),
+      },
+    );
+  });
 
   it.effect(
     "gives a waiting agent its position and the exact device to retry without failing the tool",

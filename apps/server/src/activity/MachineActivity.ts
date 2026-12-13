@@ -372,8 +372,14 @@ export const make = Effect.gen(function* () {
     const status = yield* (
       queue?.snapshot.pipe(Effect.orElseSucceed(() => undefined)) ?? Effect.undefined
     );
+    const realDevices = (yield* devices.state).devices.flatMap((device) =>
+      device.hostId === LOCAL_DEVICE_HOST_ID && device.physical
+        ? [{ platform: device.platform, id: device.id, name: device.name }]
+        : [],
+    );
     return {
       ...(status ? { queue: status } : {}),
+      ...(realDevices.length ? { realDevices } : {}),
       cpuCount,
       memoryTotalBytes: resources.totalMemoryBytes,
       memoryAvailableBytes: resources.availableMemoryBytes,

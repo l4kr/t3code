@@ -23,6 +23,8 @@ import {
   type RightPanelSurface,
 } from "../rightPanelStore";
 import { readThreadShell, waitForThreadShellRemoval } from "../state/entities";
+import { releaseRealDevice } from "../components/device/releaseRealDevice";
+import { deviceEnvironment, readLoadedDeviceState } from "../state/device";
 import { previewEnvironment } from "../state/preview";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { threadEnvironment } from "../state/threads";
@@ -31,7 +33,8 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useStableCallback } from "./useStableCallback";
 
 /**
- * Closing releases preview and terminal sessions, and deletes a side chat that never ran.
+ * Closing releases preview, terminal and user-opened real device sessions, and deletes a side chat
+ * that never ran.
  * Agent-driven browsers and terminal tabs require confirmation.
  */
 export function useRightPanelSurfaceClose(input: {
@@ -42,6 +45,7 @@ export function useRightPanelSurfaceClose(input: {
   const view = useOwnerWindow();
   const closePreview = useAtomCommand(previewEnvironment.close, "preview close");
   const deleteThread = useAtomCommand(threadEnvironment.delete, "side chat delete");
+  const closeDevice = useAtomCommand(deviceEnvironment.close, { reportFailure: false });
   const canOperatePreview = useEnvironmentScope(
     threadRef?.environmentId ?? null,
     AuthPreviewOperateScope,
@@ -71,6 +75,14 @@ export function useRightPanelSurfaceClose(input: {
         storeCloseTerminal(ref, terminalId);
         terminalActions.closeTerminalSession(terminalId, ref);
       }
+    }
+    if (surface.kind === "device") {
+      const release = releaseRealDevice(
+        readLoadedDeviceState(ref.environmentId),
+        ref,
+        surface.target,
+      );
+      if (release) void closeDevice({ environmentId: ref.environmentId, input: release });
     }
     if (
       surface.kind === "thread" &&

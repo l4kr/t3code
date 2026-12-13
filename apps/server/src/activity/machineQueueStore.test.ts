@@ -161,6 +161,73 @@ describe("one line per machine", () => {
     expect(later.snapshot.active).toEqual([]);
   });
 
+  it("admits real devices at once without spending a simulator seat or touching games", () => {
+    using queue = fixture();
+    queue.run({ action: "limit", limit: 1 });
+    const useReal = (owner: string, exclusive?: boolean) =>
+      queue.run({
+        action: "acquire",
+        owner,
+        ...(exclusive ? { exclusive } : {}),
+        request: {
+          kind: "device",
+          deviceId: "serial",
+          threadId: ThreadId.make(owner),
+          environmentId: "home",
+          title: owner,
+          label: "Pixel",
+        },
+        booted: [],
+      });
+    expect(queue.acquire("game").position).toBe(0);
+    expect(queue.acquire("sim", "phone").position).toBe(1);
+    const real = useReal("a");
+    expect(real.position).toBe(0);
+    expect(useReal("b").position).toBe(0);
+    expect(useReal("c", true)).toMatchObject({ id: null, position: null });
+    expect(useReal("a", true)).toMatchObject({ id: real.id, position: 0 });
+    expect(real.snapshot.active.map((entry) => entry.kind)).toEqual(["game"]);
+    queue.release("game");
+    expect(queue.acquire("sim", "phone").position).toBe(0);
+    const snapshot = queue.run({ action: "snapshot" }).snapshot;
+    expect(snapshot.devices?.map((entry) => entry.threadId)).toEqual(["a", "b"]);
+    queue.advance(100_000);
+    queue.run({ action: "renew", owner: "a", id: real.id! });
+    queue.advance(30_000);
+    queue.release("b");
+    expect(queue.run({ action: "snapshot" }).snapshot.devices).toEqual([
+      expect.objectContaining({ threadId: "a", deviceId: "serial", label: "Pixel" }),
+    ]);
+    queue.release("a", real.id!);
+    expect(queue.run({ action: "snapshot" }).snapshot.devices).toEqual([]);
+  });
+
+  it("keeps real-device use written next to a server that predates it", () => {
+    using db = new NodeSqlite.DatabaseSync(":memory:");
+    db.exec("CREATE TABLE queue (id INTEGER PRIMARY KEY, state TEXT NOT NULL)");
+    db.prepare("INSERT INTO queue VALUES(1,?)").run(JSON.stringify({ limit: 2, tickets: [] }));
+    const result = transact(
+      db,
+      {
+        action: "acquire",
+        owner: "a",
+        request: {
+          kind: "device",
+          deviceId: "serial",
+          threadId: ThreadId.make("a"),
+          environmentId: "home",
+          title: "A",
+        },
+        booted: [],
+      },
+      0,
+    );
+    expect(result.position).toBe(0);
+    const stored = JSON.parse(String(db.prepare("SELECT state FROM queue").get()?.state));
+    expect(stored.tickets).toEqual([]);
+    expect(stored.devices).toHaveLength(1);
+  });
+
   it("expires abandoned requests and protects a replacement from late cleanup or a different owner", () => {
     using queue = fixture();
     const old = queue.acquire("a");

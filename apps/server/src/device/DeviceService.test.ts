@@ -1232,6 +1232,151 @@ describe("sharing a machine with games", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  const realDevices = [
+    {
+      id: DeviceId.make("serial"),
+      name: "Google Pixel 8",
+      platform: "android" as const,
+      version: "Android 15",
+      booted: true,
+      physical: true,
+    },
+    {
+      id: DeviceId.make("slate"),
+      name: "samsung Galaxy Tab S9",
+      platform: "android" as const,
+      version: "Android 15",
+      booted: true,
+      physical: true,
+    },
+  ];
+
+  it.effect(
+    "hands agents a free real phone before an emulator, outside the queue and beside a game",
+    () =>
+      Effect.gen(function* () {
+        const { service, queue, play, devices } = yield* setup();
+        devices.push(...realDevices);
+        const emulator = (yield* service.list).devices.find((d) => d.id === "Pixel_API_35")!;
+        expect((yield* service.preferRealDevice(emulator, ThreadId.make("asker"))).id).toBe(
+          "serial",
+        );
+        expect((yield* play).status).toBe("granted");
+        yield* service.open(
+          { threadId, deviceId: "serial", platform: "android" },
+          { openedBy: "agent" },
+        );
+        expect((yield* queue.snapshot).devices).toEqual([
+          expect.objectContaining({ threadId, deviceId: "serial", kind: "device" }),
+        ]);
+        expect((yield* service.preferRealDevice(emulator, ThreadId.make("asker"))).id).toBe(
+          "Pixel_API_35",
+        );
+        yield* service.close({ threadId });
+        expect((yield* queue.snapshot).devices).toEqual([]);
+        expect((yield* service.preferRealDevice(emulator, ThreadId.make("asker"))).id).toBe(
+          "serial",
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("frees a real phone the user opened twice once they close it", () =>
+    Effect.gen(function* () {
+      const { service, queue, devices } = yield* setup();
+      devices.push(...realDevices);
+      const phone = { threadId, deviceId: "serial", platform: "android" } as const;
+      yield* service.open(phone);
+      yield* service.open(phone);
+      expect((yield* queue.snapshot).devices).toHaveLength(1);
+      yield* service.close({
+        threadId,
+        hostId: LOCAL_DEVICE_HOST_ID,
+        deviceId: "serial",
+        shutdown: false,
+      });
+      expect((yield* service.list).sessions).toEqual([]);
+      expect((yield* queue.snapshot).devices).toEqual([]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("routes past an emulator another server holds to one that can start now", () =>
+    Effect.gen(function* () {
+      const { service, queue, devices } = yield* setup();
+      devices.push({
+        id: DeviceId.make("emulator-5556"),
+        name: "Pixel_Busy",
+        platform: "android",
+        version: "Android 15",
+        booted: true,
+        physical: false,
+      });
+      const busy = (yield* service.list).devices.find((d) => d.name === "Pixel_Busy")!;
+      yield* queue.acquireDevice({
+        threadId: ThreadId.make("other-server"),
+        device: busy,
+        ready: { hostId: busy.hostId } as DeviceService.DeviceReadiness,
+        booted: [],
+      });
+      expect(yield* service.routeDevice({ platform: "android" })).toMatchObject({
+        name: "Pixel_API_35",
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "drops a queued emulator ticket when a phone takes its place, and keeps the emulator for a thread holding a phone",
+    () =>
+      Effect.gen(function* () {
+        const { service, queue, play, devices } = yield* setup();
+        expect((yield* play).status).toBe("granted");
+        const waiting = yield* service.open(input).pipe(Effect.flip, Effect.forkChild);
+        yield* TestClock.adjust("21 seconds");
+        yield* Fiber.join(waiting);
+        expect((yield* queue.snapshot).waiting).toHaveLength(1);
+        devices.push(realDevices[0]!, { ...realDevices[0]!, id: DeviceId.make("spare") });
+        const emulator = (yield* service.list).devices.find((d) => d.id === "Pixel_API_35")!;
+        const phone = yield* service.preferRealDevice(emulator, threadId);
+        expect(phone.physical).toBe(true);
+        expect((yield* queue.snapshot).waiting).toEqual([]);
+        yield* service.open({ threadId, deviceId: phone.id, platform: "android" });
+        expect((yield* service.preferRealDevice(emulator, threadId)).id).toBe("Pixel_API_35");
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("tells a phone held by another thread from one this thread holds", () =>
+    Effect.gen(function* () {
+      const { service, devices } = yield* setup();
+      devices.push(realDevices[0]!);
+      const phone = (yield* service.list).devices.find((d) => d.id === "serial")!;
+      expect(yield* service.realDeviceFree(phone, threadId)).toBe(true);
+      yield* service.open({ threadId, deviceId: "serial", platform: "android" });
+      expect(yield* service.realDeviceFree(phone, threadId)).toBe(true);
+      expect(yield* service.realDeviceFree(phone, ThreadId.make("other"))).toBe(false);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps the emulator when the machine's real phone is busy elsewhere", () =>
+    Effect.gen(function* () {
+      const { service, queue, devices } = yield* setup();
+      devices.push(...realDevices);
+      const listed = (yield* service.list).devices;
+      const emulator = listed.find((d) => d.id === "Pixel_API_35")!;
+      const elsewhere = yield* queue.acquireDevice({
+        threadId: ThreadId.make("other-server"),
+        device: listed.find((d) => d.id === "serial")!,
+        ready: { hostId: emulator.hostId } as DeviceService.DeviceReadiness,
+        booted: [],
+      });
+      expect((yield* service.preferRealDevice(emulator, ThreadId.make("asker"))).id).toBe(
+        "Pixel_API_35",
+      );
+      yield* elsewhere.release;
+      expect((yield* service.preferRealDevice(emulator, ThreadId.make("asker"))).id).toBe("serial");
+      const tabletAvd = { ...emulator, id: DeviceId.make("Pixel_Tablet"), name: "Pixel_Tablet" };
+      expect((yield* service.preferRealDevice(tabletAvd, ThreadId.make("asker"))).id).toBe("slate");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect(
     "keeps a reopened emulator reserved through a failed shutdown and admits the next game after close",
     () =>

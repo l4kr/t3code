@@ -71,13 +71,23 @@ here must appear there. In detail:
   server shuts down the newest simulators holding no slot whenever more are booted than the limit
   allows, whoever booted them, so agents open a simulator with `device_open` before a test or
   script boots it.
+- **Real devices first.** An agent's `device_open` with only a platform goes through
+  `DeviceService.routeDevice`: a free real phone or tablet on any local or SSH host (nearest first),
+  else a simulator on the host with a free seat (local first, booted first, phones before tablets),
+  else the same order through the queue. When the agent names a simulator, `preferRealDevice` swaps in
+  a free real device of the same platform and form factor (guessed from the name), nearest host
+  first, and the result says so; naming the simulator again while holding the real device gets
+  the simulator. A real device is free unless any session or any server's queue entry holds it.
+  Real-device use is recorded beside the queue in `machine-queue.sqlite` (`devices`, a field older
+  servers preserve) so every server shows who uses it, but it never counts toward the simulator
+  limit, waits, or blocks a game. Closing the tab of a real device the user opened ends its session.
 - **Simulator and emulator lifecycle.** Agents use `device_open` for each interactive session.
   They call `device_close` after debugging, taking screenshots or recording. Closing normally
   shuts down the simulator the agent booted. The idle sweep catches abandoned sessions
   when the thread goes idle or after five minutes without device activity in a running thread.
   An ongoing recording or command, or a build or test naming its UDID, keeps the simulator in use. Reopening joins the back
-  of the queue. Physical phones and cloud devices use their own
-  lifecycle; `device_open` without a device picks a connected phone first. A simulator the user already had running still counts toward capacity.
+  of the queue. Real devices close the same way but are never powered off; cloud devices use
+  their own lifecycle. A simulator the user already had running still counts toward capacity.
   `device_close` with `shutdown` reports failures, force-stops hung shutdowns after
   60 seconds, and reaps orphaned iOS runtime processes. Simulators and emulators created through
   `device_open` `create` are deleted once every thread that used them passes its settled-retention

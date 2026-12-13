@@ -76,6 +76,24 @@ const makeActivity = Effect.fn(function* (shutdownWorks = true) {
                 booted: true,
                 physical: false,
               },
+              {
+                hostId: "local",
+                id: "PHONE-UDID",
+                platform: "ios",
+                name: "Test iPhone",
+                version: "26.0",
+                booted: true,
+                physical: true,
+              },
+              {
+                hostId: "mac-mini",
+                id: "OTHER-PHONE",
+                platform: "ios",
+                name: "Remote iPhone",
+                version: "26.0",
+                booted: true,
+                physical: true,
+              },
             ],
           } as unknown as DeviceServiceState),
           shutdown: (input) =>
@@ -153,6 +171,9 @@ describe("MachineActivity", () => {
           cpuPercent: 40,
           memoryBytes: (204800 + 819200) * 1024,
         },
+      ]);
+      expect(snapshot.realDevices).toEqual([
+        { platform: "ios", id: "PHONE-UDID", name: "Test iPhone" },
       ]);
     }),
   );

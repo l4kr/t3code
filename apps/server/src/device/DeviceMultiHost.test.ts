@@ -156,3 +156,118 @@ it.effect("keeps hosts independent when serials collide and another host fails",
     ),
   ),
 );
+
+it.effect(
+  "sends a platform-only request to a free real phone on any machine before an emulator",
+  () =>
+    Effect.gen(function* () {
+      let deskTakesAgents = false;
+      const listings: Record<string, ReadonlyArray<object>> = {
+        local: [
+          {
+            id: "Pixel",
+            name: "Pixel",
+            version: "36",
+            platform: "android",
+            booted: true,
+            physical: false,
+          },
+        ],
+        desk: [
+          {
+            id: "serial",
+            name: "Google Pixel 8",
+            version: "36",
+            platform: "android",
+            booted: true,
+            physical: true,
+          },
+        ],
+      };
+      const host = (id: string): DeviceHost.DeviceHost["Service"] => {
+        const http = HttpClient.make((request) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({ simulators: [], emulators: listings[id] }),
+            ),
+          ),
+        );
+        const run = () => Effect.succeed({ stdout: " V....D libx264", stderr: "", code: 0 });
+        const ready: DeviceHost.DeviceHostAgentReady = {
+          nodePath: process.execPath,
+          hub: { origin: `http://${id}` },
+          devices: makeDeviceHubOperations({
+            hostId: id,
+            origin: `http://${id}`,
+            http,
+            run,
+            platformAvailable: () => Effect.succeed(true),
+          }),
+          agentDevice: { baseUrl: `http://${id}`, token: "test", entryPath: "/agent-device" },
+          releaseAgentSession: releaseAgentDeviceSession(http, {
+            baseUrl: `http://${id}`,
+            token: "test",
+          }),
+          run,
+          helpers: { serveSimAxSettings: null, serveSimCli: null },
+        };
+        return {
+          id,
+          label: id,
+          summary: Effect.succeed({
+            id,
+            label: id,
+            kind: id === "local" ? "local" : "ssh",
+            hubInstalled: true,
+            agentDeviceInstalled: true,
+            platforms: [{ platform: "android", available: true }],
+          }),
+          platformAvailability: (platform) => Effect.succeed({ platform, available: true }),
+          ensureReady: () => Effect.succeed(ready),
+          ensureAgentReady: () =>
+            id === "local" || deskTakesAgents
+              ? Effect.succeed(ready)
+              : Effect.fail(
+                  new DeviceHost.DeviceHostError({ hostId: id, step: "starting", cause: null }),
+                ),
+          current: Effect.succeed(ready),
+          stopAgent: Effect.void,
+          stop: Effect.void,
+        };
+      };
+      const service = yield* DeviceService.makeWithHosts(
+        new Map(["local", "desk"].map((id) => [id, host(id)])),
+      ).pipe(Effect.provide(NodeCrypto.layer));
+      const listed = yield* service.list;
+      const emulator = listed.devices.find((device) => device.id === "Pixel")!;
+      expect(yield* service.routeDevice({ platform: "android" })).toMatchObject({
+        hostId: "desk",
+        id: "serial",
+      });
+      expect(yield* service.preferRealDevice(emulator, ThreadId.make("asker"))).toBe(emulator);
+      deskTakesAgents = true;
+      expect(yield* service.preferRealDevice(emulator, ThreadId.make("asker"))).toMatchObject({
+        hostId: "desk",
+      });
+      expect(yield* service.routeDevice({ platform: "android", hostId: "local" })).toMatchObject({
+        id: "Pixel",
+      });
+      expect(yield* service.routeDevice({ platform: "ios" })).toBeUndefined();
+      yield* service.open({
+        threadId: ThreadId.make("other"),
+        hostId: "desk",
+        deviceId: "serial",
+        platform: "android",
+      });
+      expect(yield* service.routeDevice({ platform: "android" })).toMatchObject({
+        hostId: "local",
+        id: "Pixel",
+      });
+      expect(yield* service.preferRealDevice(emulator, ThreadId.make("asker"))).toBe(emulator);
+    }).pipe(
+      Effect.provide(
+        ServerSettings.layerTest({ enableDeviceSupport: true, enableAgentDeviceAccess: true }),
+      ),
+    ),
+);

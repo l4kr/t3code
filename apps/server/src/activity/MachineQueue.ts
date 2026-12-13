@@ -1,6 +1,7 @@
 import * as NodeSqlite from "node:sqlite";
 import {
   DeviceHostUnavailableError,
+  DeviceInUseError,
   DeviceQueuedError,
   type DeviceSummary,
   LOCAL_DEVICE_HOST_ID,
@@ -84,9 +85,10 @@ export const enforceSimulatorLimit = (input: {
   }).pipe(Effect.withSpan("MachineQueue.enforceSimulatorLimit"));
 };
 
-export interface SimulatorLease {
+export interface DeviceLease {
   readonly id: string;
   readonly waited: boolean;
+  readonly physical: boolean;
   readonly release: Effect.Effect<void>;
 }
 
@@ -107,12 +109,24 @@ export class MachineQueue extends Context.Service<
   {
     readonly snapshot: Effect.Effect<MachineQueueSnapshot, MachineActivityError>;
     readonly setSimulatorLimit: (limit: number) => Effect.Effect<void, MachineActivityError>;
-    readonly acquireSimulator: (input: {
+    readonly acquireDevice: (input: {
       threadId: ThreadId;
       device: DeviceSummary;
       ready: DeviceReadiness;
       booted: readonly DeviceSummary[];
-    }) => Effect.Effect<SimulatorLease, DeviceHostUnavailableError | DeviceQueuedError>;
+      exclusive?: boolean | undefined;
+    }) => Effect.Effect<
+      DeviceLease,
+      DeviceHostUnavailableError | DeviceQueuedError | DeviceInUseError
+    >;
+    readonly hostSnapshot: (
+      ready: DeviceReadiness,
+    ) => Effect.Effect<MachineQueueSnapshot, MachineActivityError>;
+    readonly withdraw: (input: {
+      threadId: ThreadId;
+      device: DeviceSummary;
+      ready: DeviceReadiness;
+    }) => Effect.Effect<void, MachineActivityError>;
     readonly game: (
       sender: OrchestrationV2LinkedSender,
       namespace: string,
@@ -258,19 +272,35 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
     },
   );
 
-  const simulatorUsers = new Map<string, number>();
-  const acquireSimulator: MachineQueue["Service"]["acquireSimulator"] = Effect.fn(
-    "MachineQueue.acquireSimulator",
-  )(function* ({ threadId, device, ready, booted }) {
+  const storeFor = (ready: DeviceReadiness) =>
+    ready.hostId === LOCAL_DEVICE_HOST_ID ? local : remoteStore(ready);
+  const hostSnapshot: MachineQueue["Service"]["hostSnapshot"] = (ready) =>
+    storeFor(ready)({ action: "snapshot" }).pipe(Effect.map(({ snapshot }) => snapshot));
+  const withdraw: MachineQueue["Service"]["withdraw"] = ({ threadId, device, ready }) =>
+    storeFor(ready)({
+      action: "leave",
+      owner: ownerKey(
+        "simulator",
+        environmentId,
+        threadId,
+        device.platform === "android" ? device.name : device.id,
+      ),
+    }).pipe(Effect.asVoid);
+  const deviceUsers = new Map<string, number>();
+  const acquireDevice: MachineQueue["Service"]["acquireDevice"] = Effect.fn(
+    "MachineQueue.acquireDevice",
+  )(function* ({ threadId, device, ready, booted, exclusive }) {
     const hostId = device.hostId;
-    const store = hostId === LOCAL_DEVICE_HOST_ID ? local : remoteStore(ready);
-    const deviceId = device.platform === "android" ? device.name : device.id;
-    const owner = ownerKey("simulator", environmentId, threadId, deviceId);
+    const store = storeFor(ready);
+    const { physical } = device;
+    const deviceId = device.platform === "android" && !physical ? device.name : device.id;
+    const kind = physical ? ("device" as const) : ("simulator" as const);
+    const owner = ownerKey(kind, environmentId, threadId, deviceId);
     const thread = yield* getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
     const request = {
       threadId,
       environmentId,
-      kind: "simulator" as const,
+      kind,
       title: (thread?.title ?? threadId).slice(0, 160),
       deviceId,
       label: device.name,
@@ -284,12 +314,24 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
       const ids = listing
         .filter((d) => d.booted && !d.physical)
         .map((d) => (d.platform === "android" ? d.name : d.id));
-      const result = yield* store({ action: "acquire", owner, request, booted: ids }).pipe(
-        Effect.mapError(failed),
-      );
-      const id = result.id!;
+      const result = yield* store({
+        action: "acquire",
+        owner,
+        request,
+        booted: ids,
+        ...(physical && exclusive ? { exclusive } : {}),
+      }).pipe(Effect.mapError(failed));
+      if (result.id === null)
+        return yield* new DeviceInUseError({
+          hostId,
+          deviceId: device.id,
+          threadIds: (result.snapshot.devices ?? []).flatMap((entry) =>
+            entry.deviceId === deviceId ? [entry.threadId] : [],
+          ),
+        });
+      const id = result.id;
       if (result.position === 0) {
-        simulatorUsers.set(id, (simulatorUsers.get(id) ?? 0) + 1);
+        deviceUsers.set(id, (deviceUsers.get(id) ?? 0) + 1);
         let closed = false;
         yield* watch(
           id,
@@ -298,15 +340,16 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
         return {
           id,
           waited,
+          physical,
           release: Effect.gen(function* () {
             if (closed) return;
             closed = true;
-            const remaining = (simulatorUsers.get(id) ?? 1) - 1;
+            const remaining = (deviceUsers.get(id) ?? 1) - 1;
             if (remaining > 0) {
-              simulatorUsers.set(id, remaining);
+              deviceUsers.set(id, remaining);
               return;
             }
-            simulatorUsers.delete(id);
+            deviceUsers.delete(id);
             watching.delete(id);
             yield* store({ action: "release", owner, id }).pipe(Effect.ignore);
           }),
@@ -333,7 +376,9 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
     setSimulatorLimit: Effect.fn("MachineQueue.setSimulatorLimit")((limit: number) =>
       local({ action: "limit", limit }).pipe(Effect.asVoid),
     ),
-    acquireSimulator,
+    acquireDevice,
+    hostSnapshot,
+    withdraw,
     game,
     watchGame,
   });

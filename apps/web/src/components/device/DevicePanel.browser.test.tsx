@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   closeSurface: vi.fn(),
   closePanel: vi.fn(),
   panelOpen: true,
+  extraSurfaces: [] as unknown[],
 }));
 const phone = {
   hostId: "local",
@@ -105,7 +106,7 @@ vi.mock("~/rightPanelStore", () => ({
   selectThreadRightPanelState: () => ({
     isOpen: mocks.panelOpen,
     activeSurfaceId: "device",
-    surfaces: [picker],
+    surfaces: [picker, ...mocks.extraSurfaces],
   }),
 }));
 vi.mock("~/components/preview/agentOpenedPreviews", () => ({
@@ -113,8 +114,11 @@ vi.mock("~/components/preview/agentOpenedPreviews", () => ({
 }));
 vi.mock("~/components/device/DeviceHostUpdates", () => ({ DeviceHostUpdates: () => null }));
 vi.mock("~/components/device/DeviceWorkspace", () => ({
-  DeviceWorkspace: ({ onPowerOff }: { onPowerOff: () => void }) => (
-    <button onClick={onPowerOff}>Power off</button>
+  DeviceWorkspace: ({ onClose, onPowerOff }: { onClose: () => void; onPowerOff: () => void }) => (
+    <>
+      <button onClick={onClose}>Close</button>
+      <button onClick={onPowerOff}>Power off</button>
+    </>
   ),
 }));
 vi.mock("~/components/preview/PreviewPanelShell", () => ({
@@ -174,6 +178,7 @@ const errors = () => container.querySelectorAll('[role="alert"]');
 function setup() {
   vi.resetAllMocks();
   mocks.panelOpen = true;
+  mocks.extraSurfaces = [];
   mocks.list.mockResolvedValue({ _tag: "Success", value: { hostId: "local", deviceId: "" } });
   currentState = deviceState;
   container = document.createElement("div");
@@ -337,5 +342,94 @@ describe("DevicePanel picking a running device", () => {
     expect(mocks.openDevice.mock.calls).toEqual([[threadA, phoneTarget]]);
     await act(async () => opening.settle(opened));
     expect(mocks.openDevice).toHaveBeenCalledOnce();
+  });
+});
+
+describe("DevicePanel closing a device tab", () => {
+  const usbPhone = {
+    ...phone,
+    id: "usb",
+    name: "USB Phone",
+    booted: true,
+    physical: true,
+  } as const;
+  const usbTarget = { ...phoneTarget, deviceId: "usb", name: "USB Phone" } as const;
+  const sessionOn = (deviceId: string, openedBy: "user" | "agent") => ({
+    ...deviceState.sessions[0]!,
+    deviceId,
+    openedBy,
+  });
+
+  it("frees a real device the user opened, so other threads can have it", async () => {
+    setup();
+    currentState = { ...deviceState, devices: [usbPhone], sessions: [sessionOn("usb", "user")] };
+    mocks.close.mockResolvedValue(opened);
+    const surface = { id: "device:local:usb", kind: "device", target: usbTarget } as const;
+    await using screen = await render(devicePanel(threadA, surface), { container });
+
+    await screen.getByRole("button", { name: "Close", exact: true }).click();
+
+    expect(mocks.closeSurface.mock.calls).toEqual([[threadA, surface.id]]);
+    await vi.waitFor(() =>
+      expect(mocks.close.mock.calls).toEqual([
+        [
+          {
+            environmentId: threadA.environmentId,
+            input: {
+              threadId: threadA.threadId,
+              hostId: "local",
+              deviceId: "usb",
+              shutdown: false,
+            },
+          },
+        ],
+      ]),
+    );
+  });
+});
+
+describe("DevicePanel opening a real device", () => {
+  const usbPhone = {
+    ...phone,
+    id: "usb",
+    name: "USB Phone",
+    booted: true,
+    physical: true,
+  } as const;
+  const usbTarget = { ...phoneTarget, deviceId: "usb", name: "USB Phone" } as const;
+  const openedUsb = { _tag: "Success", value: { hostId: "local", deviceId: "usb" } } as const;
+
+  it.each([
+    { tab: "closed while it opened", shown: false },
+    { tab: "still open", shown: true },
+  ])("frees the phone only when its tab was $tab", async ({ shown }) => {
+    setup();
+    currentState = { ...deviceState, devices: [usbPhone], sessions: [] };
+    if (shown)
+      mocks.extraSurfaces = [{ id: "device:local:usb", kind: "device", target: usbTarget }];
+    const opening = deferred();
+    mocks.open.mockReturnValueOnce(opening.promise);
+    mocks.close.mockResolvedValue(openedUsb);
+    await using screen = await render(devicePanel(threadA), { container });
+    await screen.getByRole("button", { name: "Open USB Phone" }).click();
+    await act(async () => opening.settle(openedUsb));
+
+    expect(mocks.close.mock.calls).toEqual(
+      shown
+        ? []
+        : [
+            [
+              {
+                environmentId: threadA.environmentId,
+                input: {
+                  threadId: threadA.threadId,
+                  hostId: "local",
+                  deviceId: "usb",
+                  shutdown: false,
+                },
+              },
+            ],
+          ],
+    );
   });
 });

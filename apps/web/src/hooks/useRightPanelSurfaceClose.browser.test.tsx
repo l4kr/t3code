@@ -13,6 +13,8 @@ const fixture = vi.hoisted(() => ({
   failClose: false,
   previewSessions: {} as Record<string, unknown>,
   shells: new Map<string, unknown>(),
+  deviceState: null as unknown,
+  deviceCloses: [] as unknown[],
 }));
 vi.mock("../lib/terminalCloseConfirm", () => ({
   confirmTerminalClose: (labels: readonly string[]) => fixture.confirm(labels),
@@ -56,6 +58,10 @@ vi.mock("../state/use-atom-command", () => ({
       environmentId: string;
       input: { threadId: string; terminalId: string; data?: string };
     }) => {
+      if (_command === fixture) {
+        fixture.deviceCloses.push(request);
+        return { _tag: "Success" };
+      }
       const key = `${request.environmentId}/${request.input.threadId}/${request.input.terminalId}`;
       if (label === "terminal close" && fixture.failClose) return { _tag: "Failure" };
       if (label === "terminal close" || label === "terminal write") fixture.sessions.delete(key);
@@ -66,6 +72,10 @@ vi.mock("../state/use-atom-command", () => ({
 vi.mock("../state/terminal", () => ({ terminalEnvironment: { open: {}, close: {}, write: {} } }));
 vi.mock("../state/preview", () => ({ previewEnvironment: { close: {} } }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { delete: {} } }));
+vi.mock("../state/device", () => ({
+  deviceEnvironment: { close: fixture },
+  readLoadedDeviceState: () => fixture.deviceState,
+}));
 vi.mock("../state/shell", () => ({ environmentShell: { stateValueAtom: () => null } }));
 vi.mock("@t3tools/client-runtime/state/runtime", () => ({
   isAtomCommandInterrupted: () => false,
@@ -155,5 +165,75 @@ it.each([
     expect(
       useRightPanelStore.getState().byThreadKey[scopedThreadKey(other)]?.surfaces,
     ).toHaveLength(1);
+  },
+);
+
+it.each([
+  { kind: "a real device the user opened", physical: true, openedBy: "user", released: true },
+  { kind: "a simulator the user opened", physical: false, openedBy: "user", released: false },
+  { kind: "a real device an agent opened", physical: true, openedBy: "agent", released: false },
+  {
+    kind: "an unplugged device the user opened",
+    physical: undefined,
+    openedBy: "user",
+    released: true,
+  },
+  {
+    kind: "a device missing from an incomplete listing",
+    physical: undefined,
+    openedBy: "user",
+    released: false,
+    incomplete: true,
+  },
+] as const)(
+  "closing the tab of $kind frees it: $released",
+  async ({ physical, openedBy, released, ...rest }) => {
+    const ref: ScopedThreadRef = {
+      environmentId: EnvironmentId.make("environment-a"),
+      threadId: ThreadId.make("thread-a"),
+    };
+    useRightPanelStore.setState({ byThreadKey: {} });
+    fixture.deviceCloses = [];
+    fixture.deviceState = {
+      devices:
+        physical === undefined
+          ? []
+          : [{ hostId: "local", id: "usb", name: "Phone", platform: "android", physical }],
+      sessions: [
+        { threadId: ref.threadId, hostId: "local", deviceId: "usb", platform: "android", openedBy },
+      ],
+      hostStatuses:
+        "incomplete" in rest
+          ? { local: { status: "ready", incompletePlatforms: ["android"] } }
+          : {},
+    };
+    useRightPanelStore
+      .getState()
+      .openDevice(ref, { hostId: "local", deviceId: "usb", platform: "android", name: "Phone" });
+    const surface = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref)
+      .surfaces[0]!;
+    function Harness() {
+      const { closeSurface } = useRightPanelSurfaceClose({
+        threadRef: ref,
+        terminalLabelsById: new Map(),
+      });
+      return <button onClick={() => closeSurface(surface)}>Close device</button>;
+    }
+    await using screen = await render(<Harness />);
+    await screen.getByRole("button").click();
+
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref).surfaces,
+    ).toEqual([]);
+    expect(fixture.deviceCloses).toEqual(
+      released
+        ? [
+            {
+              environmentId: ref.environmentId,
+              input: { threadId: ref.threadId, hostId: "local", deviceId: "usb", shutdown: false },
+            },
+          ]
+        : [],
+    );
   },
 );
