@@ -1407,7 +1407,7 @@ export default function ChatView(props: ChatViewProps) {
   // An embedded side chat has no panel; a stale maximized flag would hide its own column.
   const rightPanelMaximized =
     !embedded && canMaximizeRightPanel && rightPanelState.maximized === true;
-  const inlineRightPanelOwnsTitleBar = rightPanelOpen && !shouldUsePlanSidebarSheet;
+  const rightPanelInline = rightPanelOpen && !shouldUsePlanSidebarSheet;
   const [threadPanelPopoverHandle] = useState(PopoverCreateHandle);
   const [chatCanvasStore] = useState(createChatCanvasStore);
 
@@ -2368,7 +2368,7 @@ export default function ChatView(props: ChatViewProps) {
     chatCanvasStore,
     (state) =>
       resolveChatCanvasModel({
-        measurements: selectCanvasMeasurements(state, rightPanelOpen),
+        measurements: selectCanvasMeasurements(state, rightPanelInline),
         detailsCardMeasurement: state.detailsCardMeasurement,
         threadRef: detailsCardThread,
         preview: canvasPreview,
@@ -2385,7 +2385,7 @@ export default function ChatView(props: ChatViewProps) {
   const hostsShelfDock = !embedded && !poppedOut;
   const shelvesNeedButton = useStore(chatCanvasStore, (state) => {
     if (!hostsShelfDock) return false;
-    const measurements = selectCanvasMeasurements(state, rightPanelOpen);
+    const measurements = selectCanvasMeasurements(state, rightPanelInline);
     return (
       measurements.width > 0 &&
       resolveChatCanvasModel({
@@ -4023,10 +4023,7 @@ export default function ChatView(props: ChatViewProps) {
     "rightPanel.toggleMaximized",
   );
   const panelToggleControls = (
-    <PanelLayoutControls
-      {...panelToggleControlProps}
-      showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
-    />
+    <PanelLayoutControls {...panelToggleControlProps} showThreadPanelControl={!rightPanelInline} />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
   const panelLayoutControls = (
@@ -4090,7 +4087,7 @@ export default function ChatView(props: ChatViewProps) {
                 ? cn(
                     "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3 sm:px-5",
                     reserveTitleBarControlInset &&
-                      !inlineRightPanelOwnsTitleBar &&
+                      !rightPanelInline &&
                       "wco:pr-(--workspace-native-controls-inset)",
                   )
                 : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
@@ -4104,7 +4101,7 @@ export default function ChatView(props: ChatViewProps) {
               />
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
-            {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
+            {rightPanelInline ? threadPanelHeaderControl : null}
             <ChatHeader
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
@@ -4118,7 +4115,7 @@ export default function ChatView(props: ChatViewProps) {
               activeProject={activeProject ?? null}
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
-              rightPanelOpen={inlineRightPanelOwnsTitleBar}
+              rightPanelOpen={rightPanelInline}
               shelvesControl={shelvesNeedButton}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
@@ -4141,7 +4138,7 @@ export default function ChatView(props: ChatViewProps) {
               enabled: threadFindEnabled,
             }}
             store={chatCanvasStore}
-            rightPanelOpen={rightPanelOpen}
+            rightPanelOpen={rightPanelInline}
             hostsShelfDock={hostsShelfDock}
             threadRef={detailsCardThread}
             preview={canvasPreview}
@@ -4392,7 +4389,6 @@ export default function ChatView(props: ChatViewProps) {
                             ) : null}
                             {composerShoulderTabsHost &&
                             shouldUsePlanSidebarSheet &&
-                            !rightPanelOpen &&
                             !isDraftHeroState &&
                             !embedded &&
                             activeThreadRef &&
@@ -4406,6 +4402,7 @@ export default function ChatView(props: ChatViewProps) {
                                     desktopByTabId={activePreviewState.desktopByTabId}
                                     terminalLabelsById={activeTerminalLabelsById}
                                     subagentsStatus={subagentsTabStatus}
+                                    hidden={rightPanelOpen}
                                     onOpen={activateRightPanelSurfaceStable}
                                   />,
                                   composerShoulderTabsHost,

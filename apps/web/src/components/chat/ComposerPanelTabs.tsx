@@ -6,6 +6,7 @@ import { useTheme } from "~/hooks/useTheme";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import type { RightPanelSurface } from "~/rightPanelStore";
 import { useQuietThreadShell } from "~/state/entities";
+import { cn } from "~/lib/utils";
 import { ScrollArea } from "../ui/scroll-area";
 import { previewFaviconOf, SurfaceIcon, surfaceTitle, threadShellTitle } from "../RightPanelTabs";
 import { ComposerBanner } from "./ComposerBanner";
@@ -18,6 +19,7 @@ interface ComposerPanelTabsProps {
   desktopByTabId: Readonly<Record<string, DesktopPreviewOverlay>>;
   terminalLabelsById: ReadonlyMap<string, string>;
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
+  hidden?: boolean;
   onOpen: (surface: RightPanelSurface) => void;
 }
 
@@ -29,7 +31,8 @@ export function ComposerPanelTabs(props: ComposerPanelTabsProps) {
       width="content"
       data-composer-shoulder-tab
       data-composer-panel-tabs
-      className="min-w-0 flex-initial"
+      inert={props.hidden}
+      className={cn("min-w-0 flex-initial", props.hidden && "invisible")}
     >
       <ScrollArea radius="none" hideScrollbars scrollFade className="min-w-0">
         <div role="group" aria-label={gt`Panel tabs`} className="flex w-max items-center gap-0.5">
