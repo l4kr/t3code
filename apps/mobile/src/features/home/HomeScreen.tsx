@@ -1062,7 +1062,10 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListV2Items.length === 0) {
+  // Older settled threads load from the footer, so Settled keeps the list while it has more.
+  const settledHasMore = props.view === "settled" && threadListV2Layout.hiddenSettledCount > 0;
+
+  if (Platform.OS === "android" && threadListV2Items.length === 0 && !settledHasMore) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">
@@ -1132,7 +1135,7 @@ export function HomeScreen(props: HomeScreenProps) {
                     />
                   ) : null
                 }
-                ListEmptyComponent={v2ListEmpty}
+                ListEmptyComponent={settledHasMore ? null : v2ListEmpty}
                 style={{ flex: 1 }}
                 automaticallyAdjustsScrollIndicatorInsets={Platform.OS === "ios"}
                 contentInsetAdjustmentBehavior="never"

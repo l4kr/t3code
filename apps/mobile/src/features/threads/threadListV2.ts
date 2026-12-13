@@ -870,9 +870,14 @@ export function buildThreadListV2Items(input: {
           : view === "snoozed"
             ? shelves.visibleSnoozedThreads
             : shelves.renderedSettledThreads;
+    const outlines = threadGroupRows(
+      listed,
+      view === "settled" ? partition.settledThreads : listed,
+    );
     return {
       items: listed.map((thread, index) => ({
         thread,
+        outline: outlines.get(thread),
         variant: slim ? "slim" : "card",
         snoozed: view === "snoozed",
         pinned: false,

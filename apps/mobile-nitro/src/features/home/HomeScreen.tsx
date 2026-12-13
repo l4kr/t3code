@@ -1423,7 +1423,7 @@ function ChatsContent() {
         });
       }
     }
-    if (listRows.length === 0)
+    if (listRows.length === 0 && !(view === "settled" && hiddenSettledCount > 0))
       listRows.push({
         type: "empty",
         key: "empty",

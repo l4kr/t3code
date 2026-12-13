@@ -592,6 +592,15 @@ describe("buildThreadListV2Items settled paging", () => {
     expect(first.ids).toEqual(["g-new", "a", "b"]);
     expect(first.layout.hiddenSettledCount).toBe(40);
     expect(first.layout.items[0]?.outline?.heading).toBe("Group  ·  1+");
+    const section = buildThreadListV2Items({
+      threads: [...shown, ...older],
+      environmentId: null,
+      searchQuery: "",
+      settledLimit: 3,
+      now: NOW,
+      view: "settled",
+    });
+    expect(section.items[0]?.outline?.heading).toBe("Group  ·  1+");
     // Show more adds threads in settled order; members gather under the one heading.
     expect(page(5).ids).toEqual(["g-new", "g-39", "g-38", "a", "b"]);
     // The open thread stays listed with its group when it is below the page.
@@ -1521,7 +1530,7 @@ describe("Working section beta", () => {
       expect(view({ view: "working" }).items[0]).toMatchObject({ variant: "card" });
     });
 
-    it("pages Settled and lists no unsent tasks or inbox rows around it", () => {
+    it("pages Settled and lists no shelf headers around it", () => {
       const settled = view({ view: "settled", settledLimit: 1 });
       expect(ids(settled)).toEqual(["settled-new"]);
       expect(settled.hiddenSettledCount).toBe(1);
