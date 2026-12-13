@@ -120,6 +120,44 @@ it.effect(
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
+it.effect("keeps a waiting simulator's place while a slow device listing runs", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* fs.makeTempDirectoryScoped();
+    const queue = yield* MachineQueue.makeWithHost(
+      environmentId,
+      (id) => Effect.succeed(liveThreadShell(id)),
+      Effect.succeed([]),
+    ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+    yield* queue.setSimulatorLimit(1);
+    const ready = {
+      hostId: DeviceHostId.make("local"),
+      devices: { list: Effect.sleep("90 seconds").pipe(Effect.as({ devices: [] })) },
+    } as unknown as DeviceReadiness;
+    const open = (thread: string, device: string) =>
+      queue.acquireDevice({
+        threadId: ThreadId.make(thread),
+        device: {
+          id: DeviceId.make(device),
+          name: device,
+          platform: "ios" as const,
+          physical: false,
+          hostId: DeviceHostId.make("local"),
+          version: "26.0",
+          booted: false,
+        },
+        ready,
+        booted: [],
+        waitMs: MachineQueue.QUEUE_WAIT_MS,
+      });
+    yield* open("first", "a");
+    yield* open("second", "b").pipe(Effect.forkChild({ startImmediately: true }));
+    const [queued] = (yield* queue.snapshot).waiting;
+    yield* TestClock.adjust("80 seconds");
+    expect((yield* queue.snapshot).waiting).toEqual([queued]);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
 const entry = (deviceId: string, kind: "simulator" | "game" = "simulator") => ({
   id: deviceId,
   kind,

@@ -1245,17 +1245,22 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             if (lease.waited) {
               const queuedFor = device;
               state = yield* refresh(ready);
-              device =
-                findDeviceOrBootedAvd(state, host.id, input.deviceId, input.platform) ??
-                (queuedFor.platform === "android" && !queuedFor.physical
-                  ? state.devices.find(
+              const avds =
+                queuedFor.platform === "android" && !queuedFor.physical
+                  ? state.devices.filter(
                       (other) =>
                         other.hostId === host.id &&
                         other.platform === "android" &&
                         !other.physical &&
                         other.name === queuedFor.name,
                     )
-                  : undefined);
+                  : undefined;
+              device = !avds
+                ? findDeviceOrBootedAvd(state, host.id, input.deviceId, input.platform)
+                : avds.length === 1 &&
+                    incompletePlatformDetail(state, host.id, "android") === undefined
+                  ? avds[0]
+                  : undefined;
               if (!device)
                 return yield* missingAfterRefresh(state, host.id, input.deviceId, input.platform);
             }
@@ -1725,7 +1730,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   );
 
   /** Whether anything has the device open or opening; an AVD by any emulator running it. */
-  const claimedIn = (state: DeviceServiceState, record: OwnedDevice) => {
+  const claimedIn = (state: DeviceServiceState, record: OwnedDevice, ignoreQueued = false) => {
     const key = deviceKey(record.hostId, record.deviceId);
     for (const openingKey of inProgressBooted.values()) {
       if (openingKey === key) return true;
@@ -1739,7 +1744,10 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           isRecord(session.deviceId, findDevice(state, session.hostId, session.deviceId)?.name),
       ) ||
       (state.bootingDevices ?? []).some(
-        (entry) => entry.hostId === record.hostId && isRecord(entry.id, entry.name),
+        (entry) =>
+          entry.hostId === record.hostId &&
+          isRecord(entry.id, entry.name) &&
+          !(ignoreQueued && queuedOpens.has(queuedKey(entry))),
       )
     );
   };
@@ -1783,7 +1791,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         if (
           owned.get(deviceKey(hostId, deviceId))?.bootedFor ||
           use.driven.has(udid) ||
-          claimedIn(state, record)
+          claimedIn(state, record, true)
         )
           continue;
         const key = `${deviceKey(hostId, deviceId)}\u0000${instance}`;
@@ -1802,7 +1810,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             .withPermit(
               Effect.gen(function* () {
                 const current = (yield* SynchronizedRef.get(stateRef)).state;
-                if (claimedIn(current, { hostId, deviceId, platform: "ios" })) {
+                if (claimedIn(current, { hostId, deviceId, platform: "ios" }, true)) {
                   idleSimulatorSince.delete(key);
                   return;
                 }
@@ -1921,7 +1929,11 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     for (const record of owned.values()) {
       const key = deviceKey(record.hostId, record.deviceId);
       const expired = dataExpired(record);
-      if (claimedIn(latest, record) || (!record.bootedFor && !expired) || driven(record)) {
+      if (
+        claimedIn(latest, record, !expired) ||
+        (!record.bootedFor && !expired) ||
+        driven(record)
+      ) {
         unclaimedSince.delete(key);
         continue;
       }
@@ -1952,7 +1964,13 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               Effect.gen(function* () {
                 const current = owned.get(key);
                 if (!current) return;
-                if (claimedIn((yield* SynchronizedRef.get(stateRef)).state, current)) {
+                if (
+                  claimedIn(
+                    (yield* SynchronizedRef.get(stateRef)).state,
+                    current,
+                    !dataExpired(current),
+                  )
+                ) {
                   unclaimedSince.delete(key);
                   return;
                 }

@@ -367,8 +367,14 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
           });
         }
         waited = true;
+        const keepPlace = store({ action: "join", id, owner, request, booted: [] }).pipe(
+          Effect.ignore,
+          Effect.delay("20 seconds"),
+          Effect.forever,
+        );
         listing = (yield* Effect.sleep("2 seconds").pipe(
           Effect.andThen(ready.devices.list),
+          (list) => Effect.scoped(Effect.forkScoped(keepPlace).pipe(Effect.andThen(list))),
           Effect.mapError(failed),
           Effect.tapError(() => leave),
         )).devices;
