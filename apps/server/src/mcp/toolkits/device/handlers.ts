@@ -243,7 +243,11 @@ const pickDevice = Effect.fn("handlers.pickDevice")(function* (
       reason: "Both iOS and Android devices are available; pass platform or deviceId.",
     });
   }
-  return candidates.find((device) => device.booted) ?? candidates[0]!;
+  return (
+    candidates.find((device) => device.physical && device.booted) ??
+    candidates.find((device) => device.booted) ??
+    candidates[0]!
+  );
 });
 
 /**

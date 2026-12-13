@@ -55,7 +55,7 @@ const T3_CODE_DEVICE_TOOLS = ["device_list", "device_open", "device_screenshot",
 
 const deviceToolInstructions = (loadTools: string) => `## T3 Code devices
 
-For iOS Simulator or Android Emulator interaction (including remote hosts), use \`device_list\` and \`device_open\` and follow the returned instructions. No shell substitutes unless the user explicitly requests one.${loadTools}`;
+For phones and tablets (physical, iOS Simulator, Android Emulator, including remote hosts), use \`device_list\` and \`device_open\` and follow the returned instructions. Prefer a physical device. \`device_open\` a simulator before tests or scripts boot it; T3 shuts down any booted past the limit without it. Never restart CoreSimulatorService. No shell substitutes for device interaction unless the user explicitly requests one.${loadTools}`;
 
 /** Device guidance for sessions holding the `device` capability, from top-level threads to delegated children. */
 export const T3_CODE_DEVICE_TOOL_INSTRUCTIONS = deviceToolInstructions("");

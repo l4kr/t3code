@@ -63,3 +63,69 @@ it.effect(
       expect((yield* queue.snapshot).active).toEqual([]);
     }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+const entry = (deviceId: string, kind: "simulator" | "game" = "simulator") => ({
+  id: deviceId,
+  kind,
+  environmentId: "here",
+  threadId,
+  title: "Agent",
+  since: 0,
+  ...(kind === "simulator" ? { deviceId } : {}),
+});
+
+it("shuts down the newest simulators that hold no slot once the machine is past its limit", () => {
+  const booted = [
+    { id: "old", ageMs: 9_000 },
+    { id: "newest", ageMs: 1_000 },
+    { id: "middle", ageMs: 5_000 },
+  ];
+  const limit = (simulatorLimit: number, active: ReturnType<typeof entry>[] = []) =>
+    MachineQueue.simulatorsOverLimit({ simulatorLimit, active, waiting: [] }, booted);
+  expect(limit(3)).toEqual([]);
+  expect(limit(2)).toEqual(["newest"]);
+  expect(limit(1)).toEqual(["middle", "newest"]);
+  expect(limit(2, [entry("newest")])).toEqual(["middle"]);
+  expect(limit(2, [entry("newest"), entry("middle")])).toEqual(["old"]);
+  expect(limit(2, [entry("elsewhere"), entry("middle")])).toEqual(["old", "newest"]);
+  expect(limit(4, [entry("game", "game")])).toEqual(["old", "middle", "newest"]);
+});
+
+it.effect("keeps a simulator opened through the queue and stops one booted around it", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* fs.makeTempDirectoryScoped();
+    const queue = yield* MachineQueue.makeWithHost(
+      environmentId,
+      (id) => Effect.succeed(liveThreadShell(id)),
+      Effect.succeed([]),
+    ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+    yield* queue.setSimulatorLimit(1);
+    const device = {
+      id: DeviceId.make("held"),
+      name: "Held",
+      platform: "ios" as const,
+      physical: false,
+      hostId: DeviceHostId.make("local"),
+      version: "26.0",
+      booted: false,
+    };
+    yield* queue.acquireSimulator({
+      threadId,
+      device,
+      ready: { hostId: device.hostId } as DeviceReadiness,
+      booted: [],
+    });
+    const stopped: string[] = [];
+    const enforce = MachineQueue.enforceSimulatorLimit({
+      snapshot: queue.snapshot,
+      booted: Effect.succeed([
+        { id: "held", ageMs: 1_000 },
+        { id: "script", ageMs: 60_000 },
+      ]),
+      shutdown: (id) => Effect.sync(() => void stopped.push(id)),
+    });
+    expect(yield* enforce).toEqual(["script"]);
+    expect(stopped).toEqual(["script"]);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);

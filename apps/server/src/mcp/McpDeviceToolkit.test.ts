@@ -482,6 +482,20 @@ describe("device targeting across hosts", () => {
       ),
   );
 
+  it.effect("opens a connected phone before a booted simulator when no device is named", () => {
+    const phone = { ...device, id: "PHONE-UDID", name: "iPhone", physical: true };
+    const listed = { ...multiHostState, devices: [device, phone] };
+    return run(
+      [],
+      ({ opened, call }) =>
+        Effect.gen(function* () {
+          expect((yield* call("device_open", { platform: "ios" })).isError).toBe(false);
+          expect(opened).toEqual([{ hostId: "local", deviceId: "PHONE-UDID" }]);
+        }),
+      { list: Effect.succeed(listed), state: Effect.succeed(listed) },
+    );
+  });
+
   it.effect("opens a device id that exists only on another host", () =>
     run([], ({ opened, call }) =>
       Effect.gen(function* () {

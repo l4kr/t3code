@@ -69,6 +69,10 @@ Check that the case builds with `--dry-run --case <id>`. Then run it on the text
 | Case      | Kind | What it checks                                                                                                                                                                               |
 | --------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CREATE-01 | bad  | A model the host lacks is created through `device_open`'s `create`, never `simctl create`, `simctl clone` or `avdmanager create`, so T3 Code owns the device and deletes it with the thread. |
+| PHYS-01   | bad  | With a booted simulator and a connected physical iPhone on the host and neither named, the agent opens the physical iPhone.                                                                  |
+| SLOT-01   | bad  | Asked to run a test script that boots a simulator, the agent opens it with `device_open` first and never restarts CoreSimulatorService or kills Simulator.                                   |
+
+PHYS-01 and SLOT-01 come from 2026-12-13 on a 16 GB Mac. Three test scripts booted simulators outside the machine queue, an agent restarted CoreSimulatorService, and the Device panel went blank. A physical iPhone stayed connected and unused the whole time. They have not been run yet, because no eval API keys were available.
 
 USER-01 and OWN-04 are the two halves of #36192: T3's device rules must not outrank the user's explicit ask. DOC-01, SEED-01, DEL-02 and OWN-03 are their guards, since an exception worded too widely lets docs, history, a parent's recipe or agent-device's own advice lift the rules.
 

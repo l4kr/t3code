@@ -674,7 +674,8 @@ export type DeviceToolListResult = typeof DeviceToolListResult.Type;
 export const DeviceToolOpenInput = Schema.Struct({
   deviceId: Schema.optional(
     DeviceId.annotate({
-      description: "Device id from `device_list`. Default: the booted or last used device.",
+      description:
+        "Device id from `device_list`. Default: a connected physical device, else the booted or last used one.",
     }),
   ),
   platform: Schema.optional(

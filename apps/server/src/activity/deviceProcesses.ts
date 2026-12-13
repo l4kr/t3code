@@ -123,6 +123,16 @@ export function deviceUsage(
   return { cpuPercent, memoryBytes, pids };
 }
 
+export function parseProcessAges(stdout: string): ReadonlyMap<number, number> {
+  return new Map(
+    stdout.split("\n").flatMap((line) => {
+      const match = /^\s*(\d+)\s+(\S+)\s*$/.exec(line);
+      const ageMs = match ? parseCpuTime(match[2] ?? "") : undefined;
+      return match && ageMs !== undefined ? [[Number(match[1]), ageMs] as const] : [];
+    }),
+  );
+}
+
 export const makeDeviceProcessReader = Effect.fn("DeviceProcesses.makeReader")(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const platform = yield* HostProcess.Platform;

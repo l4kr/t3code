@@ -31,7 +31,7 @@ const DeviceToolFailure = Schema.Union([DeviceToolError, OrchestratorMcpFailure]
 
 const DeviceListTool = Tool.make("device_list", {
   description:
-    "List devices across hosts. Pass hostId and deviceId to device_open. For a new model use its create option. Never take over another session.",
+    "List devices across hosts. Prefer a `physical` one. Pass hostId and deviceId to device_open. For a new model use its create option. Never take over another session.",
   // An empty struct serializes as `anyOf [object, array]`, which some
   // providers reject and then drop every tool on the server with it.
   parameters: Schema.Struct({
@@ -52,7 +52,7 @@ const DeviceListTool = Tool.make("device_list", {
 
 const DeviceOpenTool = Tool.make("device_open", {
   description:
-    "Queue and open a device in the Device panel. Retry a queued request with the returned ID until admitted. Use only its returned command for interaction. Call device_close after each session.",
+    "Queue and open a device in the Device panel. It holds a simulator's slot, so open one before `xcodebuild test` or a script boots it. Retry a queued request with the returned ID until admitted. Use only its returned command for interaction. Call device_close after each session.",
   parameters: DeviceToolOpenInput,
   success: Schema.Union([
     DeviceToolOpenResult,

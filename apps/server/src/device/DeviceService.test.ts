@@ -15,6 +15,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as MachineQueue from "../activity/MachineQueue.ts";
+import type { SimulatorUse } from "./deviceForceStop.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -185,6 +186,7 @@ const fixture = Effect.fn("fixture")(function* (
     failShutdown: false,
     shutdownDelay: undefined as Duration.Input | undefined,
     adbDevices: undefined as { code: number; stdout: string; stderr: string } | undefined,
+    simulatorUse: undefined as SimulatorUse | undefined,
   };
   const shutdownRequested = yield* Deferred.make<void>();
   const http = HttpClient.make((request) =>
@@ -320,6 +322,11 @@ const fixture = Effect.fn("fixture")(function* (
           listing.afterNextResult = undefined;
           return afterResult ?? Effect.void;
         }),
+      ),
+      simulatorUse: Effect.suspend(() =>
+        connection.simulatorUse
+          ? Effect.succeed(connection.simulatorUse)
+          : (hubDevices.simulatorUse ?? Effect.die("no simulator use")),
       ),
       ...(options.endsDevices ? { endsDevices: true } : {}),
     },
@@ -1310,6 +1317,31 @@ describe("sharing a machine with games", () => {
         expect((yield* service.list).devices.some((d) => d.booted)).toBe(false);
         expect((yield* play).status).toBe("granted");
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps an agent's simulator open while a test run drives it", () =>
+    Effect.gen(function* () {
+      const { service, devices, connection } = yield* setup();
+      const udid = "11111111-2222-4333-8444-555555555555";
+      devices.push({
+        id: DeviceId.make(udid),
+        name: "iPhone",
+        platform: "ios",
+        version: "26",
+        booted: true,
+        physical: false,
+      });
+      yield* service.open({ threadId, deviceId: udid, platform: "ios" }, { openedBy: "agent" });
+      const use = { booted: new Map([[udid, 1]]), sharedHost: false };
+      connection.simulatorUse = { ...use, driven: new Set([udid]) };
+      const sweep = service.releaseUnused(() => Effect.succeed({ _tag: "active" }));
+      yield* TestClock.adjust("6 minutes");
+      yield* sweep;
+      expect((yield* service.state).sessions).toHaveLength(1);
+      connection.simulatorUse = { ...use, driven: new Set() };
+      yield* sweep;
+      expect((yield* service.state).sessions).toEqual([]);
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("releases capacity immediately on boot failure", () =>

@@ -18,12 +18,14 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import type { DeviceReadiness } from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import { findDevices, makeDeviceProcessReader } from "./deviceProcesses.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import { findDevices, makeDeviceProcessReader, parseProcessAges } from "./deviceProcesses.ts";
 import { hostQueueScript, type QueueCommand, transact } from "./machineQueueStore.ts";
 
 const Result = Schema.Struct({
@@ -38,6 +40,41 @@ type KeepAlive = (
 ) => Effect.Effect<boolean, MachineActivityError | OrchestratorMcpFailure>;
 const decodeResult = Schema.decodeEffect(Schema.fromJsonString(Result));
 const ownerKey = (...parts: string[]) => JSON.stringify(parts);
+
+export interface BootedSimulator {
+  readonly id: string;
+  readonly ageMs: number;
+}
+
+export const simulatorsOverLimit = (
+  snapshot: MachineQueueSnapshot,
+  booted: ReadonlyArray<BootedSimulator>,
+): ReadonlyArray<string> => {
+  const running = snapshot.active.filter((entry) => entry.kind === "simulator");
+  const held = new Set(running.map((entry) => entry.deviceId));
+  const room = snapshot.active.some((entry) => entry.kind === "game")
+    ? 0
+    : Math.max(0, snapshot.simulatorLimit - running.length);
+  return booted
+    .filter((device) => !held.has(device.id))
+    .toSorted((a, b) => b.ageMs - a.ageMs)
+    .slice(room)
+    .map((device) => device.id);
+};
+
+export const enforceSimulatorLimit = Effect.fn("MachineQueue.enforceSimulatorLimit")(
+  function* (input: {
+    readonly snapshot: Effect.Effect<MachineQueueSnapshot, MachineActivityError>;
+    readonly booted: Effect.Effect<ReadonlyArray<BootedSimulator>, MachineActivityError>;
+    readonly shutdown: (id: string) => Effect.Effect<void>;
+  }) {
+    const booted = yield* input.booted;
+    if (booted.length === 0) return [];
+    const excess = simulatorsOverLimit(yield* input.snapshot, booted);
+    yield* Effect.forEach(excess, input.shutdown, { discard: true });
+    return excess;
+  },
+);
 
 export interface SimulatorLease {
   readonly id: string;
@@ -300,7 +337,7 @@ export const layer = Layer.effect(
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
     const rows = yield* makeDeviceProcessReader();
-    return yield* makeWithHost(
+    const queue = yield* makeWithHost(
       environmentId,
       projections.getThreadShell,
       rows.pipe(
@@ -308,5 +345,36 @@ export const layer = Layer.effect(
         Effect.mapError(unavailable),
       ),
     );
+    if ((yield* HostProcess.Platform) !== "darwin") return queue;
+    const runner = yield* ProcessRunner.ProcessRunner;
+    const booted = Effect.gen(function* () {
+      const simulators = findDevices(yield* rows).filter((d) => d.platform === "ios");
+      if (simulators.length === 0) return [];
+      const output = yield* runner.run({
+        command: "ps",
+        args: ["-o", "pid=,etime=", "-p", simulators.map((d) => d.pid).join(",")],
+        timeout: "10 seconds",
+      });
+      const ages = parseProcessAges(output.stdout);
+      return simulators.flatMap((d) => {
+        const ageMs = ages.get(d.pid);
+        return ageMs === undefined ? [] : [{ id: d.id, ageMs }];
+      });
+    }).pipe(Effect.mapError(unavailable));
+    const shutdown = (id: string) =>
+      runner
+        .run({ command: "xcrun", args: ["simctl", "shutdown", id], timeout: "60 seconds" })
+        .pipe(
+          Effect.andThen(
+            Effect.logWarning("Shut down a simulator booted past the simulator limit", { id }),
+          ),
+          Effect.ignore,
+        );
+    yield* enforceSimulatorLimit({ snapshot: queue.snapshot, booted, shutdown }).pipe(
+      Effect.ignore,
+      Effect.repeat(Schedule.spaced("5 seconds")),
+      Effect.forkScoped,
+    );
+    return queue;
   }),
 );

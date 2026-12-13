@@ -67,14 +67,17 @@ here must appear there. In detail:
   a waiting game. Select the machine to see the order and set the simulator limit, initially two.
   Lowering it lets current work finish. T3 servers using the same account share the queue in
   `~/.t3/machine-queue.sqlite`. Game agents acquire and release `t3_game_slot` on the target
-  environment. Games launched outside this protocol can still take the screen.
+  environment. Games launched outside this protocol can still take the screen. On a Mac, the
+  server shuts down the newest simulators holding no slot whenever more are booted than the limit
+  allows, whoever booted them, so agents open a simulator with `device_open` before a test or
+  script boots it.
 - **Simulator and emulator lifecycle.** Agents use `device_open` for each interactive session.
   They call `device_close` after debugging, taking screenshots or recording. Closing normally
   shuts down the simulator the agent booted. The idle sweep catches abandoned sessions
   when the thread goes idle or after five minutes without device activity in a running thread.
-  An ongoing recording or command keeps the simulator in use. Reopening joins the back
+  An ongoing recording or command, or a build or test naming its UDID, keeps the simulator in use. Reopening joins the back
   of the queue. Physical phones and cloud devices use their own
-  lifecycle. A simulator the user already had running still counts toward capacity.
+  lifecycle; `device_open` without a device picks a connected phone first. A simulator the user already had running still counts toward capacity.
   `device_close` with `shutdown` reports failures, force-stops hung shutdowns after
   60 seconds, and reaps orphaned iOS runtime processes. Simulators and emulators created through
   `device_open` `create` are deleted once every thread that used them passes its settled-retention

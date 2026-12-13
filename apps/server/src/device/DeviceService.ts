@@ -1818,6 +1818,21 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         const ownerUse = uses.get(owner);
         return ownerUse?._tag === "ended" && ownerUse.dataExpired;
       });
+    const simulatorUses = new Map<DeviceHostId, SimulatorUse>();
+    for (const host of hosts.values()) {
+      const summary = yield* host.summary;
+      if (!summary.platforms.some((p) => p.platform === "ios" && p.available)) continue;
+      // This machine's hub starts so a build's simulator goes off even before any panel opens.
+      const ready =
+        (yield* host.current) ??
+        (summary.kind === "local"
+          ? yield* readinessIfSupported(host.id).pipe(Effect.orElseSucceed(() => null))
+          : null);
+      const use = ready ? yield* readSimulatorUse(host.id, ready) : undefined;
+      if (use) simulatorUses.set(host.id, use);
+    }
+    const driven = (record: { readonly hostId: DeviceHostId; readonly deviceId: string }) =>
+      simulatorUses.get(record.hostId)?.driven.has(record.deviceId.toUpperCase()) === true;
     const idleMs = Duration.toMillis(AGENT_DEVICE_IDLE);
     for (const session of state.sessions) {
       const threadUse = uses.get(session.threadId);
@@ -1825,6 +1840,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         if (session.openedBy !== "agent") continue;
         const opened = Date.parse(session.openedAt);
         if (reservations.has(session)) {
+          if (driven(session)) continue;
           if (threadUse?._tag !== "idle") {
             const since = now - Duration.toMillis(IDLE_SIMULATOR_GRACE);
             if (Math.max(opened, lastScreenshot.get(session) ?? opened) > since) continue;
@@ -1850,21 +1866,6 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       );
     }
     const latest = (yield* SynchronizedRef.get(stateRef)).state;
-    const simulatorUses = new Map<DeviceHostId, SimulatorUse>();
-    for (const host of hosts.values()) {
-      const summary = yield* host.summary;
-      if (!summary.platforms.some((p) => p.platform === "ios" && p.available)) continue;
-      // This machine's hub starts so a build's simulator goes off even before any panel opens.
-      const ready =
-        (yield* host.current) ??
-        (summary.kind === "local"
-          ? yield* readinessIfSupported(host.id).pipe(Effect.orElseSucceed(() => null))
-          : null);
-      const use = ready ? yield* readSimulatorUse(host.id, ready) : undefined;
-      if (use) simulatorUses.set(host.id, use);
-    }
-    const driven = (record: { readonly hostId: DeviceHostId; readonly deviceId: string }) =>
-      simulatorUses.get(record.hostId)?.driven.has(record.deviceId.toUpperCase()) === true;
     const due = new Map<DeviceHostId, Array<OwnedDevice>>();
     for (const record of owned.values()) {
       const key = deviceKey(record.hostId, record.deviceId);
