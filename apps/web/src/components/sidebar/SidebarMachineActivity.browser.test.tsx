@@ -195,7 +195,7 @@ function setup(known: ReadonlyArray<DeviceSummary>, activity: MachineActivity = 
 
 const target = { hostId: "local", deviceId: udid, platform: "ios", name: "iPhone" };
 
-it("shows the running thread, the shared wait order and a limit for just this machine", async () => {
+it("shows the running thread with its simulator once, the shared wait order and a limit for just this machine", async () => {
   const active = {
     kind: "simulator" as const,
     id: "1",
@@ -242,6 +242,10 @@ it("shows the running thread, the shared wait order and a limit for just this ma
   const waiting = page.getByRole("list", { name: "Waiting" });
   await expect.element(waiting).toBeVisible();
   expect(waiting.element().textContent).toMatch(/1.*Check controller.*2.*Record video/);
+  const running = page.getByRole("list", { name: "Running" });
+  await expect.element(running.getByRole("button", { name: "iPhone" })).toBeVisible();
+  await expect.element(running.getByRole("button", { name: "Stop" })).toBeVisible();
+  expect(page.getByRole("button", { name: "iPhone" }).all()).toHaveLength(1);
   await page.getByRole("button", { name: "Increase simulator limit" }).click();
   await vi.waitFor(() =>
     expect(mocks.configure).toHaveBeenCalledWith({ environmentId, input: { simulatorLimit: 3 } }),

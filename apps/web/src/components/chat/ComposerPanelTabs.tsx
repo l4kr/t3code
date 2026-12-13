@@ -1,15 +1,24 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, PreviewSessionSnapshot } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 
 import { useTheme } from "~/hooks/useTheme";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import type { RightPanelSurface } from "~/rightPanelStore";
-import { useQuietThreadShell } from "~/state/entities";
 import { cn } from "~/lib/utils";
 import { ScrollArea } from "../ui/scroll-area";
-import { previewFaviconOf, SurfaceIcon, surfaceTitle, threadShellTitle } from "../RightPanelTabs";
+import { previewFaviconOf, SurfaceIcon, surfaceTitle } from "../RightPanelTabs";
 import { ComposerBanner } from "./ComposerBanner";
+
+const LISTED_ELSEWHERE: ReadonlySet<RightPanelSurface["kind"]> = new Set([
+  "thread",
+  "linked-thread",
+  "subagents",
+  "device",
+]);
+
+export function composerPanelTabSurfaces(surfaces: readonly RightPanelSurface[]) {
+  return surfaces.filter((surface) => !LISTED_ELSEWHERE.has(surface.kind));
+}
 
 interface ComposerPanelTabsProps {
   surfaces: readonly RightPanelSurface[];
@@ -18,7 +27,6 @@ interface ComposerPanelTabsProps {
   previewSessions: Readonly<Record<string, PreviewSessionSnapshot>>;
   desktopByTabId: Readonly<Record<string, DesktopPreviewOverlay>>;
   terminalLabelsById: ReadonlyMap<string, string>;
-  subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
   hidden?: boolean;
   onOpen: (surface: RightPanelSurface) => void;
 }
@@ -49,14 +57,8 @@ function PanelTabChip(props: ComposerPanelTabsProps & { surface: RightPanelSurfa
   const messages = useMessages();
   const { resolvedTheme } = useTheme();
   const { surface } = props;
-  const threadShell = useQuietThreadShell(
-    surface.kind === "thread" ? scopeThreadRef(props.environmentId, surface.threadId) : null,
-  );
   const favicon = previewFaviconOf(surface, props.previewSessions, props.desktopByTabId);
-  const title = threadShellTitle(
-    threadShell,
-    surfaceTitle(surface, props.previewSessions, props.terminalLabelsById, messages),
-  );
+  const title = surfaceTitle(surface, props.previewSessions, props.terminalLabelsById, messages);
   return (
     <button
       type="button"
@@ -73,7 +75,6 @@ function PanelTabChip(props: ComposerPanelTabsProps & { surface: RightPanelSurfa
           theme={resolvedTheme}
           environmentId={props.environmentId}
           pullRequestStatusSeed={undefined}
-          subagentsStatus={props.subagentsStatus}
         />
       </span>
       <span className="min-w-0 truncate">{title}</span>

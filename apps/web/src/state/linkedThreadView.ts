@@ -17,7 +17,7 @@ import {
   useRightPanelStore,
 } from "../rightPanelStore";
 import { connectPairing, reachesEnvironment } from "../connection/onboarding";
-import { openLinkedThreadRead } from "../lib/sideChatPane";
+import { openLinkedThreadRead, openSideThread } from "../lib/sideChatPane";
 import type { LinkedThreadSurface } from "../linkedThreadSurface";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { useEnvironment } from "./environments";
@@ -26,9 +26,9 @@ import { useEnvironmentQuery } from "./query";
 import { useAtomCommand } from "./use-atom-command";
 
 /**
- * How a click opens a thread `panelRef` says is on a linked environment: in place when this client
- * is connected there, else read-only through `panelRef`'s environment, in its right panel or on
- * the main screen as the click asks. A saved environment whose link is gone opens in place.
+ * How a click opens a thread `panelRef` says is on a linked environment: itself when this client
+ * is connected there, else read-only through `panelRef`'s environment, in `panelRef`'s right panel
+ * or on the main screen as the click asks. A saved environment whose link is gone opens itself.
  */
 export function useLinkedThreadOpener(
   panelRef: ScopedThreadRef,
@@ -78,9 +78,15 @@ export function useLinkedThreadOpener(
         });
         return;
       }
-      void navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.threadId)),
+      openSideThread({
+        threadRef: scopeThreadRef(thread.environmentId, thread.threadId),
+        panelRef,
+        intent,
+        navigate: (threadRef) =>
+          void navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(threadRef),
+          }),
       });
     },
   };

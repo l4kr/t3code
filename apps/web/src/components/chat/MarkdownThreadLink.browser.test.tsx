@@ -62,6 +62,20 @@ vi.mock(import("../ThreadChipHoverCard"), () => ({ ThreadChipHoverCard: () => <s
 vi.mock(import("../contextChipParts"), () => ({
   UnresolvedChip: ({ label }: { label: string }) => <span>{label}</span>,
 }));
+vi.mock(import("../../state/shell"), async (importOriginal) => {
+  const actual = await importOriginal();
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    environmentShell: {
+      ...actual.environmentShell,
+      stateValueAtom: ((id: EnvironmentId) =>
+        state.connected.includes(id)
+          ? Atom.make({ status: "live" })
+          : actual.environmentShell.stateValueAtom(id)) as never,
+    },
+  };
+});
 vi.mock(import("../../state/orchestration"), () => ({
   orchestrationEnvironment: { threadLinkMetadata: () => state.reply } as never,
 }));
@@ -211,3 +225,34 @@ it.for([{ name: "a machine only this environment links to", linkedId: "linked-vm
     expect(panel().surfaces).toHaveLength(1);
   },
 );
+
+it("opens a thread on a connected machine beside the thread the link is written in", async () => {
+  const { registry } = setup();
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <MarkdownThreadLink
+        environmentId={EnvironmentId.make("environment")}
+        threadRef={HERE}
+        link={{
+          environmentId: EnvironmentId.make("remote"),
+          threadId: ThreadId.make("older-thread"),
+        }}
+        label={null}
+      />
+    </RegistryContext>,
+  );
+  const chip = screen.getByRole("link", { name: "Thread, Remote thread" });
+  await chip.click();
+  expect(panel()).toMatchObject({
+    isOpen: true,
+    activeSurfaceId: "thread:remote:older-thread",
+    surfaces: [{ kind: "thread", environmentId: "remote", threadId: "older-thread" }],
+  });
+  expect(screen.router?.state.location.pathname).toBe("/");
+  await chip.click({ modifiers: [isMacPlatform(navigator.platform) ? "Meta" : "Control"] });
+  await vi.waitFor(() =>
+    expect(screen.router?.state.location.pathname).toBe("/remote/older-thread"),
+  );
+  expect(panel().surfaces).toHaveLength(1);
+});

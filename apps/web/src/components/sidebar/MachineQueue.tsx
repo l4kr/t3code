@@ -10,7 +10,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { Gamepad2, ListOrdered, Minus, Plus, Smartphone, SmartphoneCharging } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { useEnvironments } from "~/state/environments";
 import { machineActivityEnvironment } from "~/state/machineActivity";
@@ -177,12 +177,14 @@ export function MachineQueue({
   environmentId,
   refresh,
   onClose,
+  device,
 }: {
   readonly queue: MachineQueueSnapshot;
   readonly activity: MachineActivity;
   readonly environmentId: EnvironmentId;
   readonly refresh: () => void;
   readonly onClose: () => void;
+  readonly device: (deviceId: string) => ReactNode;
 }) {
   const gt = useGT();
   const canEdit = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
@@ -271,20 +273,34 @@ export function MachineQueue({
             <ol aria-label={label} className="flex flex-col gap-1">
               {entries.map((entry, index) => {
                 const Icon = entry.kind === "game" ? Gamepad2 : Smartphone;
+                const running = !waiting && entry.deviceId ? device(entry.deviceId) : null;
                 return (
-                  <li key={entry.id} className="flex h-5 min-w-0 items-center gap-1.5">
-                    <span className="flex w-4 shrink-0 justify-center text-2xs text-muted-foreground tabular-nums">
-                      {waiting ? index + 1 : <span className="size-1.5 rounded-full bg-success" />}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">
-                      <QueueOwner entry={entry} onClose={onClose} />
-                    </span>
-                    <span className="flex max-w-[46%] items-center gap-1 text-muted-foreground">
-                      <Icon className="size-3.5 shrink-0" aria-hidden />
-                      <span className="truncate">
-                        {entry.kind === "game" ? gt`Exclusive game` : entry.label}
+                  <li key={entry.id} className="flex min-w-0 flex-col gap-1">
+                    <div className="flex h-5 min-w-0 items-center gap-1.5">
+                      <span className="flex w-4 shrink-0 justify-center text-2xs text-muted-foreground tabular-nums">
+                        {waiting ? (
+                          index + 1
+                        ) : (
+                          <span className="size-1.5 rounded-full bg-success" />
+                        )}
                       </span>
-                    </span>
+                      <span className="min-w-0 flex-1 truncate">
+                        <QueueOwner entry={entry} onClose={onClose} />
+                      </span>
+                      {running ? null : (
+                        <span className="flex max-w-[46%] items-center gap-1 text-muted-foreground">
+                          <Icon className="size-3.5 shrink-0" aria-hidden />
+                          <span className="truncate">
+                            {entry.kind === "game" ? gt`Exclusive game` : entry.label}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                    {running ? (
+                      <div className="flex min-w-0 items-center justify-between gap-2 pl-5.5">
+                        {running}
+                      </div>
+                    ) : null}
                   </li>
                 );
               })}

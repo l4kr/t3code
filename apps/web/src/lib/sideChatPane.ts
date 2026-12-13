@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   resolveSideThreadOpenTarget,
   type SideThreadOpenIntent,
@@ -17,6 +17,8 @@ import { getClientSettings } from "../hooks/useSettings";
 import { linkedThreadRouteParams } from "../linkedThreadSurface";
 import { isElementOfAnyWindow } from "./ownerWindow";
 import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { environmentShell } from "../state/shell";
 import { isThreadPoppedOut } from "../threadPopoutStore";
 
 /** Whether an event started in the side chat pane (`data-side-chat-pane`), which the main chat ignores. */
@@ -58,9 +60,9 @@ export function resolveThreadOpenRoute(
 }
 
 /**
- * Whether `panelRef`'s right panel can show `threadRef` as a tab: a thread of the same environment
- * that is not the one the panel belongs to. A thread pop-out shows one conversation, so its panel
- * takes none.
+ * Whether `panelRef`'s right panel can show `threadRef` as a tab: a thread of an environment this
+ * client reaches that is not the one the panel belongs to. A thread pop-out shows one
+ * conversation, so its panel takes none.
  */
 function canOpenThreadInPanel(
   threadRef: ScopedThreadRef,
@@ -68,10 +70,10 @@ function canOpenThreadInPanel(
 ): panelRef is ScopedThreadRef {
   if (panelRef === null) return false;
   const host = rightPanelHostRef(panelRef);
+  if (scopedThreadKey(host) === scopedThreadKey(threadRef) || isThreadPoppedOut(host)) return false;
   return (
-    host.environmentId === threadRef.environmentId &&
-    host.threadId !== threadRef.threadId &&
-    !isThreadPoppedOut(host)
+    host.environmentId === threadRef.environmentId ||
+    appAtomRegistry.get(environmentShell.stateValueAtom(threadRef.environmentId)).status === "live"
   );
 }
 
@@ -92,7 +94,7 @@ export function openSideThread(input: {
     panelAvailable: canOpenThreadInPanel(threadRef, panelRef),
   });
   if (target === "panel" && panelRef !== null) {
-    useRightPanelStore.getState().openThread(panelRef, threadRef.threadId);
+    useRightPanelStore.getState().openThread(panelRef, threadRef);
   } else {
     input.navigate(threadRef);
   }

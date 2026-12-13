@@ -459,7 +459,7 @@ import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
-import { ComposerPanelTabs } from "./chat/ComposerPanelTabs";
+import { ComposerPanelTabs, composerPanelTabSurfaces } from "./chat/ComposerPanelTabs";
 import { createPortal } from "react-dom";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
@@ -3440,7 +3440,9 @@ export default function ChatView(props: ChatViewProps) {
   });
   // An embedded thread's commands run in its host's terminal, which is the host's checkout.
   const runsOutsideHostCheckout =
-    embedded && (activeThread?.worktreePath ?? null) !== (panelHostShell?.worktreePath ?? null);
+    embedded &&
+    (parentPanel.hostRef.environmentId !== environmentId ||
+      (activeThread?.worktreePath ?? null) !== (panelHostShell?.worktreePath ?? null));
   // A maximized panel covers the terminal drawer the command runs in.
   const runSideChatShellCommandStable = useStableCallback((command: string) => {
     if (activeThreadRef) useRightPanelStore.getState().setMaximized(activeThreadRef, false);
@@ -3929,6 +3931,7 @@ export default function ChatView(props: ChatViewProps) {
       composerRef.current?.addDroppedFolders(folders),
   );
   // Above the early return, where React Compiler can cache it for the side chat pane.
+  const composerTabSurfaces = composerPanelTabSurfaces(rightPanelState.surfaces);
   const sideChatParentPanel = {
     hostRef: scopeThreadRef(environmentId, threadId),
     openToolDiff: onOpenToolDiffStable,
@@ -4392,16 +4395,15 @@ export default function ChatView(props: ChatViewProps) {
                             !isDraftHeroState &&
                             !embedded &&
                             activeThreadRef &&
-                            rightPanelState.surfaces.length > 0
+                            composerTabSurfaces.length > 0
                               ? createPortal(
                                   <ComposerPanelTabs
-                                    surfaces={rightPanelState.surfaces}
+                                    surfaces={composerTabSurfaces}
                                     activeSurfaceId={rightPanelState.activeSurfaceId}
                                     environmentId={activeThreadRef.environmentId}
                                     previewSessions={activePreviewState.sessions}
                                     desktopByTabId={activePreviewState.desktopByTabId}
                                     terminalLabelsById={activeTerminalLabelsById}
-                                    subagentsStatus={subagentsTabStatus}
                                     hidden={rightPanelOpen}
                                     onOpen={activateRightPanelSurfaceStable}
                                   />,

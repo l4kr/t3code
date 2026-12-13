@@ -1,11 +1,12 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { ThreadContextRecord, ProjectId } from "@t3tools/contracts";
+import type { ThreadContextRecord, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { MessagesSquareIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
 import { useOwnerWindow } from "~/lib/ownerWindow";
-import { resolveThreadOpenRoute } from "~/lib/sideChatPane";
+import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
+import { openSideThread, resolveThreadOpenRoute } from "~/lib/sideChatPane";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useProject, useThreadShell } from "~/state/entities";
@@ -22,6 +23,7 @@ export function ThreadContextChip(props: {
   projectId?: ProjectId | null;
   copyMarkdown?: string;
   unreadable?: boolean;
+  panelRef?: ScopedThreadRef | null;
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props.record;
@@ -40,6 +42,22 @@ export function ThreadContextChip(props: {
   const title = shell?.title?.trim() || metadata?.title.trim() || props.record.title;
   const navigate = useNavigate();
   const view = useOwnerWindow();
+  const trigger = useSideThreadTrigger();
+  const navigateTo = (ref: ScopedThreadRef) =>
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(resolveThreadOpenRoute(ref, shell, view !== window)),
+    });
+  const { onClick: openInPanel, ...panelProps } = props.panelRef
+    ? trigger((intent) =>
+        openSideThread({
+          threadRef: { environmentId, threadId },
+          panelRef: props.panelRef ?? null,
+          intent,
+          navigate: navigateTo,
+        }),
+      )
+    : {};
   return (
     <Tooltip>
       <TooltipTrigger
@@ -51,17 +69,19 @@ export function ThreadContextChip(props: {
               <Link
                 to="/$environmentId/$threadId"
                 params={{ environmentId, threadId }}
+                {...panelProps}
                 onClick={(event) => {
-                  if (shell?.lineage.sideChat !== true || event.button !== 0) return;
+                  if (event.button !== 0) return;
+                  if (openInPanel) {
+                    event.preventDefault();
+                    openInPanel(event);
+                    return;
+                  }
+                  if (shell?.lineage.sideChat !== true) return;
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   // A side chat opens as a tab beside its parent, not as its own page.
                   event.preventDefault();
-                  void navigate({
-                    to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(
-                      resolveThreadOpenRoute({ environmentId, threadId }, shell, view !== window),
-                    ),
-                  });
+                  navigateTo({ environmentId, threadId });
                 }}
                 draggable={false}
               />

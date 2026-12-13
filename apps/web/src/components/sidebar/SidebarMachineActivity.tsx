@@ -138,20 +138,10 @@ function MachineActivityRow({
         </span>
       </PopoverTrigger>
       <PopoverPopup side="top" align={docked ? "end" : "start"} padding="compact" width="md">
-        {activity.queue && (
-          <div className="text-xs">
-            <MachineQueue
-              activity={activity}
-              environmentId={environmentId}
-              queue={activity.queue}
-              refresh={query.refresh}
-              onClose={() => setOpen(false)}
-            />
-          </div>
-        )}
         <MachineActivityDetails
           environmentId={environmentId}
           activity={activity}
+          refresh={query.refresh}
           onClose={() => setOpen(false)}
         />
       </PopoverPopup>
@@ -162,10 +152,12 @@ function MachineActivityRow({
 function MachineActivityDetails({
   environmentId,
   activity,
+  refresh,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly activity: MachineActivity;
+  readonly refresh: () => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -272,6 +264,50 @@ function MachineActivityDetails({
     if (failure?._tag === "Failure") setError(formatEnvironmentQueryError(failure.cause));
   };
 
+  const queuedDeviceIds = new Set(activity.queue?.active.map((entry) => entry.deviceId));
+  const unqueuedDevices = activity.devices.filter((device) => !queuedDeviceIds.has(device.id));
+  const deviceName = (device: MachineActivityDevice) =>
+    canOperate ? (
+      <button
+        type="button"
+        className="-mx-1 flex min-w-0 cursor-pointer items-center gap-1.5 rounded px-1 outline-hidden ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-default disabled:opacity-60"
+        disabled={opening !== null || stopping.has(device.pid)}
+        onClick={() => void show(device)}
+      >
+        <Smartphone aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+        <span className="truncate">{device.name}</span>
+      </button>
+    ) : (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <Smartphone aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+        <span className="truncate">{device.name}</span>
+      </span>
+    );
+  const deviceUsage = (device: MachineActivityDevice) => (
+    <span className="flex shrink-0 items-center gap-2">
+      <Usage {...device} cpuCount={activity.cpuCount} />
+      {canOperate ? (
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={stopping.has(device.pid)}
+          onClick={() => void stop([device])}
+        >
+          {gt({ context: "verb, powers off a running device" })`Stop`}
+        </Button>
+      ) : null}
+    </span>
+  );
+  const queuedDevice = (deviceId: string) => {
+    const device = activity.devices.find((candidate) => candidate.id === deviceId);
+    return device ? (
+      <>
+        {deviceName(device)}
+        {deviceUsage(device)}
+      </>
+    ) : null;
+  };
+
   const threads = activity.threads ?? [];
   const processRows = activity.processes.map((process) => (
     <div key={process.name} className="flex items-center justify-between gap-3">
@@ -287,6 +323,16 @@ function MachineActivityDetails({
 
   return (
     <div className="flex flex-col gap-1 text-xs">
+      {activity.queue ? (
+        <MachineQueue
+          activity={activity}
+          environmentId={environmentId}
+          queue={activity.queue}
+          refresh={refresh}
+          onClose={onClose}
+          device={queuedDevice}
+        />
+      ) : null}
       <MachineSummary activity={activity} />
       {threads.length > 0 ? (
         <ul className="flex flex-col gap-1.5 not-first:border-t not-first:pt-1.5">
@@ -306,44 +352,17 @@ function MachineActivityDetails({
       ) : activity.processes.length > 0 ? (
         <AllProcesses>{processRows}</AllProcesses>
       ) : null}
-      {activity.devices.length > 0 ? (
+      {unqueuedDevices.length > 0 || (canOperate && activity.devices.length > 1) || error ? (
         <div
           className={cn(
             "flex flex-col gap-1",
             (activity.processes.length > 0 || threads.length > 0) && "mt-1 border-t pt-1",
           )}
         >
-          {activity.devices.map((device) => (
+          {unqueuedDevices.map((device) => (
             <div key={device.pid} className="flex items-center justify-between gap-2">
-              {canOperate ? (
-                <button
-                  type="button"
-                  className="-mx-1 flex min-w-0 cursor-pointer items-center gap-1.5 rounded px-1 outline-hidden ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-default disabled:opacity-60"
-                  disabled={opening !== null || stopping.has(device.pid)}
-                  onClick={() => void show(device)}
-                >
-                  <Smartphone aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-                  <span className="truncate">{device.name}</span>
-                </button>
-              ) : (
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <Smartphone aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-                  <span className="truncate">{device.name}</span>
-                </span>
-              )}
-              <span className="flex shrink-0 items-center gap-2">
-                <Usage {...device} cpuCount={activity.cpuCount} />
-                {canOperate ? (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={stopping.has(device.pid)}
-                    onClick={() => void stop([device])}
-                  >
-                    {gt({ context: "verb, powers off a running device" })`Stop`}
-                  </Button>
-                ) : null}
-              </span>
+              {deviceName(device)}
+              {deviceUsage(device)}
             </div>
           ))}
           {canOperate && activity.devices.length > 1 ? (

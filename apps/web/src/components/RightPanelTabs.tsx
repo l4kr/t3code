@@ -1132,7 +1132,7 @@ function RightPanelTab(
   }, [groupTranslation, tabListRef]);
   const sideChatShell = useQuietThreadShell(
     surface.kind === "thread" && props.environmentId !== null
-      ? scopeThreadRef(props.environmentId, surface.threadId)
+      ? scopeThreadRef(surface.environmentId ?? props.environmentId, surface.threadId)
       : null,
   );
   const title = threadShellTitle(sideChatShell, props.title);
