@@ -152,9 +152,9 @@ export default function SideThreadPane(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the parent panel as host in the panel store, and closes this side chat's find with its pane
   useEffect(() => {
     // A popped-out thread is not shown here, so its panel actions stay its own.
-    if (poppedOut || elsewhere) return;
+    if (poppedOut) return;
     const ref = scopeThreadRef(environmentId, threadId);
-    const unhost = hostRightPanel(ref, parentRef);
+    const unhost = hostRightPanel(ref, parentRef, elsewhere);
     return () => {
       unhost();
       // Crossing the sheet breakpoint remounts the pane in the same commit, which re-hosts it.

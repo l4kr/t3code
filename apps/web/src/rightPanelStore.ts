@@ -614,19 +614,34 @@ const automaticUpdate = (
 
 // A side chat pane has no panel of its own, so its panel actions open in its parent's panel.
 const panelHosts = new Map<string, ScopedThreadRef>();
+const threadHosts = new Map<string, ScopedThreadRef>();
 
-/** Routes `guest`'s panel actions to `host`'s panel until the returned cleanup runs. */
-export function hostRightPanel(guest: ScopedThreadRef, host: ScopedThreadRef): () => void {
+/**
+ * Routes `guest`'s panel actions to `host`'s panel until the returned cleanup runs. With
+ * `threadsOnly`, only the threads `guest` opens go there.
+ */
+export function hostRightPanel(
+  guest: ScopedThreadRef,
+  host: ScopedThreadRef,
+  threadsOnly = false,
+): () => void {
+  const hosts = threadsOnly ? threadHosts : panelHosts;
   const guestKey = scopedThreadKey(guest);
-  panelHosts.set(guestKey, host);
+  hosts.set(guestKey, host);
   return () => {
-    if (panelHosts.get(guestKey) === host) panelHosts.delete(guestKey);
+    if (hosts.get(guestKey) === host) hosts.delete(guestKey);
   };
 }
 
 /** The thread whose panel shows `ref`'s panel actions, so it also owns their browser tabs. */
 export function rightPanelHostRef(ref: ScopedThreadRef): ScopedThreadRef {
   return panelHosts.get(scopedThreadKey(ref)) ?? ref;
+}
+
+/** The thread whose panel shows the threads `ref` opens. */
+export function threadPanelHostRef(ref: ScopedThreadRef): ScopedThreadRef {
+  const key = scopedThreadKey(ref);
+  return panelHosts.get(key) ?? threadHosts.get(key) ?? ref;
 }
 
 const userAction = (
@@ -1130,37 +1145,45 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       openThread: (ref, thread) =>
         set((state) => {
-          const host = rightPanelHostRef(ref);
+          const host = threadPanelHostRef(ref);
           const target =
-            typeof thread === "string" ? scopeThreadRef(host.environmentId, thread) : thread;
+            typeof thread === "string" ? scopeThreadRef(ref.environmentId, thread) : thread;
           if (scopedThreadKey(target) === scopedThreadKey(host)) return state;
           const surface = threadSurface(
             target.threadId,
             target.environmentId === host.environmentId ? undefined : target.environmentId,
           );
-          return userAction(state, scopedThreadKey(ref), (current) =>
-            upsertSurface(current, surface),
+          return userActionOnThread(
+            state,
+            scopedThreadKey(host),
+            (current) => upsertSurface(current, surface),
+            false,
           );
         }),
       openLinkedThread: (ref, target) =>
         set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
-            const surface = linkedThreadSurface(target);
-            const next = upsertSurface(current, surface);
-            return {
-              ...next,
-              // A later click may know the title or label an earlier one did not.
-              surfaces: next.surfaces.map((entry) =>
-                entry.id === surface.id && entry.kind === "linked-thread"
-                  ? { ...surface, title: surface.title ?? entry.title }
-                  : entry,
-              ),
-            };
-          }),
+          userActionOnThread(
+            state,
+            scopedThreadKey(threadPanelHostRef(ref)),
+            (current) => {
+              const surface = linkedThreadSurface(target);
+              const next = upsertSurface(current, surface);
+              return {
+                ...next,
+                // A later click may know the title or label an earlier one did not.
+                surfaces: next.surfaces.map((entry) =>
+                  entry.id === surface.id && entry.kind === "linked-thread"
+                    ? { ...surface, title: surface.title ?? entry.title }
+                    : entry,
+                ),
+              };
+            },
+            false,
+          ),
         ),
       setLinkedThreadTitle: (ref, surfaceId, title) =>
         set((state) => {
-          const threadKey = scopedThreadKey(rightPanelHostRef(ref));
+          const threadKey = scopedThreadKey(threadPanelHostRef(ref));
           const existing = state.byThreadKey[threadKey]?.surfaces.find(
             (surface) => surface.id === surfaceId,
           );

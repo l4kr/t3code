@@ -804,7 +804,12 @@ export function SurfaceIcon({
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":
-      return <SideChatTabIcon environmentId={environmentId} threadId={surface.threadId} />;
+      return (
+        <SideChatTabIcon
+          environmentId={surface.environmentId ?? environmentId}
+          threadId={surface.threadId}
+        />
+      );
     case "linked-thread":
       return <MessagesSquare className="size-3 shrink-0" />;
     case "workflow-run":

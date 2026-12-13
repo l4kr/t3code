@@ -59,6 +59,26 @@ describe("rightPanelStore", () => {
     );
   });
 
+  it("opens the threads a tab from another environment opens beside it, and keeps its other actions apart", () => {
+    const store = useRightPanelStore.getState();
+    const remote = scopeThreadRef("env-2" as EnvironmentId, ThreadId.make("thread-R"));
+    const unhost = hostRightPanel(remote, refA, true);
+    store.openThread(refA, remote);
+    store.openThread(remote, ThreadId.make("thread-S"));
+    store.openFile(remote, "src/app.ts");
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces.map(
+        (surface) => surface.id,
+      ),
+    ).toEqual(["thread:env-2:thread-R", "thread:env-2:thread-S"]);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, remote).surfaces.map(
+        (surface) => surface.id,
+      ),
+    ).toEqual(["file:src/app.ts"]);
+    unhost();
+  });
+
   it("records single and bulk tab closes, newest first", () => {
     const store = useRightPanelStore.getState();
     const pr = pullRequestSurface({

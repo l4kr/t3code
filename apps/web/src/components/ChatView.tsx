@@ -3442,6 +3442,7 @@ export default function ChatView(props: ChatViewProps) {
   const runsOutsideHostCheckout =
     embedded &&
     (parentPanel.hostRef.environmentId !== environmentId ||
+      activeThread?.projectId !== panelHostShell?.projectId ||
       (activeThread?.worktreePath ?? null) !== (panelHostShell?.worktreePath ?? null));
   // A maximized panel covers the terminal drawer the command runs in.
   const runSideChatShellCommandStable = useStableCallback((command: string) => {

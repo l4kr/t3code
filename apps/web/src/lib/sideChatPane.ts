@@ -16,7 +16,7 @@ import type { useNavigate } from "@tanstack/react-router";
 import { getClientSettings } from "../hooks/useSettings";
 import { linkedThreadRouteParams } from "../linkedThreadSurface";
 import { isElementOfAnyWindow } from "./ownerWindow";
-import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
+import { threadPanelHostRef, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentShell } from "../state/shell";
 import { isThreadPoppedOut } from "../threadPopoutStore";
@@ -69,7 +69,7 @@ function canOpenThreadInPanel(
   panelRef: ScopedThreadRef | null,
 ): panelRef is ScopedThreadRef {
   if (panelRef === null) return false;
-  const host = rightPanelHostRef(panelRef);
+  const host = threadPanelHostRef(panelRef);
   if (scopedThreadKey(host) === scopedThreadKey(threadRef) || isThreadPoppedOut(host)) return false;
   return (
     host.environmentId === threadRef.environmentId ||
@@ -115,7 +115,7 @@ export function openLinkedThreadRead(input: {
   const place = resolveSideThreadOpenTarget({
     preference: getClientSettings().sideThreadOpenTarget,
     intent: input.intent,
-    panelAvailable: panelRef !== null && !isThreadPoppedOut(rightPanelHostRef(panelRef)),
+    panelAvailable: panelRef !== null && !isThreadPoppedOut(threadPanelHostRef(panelRef)),
   });
   if (place === "panel" && panelRef !== null) {
     useRightPanelStore.getState().openLinkedThread(panelRef, target);
