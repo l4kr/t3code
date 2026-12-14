@@ -224,6 +224,7 @@ type Rows = {
   shelf: {
     readonly kind: ShelfKind;
     readonly count: number;
+    readonly split?: { readonly working: number; readonly waiting: number };
     readonly expanded: boolean;
     readonly onToggle: () => void;
     readonly sidebarPane: boolean;
@@ -267,6 +268,7 @@ const chatRenderers: ListRenderers<Rows> = {
     <ShelfHeader
       kind={item.data.kind}
       count={item.data.count}
+      {...(item.data.split === undefined ? {} : { split: item.data.split })}
       expanded={item.data.expanded}
       onToggle={item.data.onToggle}
       sidebarPane={item.data.sidebarPane}
@@ -380,6 +382,8 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.sidebarPane === right.data.sidebarPane,
   shelf: (left, right) =>
     left.data.count === right.data.count &&
+    left.data.split?.working === right.data.split?.working &&
+    left.data.split?.waiting === right.data.split?.waiting &&
     left.data.expanded === right.data.expanded &&
     left.data.sidebarPane === right.data.sidebarPane,
   showMore: (left, right) =>
@@ -928,6 +932,8 @@ function ChatsContent() {
         pendingTasks: view === "inbox" ? pendingTasks : [],
         projectFolders: layout.projectFolders,
         workingCount: layout.workingCount,
+        workingActiveCount: layout.workingActiveCount,
+        workingWaitingCount: layout.workingWaitingCount,
         workingShelfExpanded,
         workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
         snoozedCount: layout.snoozedCount,
@@ -1416,6 +1422,9 @@ function ChatsContent() {
           data: {
             kind,
             count: entry.count,
+            ...(entry.type === "v2-working-shelf"
+              ? { split: { working: entry.activeCount, waiting: entry.waitingCount } }
+              : {}),
             expanded: entry.expanded,
             onToggle: () => toggleShelf(kind),
             sidebarPane: inSidebar,

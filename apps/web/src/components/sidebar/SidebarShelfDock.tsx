@@ -9,6 +9,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ScrollArea } from "../ui/scroll-area";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Toggle } from "../ui/toggle";
+import { SidebarShelfCount, type SidebarShelfSplit } from "./SidebarListMarkers";
 
 function ShelfDockCard(props: { className: string; children: ReactNode }) {
   return (
@@ -86,6 +87,7 @@ export function SidebarShelfDockSection(props: {
   shelf: "working" | "pull-request" | "snoozed" | "settled";
   label: string;
   count: number;
+  split?: SidebarShelfSplit | undefined;
   expanded: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -97,7 +99,7 @@ export function SidebarShelfDockSection(props: {
         onClick={props.onToggle}
         data-sidebar-row={`shelf:${props.shelf}`}
         data-testid={`sidebar-${props.shelf}-shelf-toggle`}
-        accessory={<span className="font-normal tabular-nums">{props.count}</span>}
+        accessory={<SidebarShelfCount count={props.count} split={props.split} />}
       >
         {props.label}
       </CollapsibleSectionHeader>

@@ -14793,5 +14793,6 @@
   "c50f8082723447cb": "To połączenie nie może odczytać plików na tym komputerze.",
   "f29de100aecdec0f": "Skanowanie",
   "f22575e1b1e1823b": "Maks. rozmiar (GB)",
-  "bdccb9dc3a57382e": "To połączenie nie może zmieniać ustawień na tym komputerze."
+  "bdccb9dc3a57382e": "To połączenie nie może zmieniać ustawień na tym komputerze.",
+  "719815223e89b719": [["working"], " pracuje, ", ["waiting"], " czeka"]
 }

@@ -695,6 +695,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         return (
           <ThreadListV2WorkingShelfHeader
             count={item.count}
+            split={{ working: item.activeCount, waiting: item.waitingCount }}
             disabled={item.disabled}
             expanded={item.expanded}
             onToggle={toggleWorkingShelf}

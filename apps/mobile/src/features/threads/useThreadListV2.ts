@@ -411,6 +411,8 @@ export function useThreadListV2(input: {
       pendingTasks,
       projectFolders: layout.projectFolders,
       workingCount: layout.workingCount,
+      workingActiveCount: layout.workingActiveCount,
+      workingWaitingCount: layout.workingWaitingCount,
       workingShelfExpanded: input.workingShelfExpanded,
       workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
       pullRequestCount: layout.pullRequestCount,

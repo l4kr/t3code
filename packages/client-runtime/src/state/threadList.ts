@@ -18,6 +18,7 @@ import {
 } from "./threadSearch.ts";
 import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
+import { resolveThreadListStatus, type ThreadListStatusInput } from "./threadStatus.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import {
   sortActiveThreadsByOrderKey,
@@ -378,7 +379,7 @@ function routeThreadOnly<T extends Pick<EnvironmentThreadShell, "environmentId" 
 }
 
 export interface DeriveThreadListShelvesInput<
-  T extends Pick<EnvironmentThreadShell, "environmentId" | "id">,
+  T extends Pick<EnvironmentThreadShell, "environmentId" | "id"> & ThreadListStatusInput,
 > {
   readonly workingThreads: readonly T[];
   readonly pullRequestThreads?: readonly T[] | undefined;
@@ -403,6 +404,8 @@ export interface DerivedThreadListShelves<T> {
   readonly visibleWorkingThreads: readonly T[];
   readonly visiblePullRequestThreads: readonly T[];
   readonly workingCount: number;
+  readonly workingActiveCount: number;
+  readonly workingWaitingCount: number;
   readonly pullRequestCount: number;
   readonly snoozedCount: number;
   readonly settledCount: number;
@@ -410,9 +413,16 @@ export interface DerivedThreadListShelves<T> {
 }
 
 export function deriveThreadListShelves<
-  T extends Pick<EnvironmentThreadShell, "environmentId" | "id" | "group">,
+  T extends Pick<EnvironmentThreadShell, "environmentId" | "id" | "group"> & ThreadListStatusInput,
 >(input: DeriveThreadListShelvesInput<T>): DerivedThreadListShelves<T> {
   const pullRequestThreads = input.pullRequestThreads ?? EMPTY_THREADS;
+  let workingActiveCount = 0;
+  let workingWaitingCount = 0;
+  for (const thread of input.workingThreads) {
+    const status = resolveThreadListStatus(thread);
+    if (status === "working" || status === "preparing") workingActiveCount += 1;
+    else if (status === "waiting") workingWaitingCount += 1;
+  }
   const listedSettledThreads =
     input.isListedSettled === undefined
       ? input.settledThreads
@@ -464,6 +474,8 @@ export function deriveThreadListShelves<
     visibleWorkingThreads,
     visiblePullRequestThreads,
     workingCount: input.workingThreads.length,
+    workingActiveCount,
+    workingWaitingCount,
     pullRequestCount: pullRequestThreads.length,
     snoozedCount: input.snoozedThreads.length,
     settledCount,

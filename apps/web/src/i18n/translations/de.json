@@ -22781,5 +22781,6 @@
   "2bc039c8ae0240f0": "Mikrofon im Eingabefeld",
   "8270df5e1615d6cd": "sprache spracheingabe diktat diktieren mikrofon schaltfläche button ausblenden anzeigen",
   "b949fc70f7380083": "Das Tastenkürzel zum Diktieren funktioniert in beiden Fällen.",
-  "d19efb6487177c0e": "Speicherkarte öffnen"
+  "d19efb6487177c0e": "Speicherkarte öffnen",
+  "dea065405f872562": [["working"], " aktiv, ", ["waiting"], " wartend"]
 }

@@ -13712,5 +13712,6 @@
   "c50f8082723447cb": "Cette connexion ne peut pas lire les fichiers sur cette machine.",
   "f29de100aecdec0f": "Analyse en cours",
   "f22575e1b1e1823b": "Taille max. (Go)",
-  "bdccb9dc3a57382e": "Cette connexion ne peut pas modifier les paramètres sur cette machine."
+  "bdccb9dc3a57382e": "Cette connexion ne peut pas modifier les paramètres sur cette machine.",
+  "719815223e89b719": [["working"], " en cours, ", ["waiting"], " en attente"]
 }

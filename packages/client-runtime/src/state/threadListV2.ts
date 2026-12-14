@@ -500,6 +500,8 @@ export interface ThreadListV2Layout {
   /** The settled rows the shelf may list, before its visible limit. */
   readonly listedSettledThreads: ReadonlyArray<EnvironmentThreadShell>;
   readonly workingCount: number;
+  readonly workingActiveCount: number;
+  readonly workingWaitingCount: number;
   readonly workingShelfHeaderIndex: number | null;
   readonly snoozedCount: number;
   readonly snoozedShelfHeaderIndex: number | null;
@@ -539,6 +541,8 @@ export interface ThreadListV2WorkingShelfListItem {
   readonly type: "v2-working-shelf";
   readonly key: "v2-working-shelf";
   readonly count: number;
+  readonly activeCount: number;
+  readonly waitingCount: number;
   readonly expanded: boolean;
   readonly disabled: boolean;
 }
@@ -680,6 +684,8 @@ export function threadListV2ListItemsAreEqual<P extends ThreadListPendingTask>(
       return (
         previous.type === "v2-working-shelf" &&
         previous.count === item.count &&
+        previous.activeCount === item.activeCount &&
+        previous.waitingCount === item.waitingCount &&
         previous.expanded === item.expanded &&
         previous.disabled === item.disabled
       );
@@ -728,6 +734,8 @@ export function buildThreadListV2ListItems<P extends ThreadListPendingTask>(inpu
   readonly pendingTasks: ReadonlyArray<P>;
   readonly projectFolders?: ThreadListV2Layout["projectFolders"];
   readonly workingCount?: number;
+  readonly workingActiveCount?: number;
+  readonly workingWaitingCount?: number;
   readonly workingShelfExpanded?: boolean;
   readonly workingShelfHeaderIndex?: number | null;
   readonly snoozedCount?: number;
@@ -804,6 +812,8 @@ export function buildThreadListV2ListItems<P extends ThreadListPendingTask>(inpu
       type: "v2-working-shelf",
       key: "v2-working-shelf",
       count: workingCount,
+      activeCount: input.workingActiveCount ?? 0,
+      waitingCount: input.workingWaitingCount ?? 0,
       expanded: input.workingShelfExpanded === true,
       disabled: shelfDisabled,
     });
@@ -1009,6 +1019,8 @@ export function buildThreadListV2Items(input: {
       hiddenSettledCount: 0,
       listedSettledThreads: [],
       workingCount: 0,
+      workingActiveCount: 0,
+      workingWaitingCount: 0,
       workingShelfHeaderIndex: null,
       snoozedCount: 0,
       snoozedShelfHeaderIndex: null,
@@ -1040,6 +1052,8 @@ export function buildThreadListV2Items(input: {
       hiddenSettledCount: view === "settled" ? shelves.hiddenSettledCount : 0,
       listedSettledThreads: shelves.listedSettledThreads,
       workingCount: shelves.workingCount,
+      workingActiveCount: shelves.workingActiveCount,
+      workingWaitingCount: shelves.workingWaitingCount,
       workingShelfHeaderIndex: null,
       snoozedCount: shelves.snoozedCount,
       snoozedShelfHeaderIndex: null,
@@ -1116,6 +1130,8 @@ export function buildThreadListV2Items(input: {
     hiddenSettledCount: shelves.hiddenSettledCount,
     listedSettledThreads: shelves.listedSettledThreads,
     workingCount: shelves.workingCount,
+    workingActiveCount: shelves.workingActiveCount,
+    workingWaitingCount: shelves.workingWaitingCount,
     workingShelfHeaderIndex,
     snoozedCount: shelves.snoozedCount,
     snoozedShelfHeaderIndex,

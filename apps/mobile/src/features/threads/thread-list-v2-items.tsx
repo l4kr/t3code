@@ -413,6 +413,7 @@ const ThreadListV2SectionDivider = memo(function ThreadListV2SectionDivider(prop
 
 type ThreadListV2ShelfHeaderProps = {
   readonly count: number;
+  readonly split?: { readonly working: number; readonly waiting: number };
   readonly disabled?: boolean;
   readonly expanded: boolean;
   readonly onToggle: () => void;
@@ -420,6 +421,11 @@ type ThreadListV2ShelfHeaderProps = {
 };
 
 const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
+
+const WORKING_SHELF_SPLIT_COUNT = ({ working, waiting }: { working: number; waiting: number }) =>
+  msg({
+    context: "thread list Working section count",
+  })`${{ working }} working, ${{ waiting }} waiting`;
 
 const SHELF_COPY = {
   working: {
@@ -483,10 +489,18 @@ function ThreadListV2ShelfHeader(
   const copy = SHELF_COPY[props.kind];
   const sidebarPane = props.pane === "sidebar";
   const textToneClassName = sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-muted";
+  const split =
+    props.split === undefined || props.split.working + props.split.waiting === 0
+      ? null
+      : props.split;
   return (
     <Pressable
       accessibilityHint={m(props.expanded ? copy.collapse : copy.expand)}
-      accessibilityLabel={m(copy.count({ count: props.count }))}
+      accessibilityLabel={m(
+        split === null || (split.waiting === 0 && split.working === props.count)
+          ? copy.count({ count: props.count })
+          : WORKING_SHELF_SPLIT_COUNT(split),
+      )}
       accessibilityRole="button"
       accessibilityState={{
         disabled: props.disabled,
@@ -503,7 +517,44 @@ function ThreadListV2ShelfHeader(
       >
         {m(copy.label)}
       </Text>
-      <Text className={cn("shrink-0 text-xs tabular-nums", textToneClassName)}>{props.count}</Text>
+      {split === null ? (
+        <Text className={cn("shrink-0 text-xs tabular-nums", textToneClassName)}>
+          {props.count}
+        </Text>
+      ) : (
+        <>
+          {split.working > 0 ? (
+            <View className="flex-row items-center gap-1">
+              <SymbolView
+                name="circle.dashed"
+                size={12}
+                tintColorClassName="accent-adaptive-sky-600-400"
+                type="monochrome"
+                weight="semibold"
+              />
+              <Text className="shrink-0 text-xs tabular-nums text-adaptive-sky-600-400">
+                {split.working}
+              </Text>
+            </View>
+          ) : null}
+          {split.waiting > 0 ? (
+            <View className="flex-row items-center gap-1">
+              <SymbolView
+                name="circle.dashed.inset.filled"
+                size={12}
+                tintColorClassName={
+                  sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
+                }
+                type="monochrome"
+                weight="semibold"
+              />
+              <Text className={cn("shrink-0 text-xs tabular-nums", textToneClassName)}>
+                {split.waiting}
+              </Text>
+            </View>
+          ) : null}
+        </>
+      )}
       <SymbolView
         name="chevron.down"
         size={12}

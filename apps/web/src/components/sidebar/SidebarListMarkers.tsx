@@ -1,4 +1,6 @@
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
+import { useGT } from "gt-react";
+import { CircleDashedIcon, CircleDotDashedIcon } from "lucide-react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { type ReactNode, useLayoutEffect } from "react";
@@ -115,11 +117,46 @@ export function SidebarDragBoundary(props: {
   );
 }
 
+export type SidebarShelfSplit = { working: number; waiting: number };
+
+export function SidebarShelfCount(props: { count: number; split?: SidebarShelfSplit | undefined }) {
+  const gt = useGT();
+  const { working, waiting } = props.split ?? { working: 0, waiting: 0 };
+  if (working + waiting === 0) {
+    return <span className="font-normal tabular-nums">{props.count}</span>;
+  }
+  return (
+    <span className="flex shrink-0 items-center gap-2 font-normal tabular-nums">
+      <span className="sr-only">
+        {waiting === 0 && working === props.count
+          ? props.count
+          : gt({
+              context: "sidebar Working section count",
+            })`${{ working }} working, ${{ waiting }} waiting`}
+      </span>
+      {working > 0 ? (
+        <span aria-hidden className="flex items-center gap-1 text-info-foreground">
+          <CircleDashedIcon className="size-3.5" />
+          {working}
+        </span>
+      ) : null}
+      {waiting > 0 ? (
+        <span aria-hidden className="flex items-center gap-1">
+          <CircleDotDashedIcon className="size-3.5" />
+          {waiting}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 export function SidebarSectionHeader(props: {
   marker: "working-header" | "pull-request-header" | "snoozed-header" | "settled-header";
   label: string;
   /** A muted trailing count. */
   count: number;
+  /** How many threads in the count are working and waiting. */
+  split?: SidebarShelfSplit | undefined;
   className?: string;
   dragging?: boolean;
   isDropTarget?: boolean;
@@ -138,7 +175,7 @@ export function SidebarSectionHeader(props: {
         expanded={props.toggle.expanded}
         tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
         data-testid={`sidebar-${shelf}-shelf-toggle`}
-        accessory={<span className="font-normal tabular-nums">{props.count}</span>}
+        accessory={<SidebarShelfCount count={props.count} split={props.split} />}
       >
         {props.label}
       </CollapsibleSectionHeader>

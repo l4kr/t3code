@@ -600,6 +600,8 @@ function useSidebarThreads(input: {
   useOlderSettledShelfGrowth(olderSettledShelf, shelves.listedSettledThreads);
   const {
     settledCount,
+    workingActiveCount,
+    workingWaitingCount,
     hiddenSettledCount,
     renderedSettledThreads,
     visibleSnoozedThreads,
@@ -667,6 +669,7 @@ function useSidebarThreads(input: {
     ],
     settledVisibleCount,
     settledCount,
+    workingSplit: { working: workingActiveCount, waiting: workingWaitingCount },
     olderSettledShelf,
     hiddenSettledCount,
     showMoreSettled: () =>
@@ -1390,6 +1393,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     searchableThreads,
     settledVisibleCount,
     settledCount,
+    workingSplit,
     olderSettledShelf,
     hiddenSettledCount,
     showMoreSettled,
@@ -3804,6 +3808,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           shelf="working"
           label={gt({ context: "sidebar section" })`Working`}
           count={workingThreads.length}
+          split={workingSplit}
           expanded={workingShelfExpanded}
           onToggle={toggleWorkingShelf}
         >
@@ -4193,6 +4198,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               className="mt-auto"
                               label={gt({ context: "sidebar section" })`Working`}
                               count={workingThreads.length}
+                              split={workingSplit}
                               toggle={{
                                 expanded: workingShelfExpanded,
                                 onToggle: toggleWorkingShelf,

@@ -13680,5 +13680,6 @@
   "c50f8082723447cb": "Esta conexão não pode ler arquivos nesta máquina.",
   "f29de100aecdec0f": "Verificando",
   "f22575e1b1e1823b": "Tamanho máx. (GB)",
-  "bdccb9dc3a57382e": "Esta conexão não pode alterar configurações nesta máquina."
+  "bdccb9dc3a57382e": "Esta conexão não pode alterar configurações nesta máquina.",
+  "719815223e89b719": [["working"], " trabalhando, ", ["waiting"], " aguardando"]
 }

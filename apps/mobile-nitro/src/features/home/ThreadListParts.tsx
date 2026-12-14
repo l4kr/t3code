@@ -29,6 +29,7 @@ export const SHELF_MIN_HEIGHT = 32;
 export function ShelfHeader(props: {
   readonly kind: keyof typeof SHELF_LABELS;
   readonly count: number;
+  readonly split?: { readonly working: number; readonly waiting: number };
   readonly expanded: boolean;
   readonly onToggle: () => void;
   /** On the split view's drawer surface, where apps/mobile uses the drawer's own roles. */
@@ -37,6 +38,10 @@ export function ShelfHeader(props: {
   const theme = useTheme();
   const m = useMessages();
   const color = props.sidebarPane === true ? theme.drawerForegroundMuted : theme.muted;
+  const split =
+    props.split === undefined || props.split.working + props.split.waiting === 0
+      ? null
+      : props.split;
   return (
     <Pressable
       onPress={props.onToggle}
@@ -59,9 +64,30 @@ export function ShelfHeader(props: {
       >
         {m(SHELF_LABELS[props.kind])}
       </Text>
-      <Text fontSize={13} color={color}>
-        {String(props.count)}
-      </Text>
+      {split === null ? (
+        <Text fontSize={13} color={color}>
+          {String(props.count)}
+        </Text>
+      ) : (
+        <>
+          {split.working > 0 ? (
+            <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <Icon name="circle.dashed" size={12} color={theme.working} />
+              <Text fontSize={13} color={theme.working}>
+                {String(split.working)}
+              </Text>
+            </View>
+          ) : null}
+          {split.waiting > 0 ? (
+            <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <Icon name="circle.dashed.inset.filled" size={12} color={color} />
+              <Text fontSize={13} color={color}>
+                {String(split.waiting)}
+              </Text>
+            </View>
+          ) : null}
+        </>
+      )}
       <Icon name={props.expanded ? "chevron.down" : "chevron.right"} size={12} color={color} />
     </Pressable>
   );

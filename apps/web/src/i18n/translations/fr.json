@@ -22816,5 +22816,6 @@
   "2bc039c8ae0240f0": "Micro dans la zone de saisie",
   "8270df5e1615d6cd": "parole voix dictée micro microphone bouton masquer afficher",
   "b949fc70f7380083": "Le raccourci de dictée fonctionne dans les deux cas.",
-  "d19efb6487177c0e": "Ouvrir la carte du stockage"
+  "d19efb6487177c0e": "Ouvrir la carte du stockage",
+  "dea065405f872562": [["working"], " en cours, ", ["waiting"], " en attente"]
 }

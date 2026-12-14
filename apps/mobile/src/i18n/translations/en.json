@@ -13499,5 +13499,6 @@
   "c50f8082723447cb": "This connection cannot read files on this machine.",
   "f29de100aecdec0f": "Scanning",
   "f22575e1b1e1823b": "Max size (GB)",
-  "bdccb9dc3a57382e": "This connection cannot change settings on this machine."
+  "bdccb9dc3a57382e": "This connection cannot change settings on this machine.",
+  "719815223e89b719": [["working"], " working, ", ["waiting"], " waiting"]
 }

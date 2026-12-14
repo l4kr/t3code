@@ -13706,5 +13706,6 @@
   "c50f8082723447cb": "Diese Verbindung kann keine Dateien auf diesem Rechner lesen.",
   "f29de100aecdec0f": "Wird gescannt",
   "f22575e1b1e1823b": "Max. Größe (GB)",
-  "bdccb9dc3a57382e": "Diese Verbindung kann keine Einstellungen auf diesem Rechner ändern."
+  "bdccb9dc3a57382e": "Diese Verbindung kann keine Einstellungen auf diesem Rechner ändern.",
+  "719815223e89b719": [["working"], " aktiv, ", ["waiting"], " wartend"]
 }

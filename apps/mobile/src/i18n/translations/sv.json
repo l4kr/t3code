@@ -13566,5 +13566,6 @@
   "c50f8082723447cb": "Den här anslutningen kan inte läsa filer på den här datorn.",
   "f29de100aecdec0f": "Skannar",
   "f22575e1b1e1823b": "Maxstorlek (GB)",
-  "bdccb9dc3a57382e": "Den här anslutningen kan inte ändra inställningar på den här datorn."
+  "bdccb9dc3a57382e": "Den här anslutningen kan inte ändra inställningar på den här datorn.",
+  "719815223e89b719": [["working"], " arbetar, ", ["waiting"], " väntar"]
 }

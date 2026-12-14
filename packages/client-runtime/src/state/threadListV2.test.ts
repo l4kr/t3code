@@ -64,6 +64,36 @@ describe("buildThreadListV2Items", () => {
       settledOpen!.id,
     ]);
   });
+
+  it("tells waiting threads apart from working ones in the Working shelf", () => {
+    const waiting = {
+      ...working!,
+      id: ThreadId.make("waiting"),
+      runtime: { ...working!.runtime!, status: "running" as const },
+      blockedOnThreadWait: true,
+    };
+    const running = { ...working!, runtime: { ...working!.runtime!, status: "running" as const } };
+    const finished = { ...working!, id: ThreadId.make("finished"), runtime: null };
+    const layout = buildThreadListV2Items({
+      threads: [running, waiting, finished],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      workingShelfEnabled: true,
+      isWorking: () => true,
+      workingShelfExpanded: false,
+    });
+
+    expect(layout).toMatchObject({
+      workingCount: 3,
+      workingActiveCount: 1,
+      workingWaitingCount: 1,
+    });
+    const shelf = buildThreadListV2ListItems({ ...layout, pendingTasks: [] }).find(
+      (row) => row.type === "v2-working-shelf",
+    );
+    expect(shelf).toMatchObject({ count: 3, activeCount: 1, waitingCount: 1 });
+  });
 });
 
 describe("thread list sections", () => {
