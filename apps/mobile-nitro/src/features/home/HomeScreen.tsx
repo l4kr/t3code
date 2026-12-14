@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -126,6 +127,7 @@ import {
   syncingThreadsEnvironmentIdsAtom,
   useSidebarRowThreadKey,
   useThreadListOnScreen,
+  delegatedTasksByParentAtom,
 } from "../../state/threads.ts";
 import { type ChipButton, MenuChips } from "../../ui/MenuChips.tsx";
 import {
@@ -174,12 +176,14 @@ import {
   threadRowsEqual,
   type ThreadRowContext,
   type ThreadRowData,
+  type DelegatedTaskLine,
 } from "./ThreadListRow.tsx";
 import {
-  SECTION_CHIP_PREFIX,
-  threadListSectionChips,
-  threadListSectionEmptyTitle,
-} from "./threadListSections.ts";
+  THREAD_LIST_SECTION_DOCK_HEIGHT,
+  ThreadListSectionDock,
+} from "./ThreadListSectionDock.tsx";
+import { threadListSectionEmptyTitle, threadListSectionTabs } from "./threadListSections.ts";
+import { claimThreadUndoNoticeClearance } from "./threadUndoNotice.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
 type ShelfKind = "working" | "snoozed" | "settled";
@@ -1070,14 +1074,13 @@ function ChatsContent() {
 
   const hasVisibleThreads = visibleThreads.length > 0;
   const { sectionCounts } = layout;
-  const sectionChips = useMemo(
-    () => threadListSectionChips(sectionCounts, view, setView, m),
+  const sectionTabs = useMemo(
+    () => threadListSectionTabs(sectionCounts, view, m),
     [sectionCounts, view, m],
   );
   const { rowChips, rowChipsKey } = useMemo(() => {
     const groups: ReadonlyArray<FilterGroup | ChipButton> = hasVisibleThreads
       ? [
-          ...sectionChips,
           ...listChips,
           {
             id: "select-threads",
@@ -1087,22 +1090,12 @@ function ChatsContent() {
             onPress: selectionMode ? cancelSelection : () => startMultiSelect(),
           },
         ]
-      : [...sectionChips, ...listChips];
-    const sectionsKey = sectionChips.map((chip) => `${chip.id}=${chip.label}`).join(",");
+      : listChips;
     return {
       rowChips: groups,
-      rowChipsKey: `${chipsKey}:${sectionsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
+      rowChipsKey: `${chipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
     };
-  }, [
-    sectionChips,
-    listChips,
-    chipsKey,
-    hasVisibleThreads,
-    m,
-    selectionMode,
-    cancelSelection,
-    startMultiSelect,
-  ]);
+  }, [listChips, chipsKey, hasVisibleThreads, m, selectionMode, cancelSelection, startMultiSelect]);
 
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
@@ -1124,6 +1117,21 @@ function ChatsContent() {
     [preferences.threadRowLayout],
   );
   const syncingEnvironmentIds = useAtomValue(staleThreadRowEnvironmentIdsAtom);
+  const delegatedTasksByParent = useAtomValue(delegatedTasksByParentAtom);
+  const delegatedTaskLinesByParent = useMemo(() => {
+    const lines = new Map<string, ReadonlyArray<DelegatedTaskLine>>();
+    for (const [parentKey, tasks] of delegatedTasksByParent) {
+      lines.set(
+        parentKey,
+        tasks.map((task) => ({
+          ...task,
+          environmentLabel: labelByEnvironmentId.get(task.environmentId) ?? null,
+          machine: machineByEnvironmentId.get(task.environmentId),
+        })),
+      );
+    }
+    return lines;
+  }, [delegatedTasksByParent, labelByEnvironmentId, machineByEnvironmentId]);
   const contextFor = useCallback(
     (item: ThreadListV2ThreadListItem): ThreadRowContext => {
       const { thread, pinned } = item.item;
@@ -1166,6 +1174,9 @@ function ChatsContent() {
         onToggleMultiSelect: toggleMultiSelect,
         sidebarPane: inSidebar,
         syncing: syncingEnvironmentIds.has(environmentId),
+        delegatedTasks: delegatedTaskLinesByParent.get(
+          threadKey({ environmentId, threadId: thread.id }),
+        ),
       };
     },
     [
@@ -1192,6 +1203,7 @@ function ChatsContent() {
       toggleMultiSelect,
       inSidebar,
       syncingEnvironmentIds,
+      delegatedTaskLinesByParent,
     ],
   );
   const toggleShelf = useCallback((kind: ShelfKind) => {
@@ -1262,8 +1274,20 @@ function ChatsContent() {
 
   const [rows] = useState(() => createListDataSource<Rows>({ isContentEqualByType: rowContent }));
   const [noticeClearance, setNoticeClearance] = useState(0);
+  const showsSectionDock = !selectionMode && sectionTabs.length > 0;
+  const sectionDockOffset = Platform.OS === "android" ? 88 : 12;
+  const sectionDockClearance = showsSectionDock
+    ? (Platform.OS === "android" ? insets.bottom : 0) +
+      sectionDockOffset +
+      THREAD_LIST_SECTION_DOCK_HEIGHT +
+      8
+    : 0;
+  const hostPressureLift = showsSectionDock
+    ? sectionDockOffset + THREAD_LIST_SECTION_DOCK_HEIGHT + 8 - 12
+    : 0;
   const listBottomPadding = Math.max(
     noticeClearance,
+    sectionDockClearance,
     Platform.OS === "android" ? insets.bottom + 88 : 16,
   );
   const listHeight =
@@ -1282,6 +1306,7 @@ function ChatsContent() {
   const chatsList = useMemo(
     () => (
       <List
+        key={view}
         dataSource={rows}
         renderers={renderers}
         estimatedItemSize={72}
@@ -1294,7 +1319,7 @@ function ChatsContent() {
         layout={{ flex: 1 }}
       />
     ),
-    [rows, renderers, insets.left, insets.right, listBottomPadding],
+    [view, rows, renderers, insets.left, insets.right, listBottomPadding],
   );
 
   const hasAnyThreads =
@@ -1305,6 +1330,11 @@ function ChatsContent() {
       (projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
         projectScope !== null ||
         (layout.projectFolders?.length ?? 0) > 0));
+  const undoNoticeClearance =
+    focused && showsSectionDock && hasAnyThreads
+      ? insets.bottom + sectionDockOffset + THREAD_LIST_SECTION_DOCK_HEIGHT + 8
+      : 0;
+  useLayoutEffect(() => claimThreadUndoNoticeClearance(undoNoticeClearance), [undoNoticeClearance]);
   const preferredFolderProjectRef = useMemo(() => {
     if (selectedThreadKey === null) return null;
     const thread = threads.find(
@@ -1322,14 +1352,9 @@ function ChatsContent() {
   useLayoutEffect(() => {
     if (!focused || !hasAnyThreads) return;
     // Android keeps Environment/Project filters in the header's funnel menu like apps/mobile.
-    // A recalled search and the sections have no other visible sign, so they show on Android too.
     const shownChips =
       Platform.OS === "android"
-        ? rowChips.filter(
-            (chip) =>
-              "id" in chip &&
-              (chip.id === "recalled-search" || chip.id.startsWith(SECTION_CHIP_PREFIX)),
-          )
+        ? rowChips.filter((chip) => "id" in chip && chip.id === "recalled-search")
         : rowChips;
     const chips =
       environmentCount > 0 && shownChips.length > 0
@@ -1696,6 +1721,14 @@ function ChatsContent() {
             : {})}
         />
       )}
+      {showsSectionDock && hasAnyThreads ? (
+        <ThreadListSectionDock
+          tabs={sectionTabs}
+          bottom={insets.bottom + sectionDockOffset}
+          maxWidth={Math.max(0, width - insets.left - insets.right - 32)}
+          onViewChange={setView}
+        />
+      ) : null}
       {selectionMode ? (
         <ThreadListSelectionBar
           plan={bulkPlan}
@@ -1721,6 +1754,7 @@ function ChatsContent() {
         />
       ) : (
         <HostPressurePill
+          lift={hostPressureLift}
           onClearanceChange={setNoticeClearance}
           onOpenThread={(target) =>
             selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {

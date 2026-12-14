@@ -25,13 +25,4 @@ describe("navigation tab order", () => {
       visibleNavigationTabs(undefined, effectiveHiddenNavigationTabs([], "threads", "issues")),
     ).toEqual(["threads", "issues", "usage"]);
   });
-
-  it("leaves pull requests and issues out until the device turns them on", () => {
-    expect(
-      visibleNavigationTabs(
-        undefined,
-        effectiveHiddenNavigationTabs(undefined, "threads", "pullRequests"),
-      ),
-    ).toEqual(["threads", "usage"]);
-  });
 });

@@ -213,6 +213,7 @@ export function showToast(input: {
   readonly message: string;
   readonly actionTitle: string;
   readonly inSidebar?: boolean;
+  readonly bottomClearance?: number;
   readonly onAction: () => void;
   readonly onDismiss: () => void;
 }): () => void {
@@ -222,6 +223,7 @@ export function showToast(input: {
     input.message,
     input.actionTitle,
     input.inSidebar ?? false,
+    input.bottomClearance ?? 0,
     () => {
       if (toastToken === token) toastToken += 1;
       input.onAction();

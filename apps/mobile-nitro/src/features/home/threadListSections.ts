@@ -5,7 +5,6 @@ import type {
 import { msg } from "gt-i18n";
 
 import type { MessageResolver } from "../../i18n/messages.ts";
-import type { ChipButton } from "../../ui/MenuChips.tsx";
 
 const SECTIONS = [
   {
@@ -34,25 +33,29 @@ const SECTIONS = [
   },
 ] as const;
 
-export const SECTION_CHIP_PREFIX = "section:";
+export type ThreadListSectionTab = {
+  readonly view: Exclude<ThreadListView, "inbox">;
+  readonly icon: string;
+  readonly label: string;
+  readonly count: number;
+  readonly open: boolean;
+};
 
-/** A chip for each section that holds a thread or is open; pressing the open one goes back to the inbox. */
-export function threadListSectionChips(
+export function threadListSectionTabs(
   counts: ThreadListSectionCounts,
   current: ThreadListView,
-  onChange: (view: ThreadListView) => void,
   resolve: MessageResolver,
-): ChipButton[] {
+): ThreadListSectionTab[] {
   return SECTIONS.flatMap((section) => {
     const open = section.view === current;
     if (!open && counts[section.view] === 0) return [];
     return [
       {
-        id: `${SECTION_CHIP_PREFIX}${section.view}`,
-        label: open ? resolve(section.label) : String(counts[section.view]),
+        view: section.view,
         icon: section.icon,
-        active: open,
-        onPress: () => onChange(open ? "inbox" : section.view),
+        label: resolve(section.label),
+        count: counts[section.view],
+        open,
       },
     ];
   });

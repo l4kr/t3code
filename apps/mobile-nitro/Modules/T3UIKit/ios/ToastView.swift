@@ -13,7 +13,8 @@ final class ToastView: UIVisualEffectView {
   private let onDismiss: any Callback<(), Void>
 
   static func show(
-    in host: UIView, clearingBottomSearch: Bool, message: String, actionTitle: String,
+    in host: UIView, clearingBottomSearch: Bool, bottomClearance: CGFloat, message: String,
+    actionTitle: String,
     onAction: any Callback<(), Void>, onDismiss: any Callback<(), Void>
   ) {
     current?.removeFromSuperview()
@@ -32,6 +33,7 @@ final class ToastView: UIVisualEffectView {
         equalTo: host.safeAreaLayoutGuide.trailingAnchor, constant: phone ? -23 : -20),
       toast.bottomAnchor.constraint(
         lessThanOrEqualTo: host.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+      toast.bottomAnchor.constraint(lessThanOrEqualTo: host.bottomAnchor, constant: -bottomClearance),
       resting,
     ]
     // iOS 26's glass toolbar (the Duo sidebar's search) floats over the safe area instead of

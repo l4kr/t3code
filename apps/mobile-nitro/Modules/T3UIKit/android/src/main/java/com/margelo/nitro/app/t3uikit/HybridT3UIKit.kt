@@ -848,6 +848,7 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
     message: String,
     actionTitle: String,
     inSidebar: Boolean,
+    bottomClearance: Double,
     onAction: Callback<() -> Unit>,
     onDismiss: Callback<() -> Unit>,
   ) {

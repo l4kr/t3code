@@ -78,6 +78,7 @@ const HOST_PRESSURE_COLLAPSED_CLEARANCE = 64;
  */
 export function HostPressurePill(props: {
   readonly onOpenThread: OpenThread;
+  readonly lift?: number;
   readonly onClearanceChange?: (clearance: number) => void;
 }) {
   const theme = useTheme();
@@ -109,10 +110,11 @@ export function HostPressurePill(props: {
     }
   }
   const visible = loaded && strained.length > 0;
+  const lift = props.lift ?? 0;
   const clearance = visible
     ? Platform.OS === "android"
-      ? insets.bottom + HOST_PRESSURE_COLLAPSED_CLEARANCE
-      : HOST_PRESSURE_COLLAPSED_CLEARANCE
+      ? insets.bottom + HOST_PRESSURE_COLLAPSED_CLEARANCE + lift
+      : HOST_PRESSURE_COLLAPSED_CLEARANCE + lift
     : 0;
   const { onClearanceChange } = props;
   useEffect(() => {
@@ -144,7 +146,7 @@ export function HostPressurePill(props: {
         position: "absolute",
         left: insets.left + 16,
         right: insets.right + 16,
-        bottom: insets.bottom + 12,
+        bottom: insets.bottom + 12 + lift,
       }}
     >
       <View

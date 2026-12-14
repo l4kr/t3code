@@ -62,6 +62,13 @@ let notice: UndoNotice | null = null;
 let latestPublishedSequence = 0;
 let expiry: ReturnType<typeof setTimeout> | undefined;
 let hideNoticeToast = () => {};
+const bottomClearances = new Map<symbol, number>();
+
+export function claimThreadUndoNoticeClearance(points: number): () => void {
+  const claim = Symbol();
+  bottomClearances.set(claim, points);
+  return () => bottomClearances.delete(claim);
+}
 
 function dismiss() {
   const previous = notice;
@@ -91,6 +98,7 @@ export function showThreadUndoNotice(options: UndoNotice) {
     message: noticeMessage(options.action, options.count ?? 1),
     actionTitle: m(msg("Undo")),
     inSidebar: true,
+    bottomClearance: Math.max(0, ...bottomClearances.values()),
     onAction: () => {
       if (notice !== options || !options.claim.isCurrent()) return;
       dismiss();

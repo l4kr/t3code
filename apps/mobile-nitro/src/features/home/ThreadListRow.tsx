@@ -46,7 +46,7 @@ import {
   MOBILE_DEFAULT_STORED_LAYOUT,
   type SidebarRowLayout,
 } from "@t3tools/client-runtime/thread-row-layout";
-import { type EnvironmentId, type EnvironmentMachineKind } from "@t3tools/contracts";
+import { type EnvironmentId, type EnvironmentMachineKind, type ThreadId } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
 import { msg, type Msg } from "gt-i18n";
@@ -201,6 +201,31 @@ const SUB_ROW_FLUSH_LAYOUT = {
   alignItems: "center" as const,
   paddingLeft: 0,
 };
+const DELEGATED_TASKS_LAYOUT = { marginTop: 2 } as const;
+const DELEGATED_TASKS_SLIM_LAYOUT = {
+  paddingLeft: 20,
+  paddingRight: 20,
+  paddingBottom: 6,
+} as const;
+const DELEGATED_TASK_LAYOUT = {
+  minHeight: 30,
+  flexDirection: "row" as const,
+  alignItems: "center" as const,
+  gap: 8,
+};
+const DELEGATED_DOT_SLOT_INSET_LAYOUT = {
+  width: PROJECT_ICON_SIZE,
+  alignItems: "center" as const,
+};
+const DELEGATED_DOT_SLOT_FLUSH_LAYOUT = { width: 6 } as const;
+const DELEGATED_TASK_MACHINE_LAYOUT = {
+  flexDirection: "row" as const,
+  alignItems: "center" as const,
+  gap: 4,
+  flexShrink: 0,
+  maxWidth: 140,
+};
+const DELEGATED_DOT_LAYOUT = { width: 6, height: 6 } as const;
 const SEARCH_INSET_LAYOUT = { marginTop: 4, paddingLeft: TITLE_INSET } as const;
 const SEARCH_FLUSH_LAYOUT = { marginTop: 4, paddingLeft: 0 } as const;
 const HISTORY_ICON_LAYOUT = { marginRight: -4 } as const;
@@ -296,6 +321,78 @@ export function themeRowStyles(theme: Theme) {
   return styles;
 }
 
+export interface DelegatedTaskLine {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly title: string;
+  readonly working: boolean;
+  readonly environmentLabel: string | null;
+  readonly machine: EnvironmentMachineKind | undefined;
+}
+
+function DelegatedTaskLines(props: {
+  readonly tasks: ReadonlyArray<DelegatedTaskLine>;
+  readonly slim: boolean;
+  readonly inset: boolean;
+  readonly tone: ThreadRowTone;
+  readonly theme: Theme;
+  readonly onOpen: (task: DelegatedTaskLine) => void;
+}) {
+  const { tone, theme } = props;
+  return (
+    <View layout={props.slim ? DELEGATED_TASKS_SLIM_LAYOUT : DELEGATED_TASKS_LAYOUT}>
+      {props.tasks.map((task) => (
+        <Pressable
+          key={`${task.environmentId}:${task.threadId}`}
+          onPress={() => props.onOpen(task)}
+          layout={DELEGATED_TASK_LAYOUT}
+        >
+          <View
+            layout={props.inset ? DELEGATED_DOT_SLOT_INSET_LAYOUT : DELEGATED_DOT_SLOT_FLUSH_LAYOUT}
+          >
+            <View
+              layout={DELEGATED_DOT_LAYOUT}
+              style={{
+                background: task.working ? (tone.status ?? theme.working) : tone.tertiary,
+                cornerRadius: 3,
+              }}
+            />
+          </View>
+          <Text
+            fontSize={14}
+            color={tone.secondary}
+            numberOfLines={1}
+            iosRenderer="core-text"
+            layout={FLEX_SHRINK_ONE_LAYOUT}
+          >
+            {task.title}
+          </Text>
+          {task.environmentLabel === null ? null : (
+            <View layout={DELEGATED_TASK_MACHINE_LAYOUT}>
+              {task.machine === undefined ? null : (
+                <Icon
+                  name={ENVIRONMENT_MACHINE_SYMBOLS[task.machine]}
+                  size={12}
+                  color={tone.tertiary}
+                />
+              )}
+              <Text
+                fontSize={13}
+                color={tone.tertiary}
+                numberOfLines={1}
+                iosRenderer="core-text"
+                layout={FLEX_SHRINK_ONE_LAYOUT}
+              >
+                {task.environmentLabel}
+              </Text>
+            </View>
+          )}
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 /** What a row reads beyond its list item; rows re-render when any of it changes. */
 export interface ThreadRowContext {
   readonly project: EnvironmentProject | null;
@@ -327,6 +424,7 @@ export interface ThreadRowContext {
   readonly sidebarPane: boolean;
   /** The thread's environment is checking in, so the row can be out of date. */
   readonly syncing?: boolean;
+  readonly delegatedTasks: ReadonlyArray<DelegatedTaskLine> | undefined;
 }
 
 export function sameProjects(
@@ -338,12 +436,34 @@ export function sameProjects(
   return left.every((project, index) => project === right[index]);
 }
 
+function sameDelegatedTaskLines(
+  left: ReadonlyArray<DelegatedTaskLine> | undefined,
+  right: ReadonlyArray<DelegatedTaskLine> | undefined,
+) {
+  if (left === right) return true;
+  if (left === undefined || right === undefined || left.length !== right.length) return false;
+  return left.every((task, index) => {
+    const other = right[index];
+    return (
+      other !== undefined &&
+      task.environmentId === other.environmentId &&
+      task.threadId === other.threadId &&
+      task.title === other.title &&
+      task.working === other.working &&
+      task.environmentLabel === other.environmentLabel &&
+      task.machine === other.machine
+    );
+  });
+}
+
 function threadRowContextsEqual(left: ThreadRowContext, right: ThreadRowContext) {
   return (Object.keys(left) as Array<keyof ThreadRowContext>).every((key) =>
     // The fallback lists are rebuilt whenever any project changes; their projects are not.
     key === "projectIconFallbacks"
       ? sameProjects(left.projectIconFallbacks, right.projectIconFallbacks)
-      : left[key] === right[key],
+      : key === "delegatedTasks"
+        ? sameDelegatedTaskLines(left.delegatedTasks, right.delegatedTasks)
+        : left[key] === right[key],
   );
 }
 
@@ -1413,6 +1533,17 @@ function ThreadListRowView(props: ThreadRowData) {
     // The thread screen's readers hold the subscription by then.
     setTimeout(release, 1000);
   };
+  const openDelegatedTask = (task: DelegatedTaskLine) => {
+    rememberActiveThreadSearch();
+    const release = warmThread({ environmentId: task.environmentId, threadId: task.threadId });
+    selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
+      environmentId: task.environmentId,
+      threadId: task.threadId,
+      title: task.title,
+      subtitle: "",
+    });
+    setTimeout(release, 1000);
+  };
   const firstIssue = thread.issues?.[0];
   // One linked issue opens it; several open the thread, which lists them.
   const openIssues =
@@ -1516,6 +1647,16 @@ function ThreadListRowView(props: ThreadRowData) {
           },
           theme,
           m,
+        )}
+        {context.delegatedTasks === undefined ? null : (
+          <DelegatedTaskLines
+            tasks={context.delegatedTasks}
+            slim={false}
+            inset={project !== null}
+            tone={tone}
+            theme={theme}
+            onOpen={openDelegatedTask}
+          />
         )}
         {outline && snoozedRow && item.snoozeWakeLabelText ? (
           <Text fontSize={13} color={tone.muted}>
@@ -1644,6 +1785,16 @@ function ThreadListRowView(props: ThreadRowData) {
   const rowContent = (
     <>
       {bodyWithSelection}
+      {cardLayout === null && context.delegatedTasks !== undefined ? (
+        <DelegatedTaskLines
+          tasks={context.delegatedTasks}
+          slim
+          inset
+          tone={tone}
+          theme={theme}
+          onOpen={openDelegatedTask}
+        />
+      ) : null}
       {variant === "card" && item.showTrailingDivider && !sidebarPane ? (
         <View layout={DIVIDER_LAYOUT} style={rowStyles.dividerBg} />
       ) : null}

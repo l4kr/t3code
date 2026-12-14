@@ -10,6 +10,8 @@ import {
   type EnvironmentProject,
 } from "@t3tools/client-runtime/state/shell";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { resolveThreadListV2RowStatus } from "@t3tools/client-runtime/state/thread-list";
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
@@ -95,6 +97,72 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
+
+export interface DelegatedTask {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly title: string;
+  readonly working: boolean;
+}
+
+const NO_DELEGATED_TASKS: ReadonlyMap<string, ReadonlyArray<DelegatedTask>> = new Map();
+let previousDelegatedTasks = NO_DELEGATED_TASKS;
+
+function sameDelegatedTasks(
+  left: ReadonlyArray<DelegatedTask>,
+  right: ReadonlyArray<DelegatedTask>,
+) {
+  return (
+    left.length === right.length &&
+    left.every(
+      (task, index) =>
+        task.environmentId === right[index]?.environmentId &&
+        task.threadId === right[index]?.threadId &&
+        task.title === right[index]?.title &&
+        task.working === right[index]?.working,
+    )
+  );
+}
+
+export const delegatedTasksByParentAtom = Atom.make((get) => {
+  const folded = get(environmentThreadShells.delegatedUnderParentAtom);
+  if (folded.size === 0) {
+    previousDelegatedTasks = NO_DELEGATED_TASKS;
+    return previousDelegatedTasks;
+  }
+  const grouped = new Map<string, DelegatedTask[]>();
+  const shells = get(environmentThreadShells.threadShellsAtom);
+  for (const shell of shells) {
+    if (!shell.delegatedFrom) continue;
+    const ref = { environmentId: shell.environmentId, threadId: shell.id };
+    if (!folded.has(threadKey(ref))) continue;
+    const key = threadKey(resolveListedAncestorThreadRef(ref, shells));
+    if (key === threadKey(ref)) continue;
+    const task: DelegatedTask = {
+      environmentId: shell.environmentId,
+      threadId: shell.id,
+      title: shell.title,
+      working: resolveThreadListV2RowStatus(shell) === "working",
+    };
+    const siblings = grouped.get(key);
+    if (siblings) siblings.push(task);
+    else grouped.set(key, [task]);
+  }
+  const next = new Map<string, ReadonlyArray<DelegatedTask>>();
+  let changed = grouped.size !== previousDelegatedTasks.size;
+  for (const [key, tasks] of grouped) {
+    const previous = previousDelegatedTasks.get(key);
+    if (previous !== undefined && sameDelegatedTasks(previous, tasks)) {
+      next.set(key, previous);
+    } else {
+      next.set(key, tasks);
+      changed = true;
+    }
+  }
+  if (!changed) return previousDelegatedTasks;
+  previousDelegatedTasks = next;
+  return next;
+}).pipe(Atom.withLabel("nitro-delegated-tasks-by-parent"));
 
 // Kept outside the atom, so a rebuild of it does not look like a return to the steady rows.
 let foregroundReturns = 0;

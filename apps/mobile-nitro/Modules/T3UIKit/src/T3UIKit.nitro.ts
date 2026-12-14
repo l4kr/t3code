@@ -211,6 +211,7 @@ export declare class T3UIKit extends HybridObject {
     message: string,
     actionTitle: string,
     inSidebar: boolean,
+    bottomClearance: number,
     onAction: () => void,
     onDismiss: () => void,
   ): void;

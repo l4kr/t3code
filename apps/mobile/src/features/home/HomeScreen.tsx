@@ -108,7 +108,7 @@ import {
 import { useThreadListScrollAnchor } from "../threads/thread-list-scroll-anchor";
 import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-shelf-preferences";
 import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
-import { ThreadListSectionDock } from "./ThreadListSectionDock";
+import { ThreadListSectionBar } from "./ThreadListSectionPills";
 import {
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
@@ -906,16 +906,6 @@ export function HomeScreen(props: HomeScreenProps) {
       onOpenThread={props.onOpenThread}
       onClearanceChange={setNoticeClearance}
       selectionBar={selectionBar}
-      sections={
-        <ThreadListSectionDock
-          view={props.view}
-          counts={viewCounts}
-          onViewChange={(view) => {
-            void listRef.current?.scrollToOffset({ offset: -contentTopInset, animated: false });
-            props.onViewChange(view);
-          }}
-        />
-      }
     />
   );
 
@@ -968,7 +958,22 @@ export function HomeScreen(props: HomeScreenProps) {
     );
   }
 
-  const listHeader = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
+  const androidSectionBar =
+    Platform.OS === "android" ? (
+      <ThreadListSectionBar
+        view={props.view}
+        counts={viewCounts}
+        onViewChange={props.onViewChange}
+        inset={12}
+      />
+    ) : null;
+  const listHeader =
+    Platform.OS === "ios" ? undefined : (
+      <>
+        <HomeTopContentSpacer />
+        {androidSectionBar}
+      </>
+    );
 
   const v2ListHeader = (
     <>
@@ -992,6 +997,9 @@ export function HomeScreen(props: HomeScreenProps) {
           selectedProjectKey={props.selectedProjectKey}
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
+          view={props.view}
+          viewCounts={viewCounts}
+          onViewChange={props.onViewChange}
           selectionActive={selectionMode}
           onToggleSelectionMode={
             visibleThreads.length > 0 || selectionMode
@@ -1063,6 +1071,7 @@ export function HomeScreen(props: HomeScreenProps) {
       <View className={containerClassName}>
         <ScreenContent surface="screen">
           <HomeTopContentSpacer />
+          {androidSectionBar}
           <View
             className="flex-1 items-center justify-center px-4"
             style={{ paddingBottom: insets.bottom }}
