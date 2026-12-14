@@ -36,6 +36,7 @@ import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as AutoUpdate from "./autoUpdate/AutoUpdate.ts";
 import * as MachineQueue from "./activity/MachineQueue.ts";
+import * as GameSlotsLayer from "./mcp/toolkits/environment/gameSlots.ts";
 import * as MachineActivity from "./activity/MachineActivity.ts";
 import * as DeviceLifecycle from "./device/DeviceLifecycle.ts";
 import * as ServerConfig from "./config.ts";
@@ -916,6 +917,8 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // delegate_task to a linked environment, from /mcp and the follower above.
   Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+  // Holds each thread's place for a game slot and wakes it on its turn, across restarts.
+  Layer.provide(GameSlotsLayer.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
   // Moving a thread to a linked environment, from Settings, menus and agents,

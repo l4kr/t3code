@@ -2713,15 +2713,18 @@ export function claudeQueryEnvironment(
       ? subagentPromptCacheTtl
       : undefined;
   const blockingMcpConnect = resume && environment.MCP_CONNECTION_NONBLOCKING === undefined;
-  if (promptCacheTtl === undefined && !blockingMcpConnect) {
-    return environment;
-  }
   return {
     ...environment,
+    BASH_MAX_TIMEOUT_MS: environment.BASH_MAX_TIMEOUT_MS ?? CLAUDE_BACKGROUND_WAIT_LIMIT_MS,
     ...(promptCacheTtl === undefined ? {} : { CLAUDE_CODE_PROMPT_CACHE_TTL: promptCacheTtl }),
     ...(blockingMcpConnect ? { MCP_CONNECTION_NONBLOCKING: "0" } : {}),
   };
 }
+
+// Claude Code stops a background command at this limit (2 hours by default) and tells the agent
+// not to restart it, so waits on a lock or a long job gave up. A week stays under 2^31 - 1 ms,
+// where timers overflow and fire at once. Claude's settings `env` still overrides it.
+const CLAUDE_BACKGROUND_WAIT_LIMIT_MS = String(7 * 24 * 60 * 60 * 1000);
 
 // Claude Code's auto tool search sends every MCP schema in full while they fit under a share of the
 // context window, which T3's tools do on 1M models. auto:0 already means on and auto:100 off.

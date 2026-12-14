@@ -383,6 +383,21 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.equal(nonblocking({ MCP_CONNECTION_NONBLOCKING: "1" }, true), "1");
   });
 
+  it("lets a background wait run for a week unless the user set Claude's command limit", () => {
+    const appThread = {
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: ThreadId.make("t"),
+      },
+    };
+    const limit = (environment: NodeJS.ProcessEnv) =>
+      ClaudeAdapterV2.claudeQueryEnvironment(environment, appThread, undefined, false)
+        .BASH_MAX_TIMEOUT_MS;
+    assert.equal(limit({}), String(7 * 24 * 60 * 60 * 1000));
+    assert.equal(limit({ BASH_MAX_TIMEOUT_MS: "600000" }), "600000");
+  });
+
   it("maps canonical read-only never policy to Claude dontAsk with read-only tools", () => {
     const queryPolicy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
       ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({

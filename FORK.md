@@ -82,8 +82,12 @@ here must appear there. In detail:
 - **Machine queue.** Each host has one FIFO queue for local and SSH simulator opens and full-screen
   games. A game waits for all simulators to stop and runs alone. A later simulator cannot pass
   a waiting game, but can pass a request for a simulator another thread holds. An agent's
-  `device_open` or `t3_game_slot` call stays open on the server until its turn, so a queued agent
-  spends no tokens; cancelling the call leaves the line. Select the machine to see the order and set the simulator limit, initially two.
+  `device_open` call stays open on the server until its turn, so a queued agent spends no tokens;
+  cancelling the call leaves the line. A queued `t3_game_slot` answers at once and the agent ends
+  its turn: the server keeps the thread's place, even across a restart or for hours, reserves the
+  slot when it is free and wakes the thread to take it. A thread that does not take it within a few
+  minutes passes it on. A held slot lasts while its thread runs or awaits background work, and is
+  released a few minutes after the thread goes idle. Select the machine to see the order and set the simulator limit, initially two.
   Lowering it lets current work finish. T3 servers using the same account share the queue in
   `~/.t3/machine-queue.sqlite`. Game agents acquire and release `t3_game_slot` on the target
   environment. Games launched outside this protocol can still take the screen. On a Mac, the

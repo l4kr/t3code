@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
+import * as GameSlots from "../../../activity/GameSlots.ts";
 import * as MachineQueue from "../../../activity/MachineQueue.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
@@ -154,9 +155,14 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
 }).annotate(Tool.Destructive, true);
 export const gameSlotTool = Tool.make("t3_game_slot", {
   ...shared,
-  dependencies: [...shared.dependencies, MachineQueue.MachineQueue, PeerForwarding.PeerForwarding],
+  dependencies: [
+    ...shared.dependencies,
+    MachineQueue.MachineQueue,
+    PeerForwarding.PeerForwarding,
+    GameSlots.GameSlots,
+  ],
   description:
-    "Exclusive full-screen game slot. acquire waits its turn; on waiting, acquire again. Only play when granted. Stop the game and release before reasoning, on failure or to cancel. Rejoin for each session.",
+    "Exclusive full-screen game slot. acquire before launch or input. On waiting, end your turn; T3 Code wakes you. Keep it across thinking. Stop the game and release when done or to leave the line.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     action: Schema.Literals(["acquire", "release", "renew"]),
@@ -166,6 +172,7 @@ export const gameSlotTool = Tool.make("t3_game_slot", {
     status: Schema.Literals(["waiting", "granted", "released"]),
     position: Schema.Int,
     leaseId: Schema.optionalKey(TrimmedNonEmptyString),
+    next: Schema.optionalKey(Schema.String),
   }),
 }).annotate(Tool.Destructive, false);
 

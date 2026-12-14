@@ -41,6 +41,13 @@ const fixture = () => {
   };
 };
 
+const gameRequest = (thread: string) => ({
+  threadId: ThreadId.make(thread),
+  environmentId: "home",
+  title: thread,
+  kind: "game" as const,
+});
+
 const decodePosition = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Struct({ position: Schema.Int })),
 );
@@ -249,6 +256,22 @@ describe("one line per machine", () => {
     queue.advance(61_000);
     queue.run({ action: "renew", owner: "a", id: held.id! });
     expect(queue.acquire("c", "watch").position).toBe(1);
+  });
+
+  it("keeps a game's slot and its line for five minutes of silence, so a server restart loses neither", () => {
+    using queue = fixture();
+    const held = queue.acquire("player");
+    expect(held.position).toBe(0);
+    expect(
+      queue.run({ action: "join", owner: "waiter", request: gameRequest("waiter"), booted: [] })
+        .position,
+    ).toBe(1);
+    queue.advance(4 * 60_000);
+    const snapshot = queue.run({ action: "snapshot" }).snapshot;
+    expect(snapshot.active.map((entry) => entry.threadId)).toEqual(["player"]);
+    expect(snapshot.waiting.map((entry) => entry.threadId)).toEqual(["waiter"]);
+    queue.advance(2 * 60_000);
+    expect(queue.run({ action: "snapshot" }).snapshot).toMatchObject({ active: [], waiting: [] });
   });
 
   it("expires abandoned requests and protects a replacement from late cleanup or a different owner", () => {

@@ -7,11 +7,10 @@ import {
   type SecretRef,
   type ServerSettings,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as GameSlots from "../../../activity/GameSlots.ts";
 import * as MachineQueue from "../../../activity/MachineQueue.ts";
-import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
@@ -22,7 +21,7 @@ import * as Settings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
-import { EnvironmentToolkit, gameSlotTool } from "./tools.ts";
+import { EnvironmentToolkit } from "./tools.ts";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const MARK = /^\p{M}/u;
@@ -306,71 +305,67 @@ const access = Effect.gen(function* () {
 });
 // A call that arrives over a link answers before T3 Connect's ~100 s idle drop; the caller asks again.
 const LINKED_GAME_WAIT_MS = 45_000;
+const slotCaller = (
+  scope: McpInvocationContext.McpInvocationScope,
+  thread: McpInvocationContext.McpThreadCaller,
+  title: string,
+): GameSlots.GameSlotCaller => ({
+  environmentId: scope.environmentId,
+  requestNamespace: scope.requestNamespace,
+  threadId: thread.threadId,
+  title,
+  providerSessionId: thread.providerSessionId,
+  providerInstanceId: thread.providerInstanceId,
+  ...(scope.linkedEnvironments === undefined
+    ? {}
+    : { linkedEnvironments: scope.linkedEnvironments }),
+});
+const gameFailure = (error: { readonly message: string }) =>
+  new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message });
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
   t3_game_slot: McpToolAccess.afterForwarding(
     McpToolAccess.writes(
       (input) =>
         Effect.gen(function* () {
           const { scope, caller } = yield* readCaller();
+          if (caller && scope.thread && !scope.client) {
+            const slots = yield* GameSlots.GameSlots;
+            const who = slotCaller(scope, scope.thread, caller.title);
+            return yield* (
+              input.action === "acquire"
+                ? slots.acquire(who, null)
+                : input.action === "release"
+                  ? slots.release(who, null, input.leaseId)
+                  : slots.renew(who, null, input.leaseId ?? "")
+            ).pipe(Effect.mapError(gameFailure));
+          }
           const linked = scope.client?.linked === true ? scope.client.senderThread : undefined;
-          const sender = caller
-            ? { environmentId: scope.environmentId, threadId: caller.id, title: caller.title }
-            : linked;
-          if (!sender)
+          if (!linked)
             return yield* new OrchestratorMcpFailure({
               code: "thread_credential_required",
               message: "A game slot needs a T3 Code thread.",
             });
           const queue = yield* MachineQueue.MachineQueue;
           return yield* queue
-            .game(
-              sender,
-              scope.client ? `link:${scope.client.sessionId}` : "local",
-              scope.client ? { ...input, waitMs: LINKED_GAME_WAIT_MS } : input,
-            )
-            .pipe(
-              Effect.mapError(
-                (error) =>
-                  new OrchestratorMcpFailure({
-                    code: "orchestration_error",
-                    message: error.message,
-                  }),
-              ),
-            );
+            .game(linked, `link:${scope.client!.sessionId}`, {
+              ...input,
+              waitMs: LINKED_GAME_WAIT_MS,
+            })
+            .pipe(Effect.mapError(gameFailure));
         }),
       { linkedCallers: "allowed" },
     ),
     (input, environmentId, first) =>
       Effect.gen(function* () {
-        const scope = yield* McpInvocationContext.McpInvocationContext;
-        const peers = yield* PeerForwarding.PeerForwarding;
-        const until = (yield* Clock.currentTimeMillis) + MachineQueue.QUEUE_WAIT_MS;
-        let result = first;
-        while (
-          input.action === "acquire" &&
-          result.status === "waiting" &&
-          (yield* Clock.currentTimeMillis) < until
-        )
-          result = yield* peers.call(scope, gameSlotTool, environmentId, {
-            ...input,
-            environmentId,
-          });
-        const leaseId = result.leaseId;
-        if (scope.thread && input.action === "acquire" && result.status === "granted" && leaseId) {
-          const queue = yield* MachineQueue.MachineQueue;
-          yield* queue
-            .watchGame(scope.thread.threadId, leaseId, (release) =>
-              peers
-                .call(scope, gameSlotTool, environmentId, {
-                  environmentId,
-                  action: release ? "release" : "renew",
-                  leaseId,
-                })
-                .pipe(Effect.map((next) => next.status === "granted")),
-            )
-            .pipe(Effect.mapError(unavailable));
-        }
-        return result;
+        const { scope, caller } = yield* readCaller();
+        if (!caller || !scope.thread || scope.client || input.action === "renew") return first;
+        const slots = yield* GameSlots.GameSlots;
+        const who = slotCaller(scope, scope.thread, caller.title);
+        return yield* (
+          input.action === "acquire"
+            ? slots.acquire(who, environmentId, first)
+            : slots.release(who, environmentId, input.leaseId, first)
+        ).pipe(Effect.mapError(gameFailure));
       }),
   ),
   t3_environment_read: McpToolAccess.reads(() =>

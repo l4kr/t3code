@@ -27,6 +27,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import * as EnvironmentHandlers from "./handlers.ts";
 import { EnvironmentToolkit } from "./tools.ts";
+import * as GameSlots from "../../../activity/GameSlots.ts";
 import * as MachineQueue from "../../../activity/MachineQueue.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 
@@ -37,7 +38,7 @@ const projectId = ProjectId.make("project:preferences");
 const layerEnvironment = (overrides: {
   readonly getThreadShell: ThreadManagement.ThreadManagementService["Service"]["getThreadShell"];
   readonly remote?: PeerForwarding.PeerForwarding["Service"]["call"];
-  readonly watchGame?: MachineQueue.MachineQueue["Service"]["watchGame"];
+  readonly slots?: Partial<GameSlots.GameSlots["Service"]>;
   readonly updateSettings?: Settings.ServerSettingsService["Service"]["updateSettings"];
   readonly updateProjectMcpServer?: Settings.ServerSettingsService["Service"]["updateProjectMcpServer"];
   readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
@@ -45,14 +46,8 @@ const layerEnvironment = (overrides: {
 }) =>
   Layer.mergeAll(
     Layer.mock(PeerForwarding.PeerForwarding)(overrides.remote ? { call: overrides.remote } : {}),
-    Layer.mock(MachineQueue.MachineQueue)({
-      ...(overrides.watchGame ? { watchGame: overrides.watchGame } : {}),
-      game: (sender, namespace) => {
-        expect(sender).toMatchObject({ environmentId, threadId });
-        expect(namespace).toBe("local");
-        return Effect.succeed({ status: "waiting", position: 3 });
-      },
-    }),
+    Layer.mock(MachineQueue.MachineQueue)({}),
+    Layer.mock(GameSlots.GameSlots)(overrides.slots ?? {}),
     ThreadCommandExecutor.layer,
     Layer.mock(McpSignIn.McpSignIn)({
       // Saves as settings would; sign-in cleanup is McpSignIn's own concern, tested there.
@@ -117,39 +112,70 @@ const layerEnvironment = (overrides: {
     }),
   );
 
-it.effect("uses the caller's own thread to queue for the desktop and reports its place", () =>
+const owner = {
+  environmentId,
+  requestNamespace: "provider:preferences",
+  threadId,
+  providerSessionId: "provider:preferences",
+  providerInstanceId: ProviderInstanceId.make("codex"),
+};
+
+it.effect("parks the caller's thread in the desktop's line and tells it to end its turn", () =>
   Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
     const result = yield* toolkit
       .handle("t3_game_slot", { action: "acquire" })
       .pipe(Stream.unwrap, Stream.runCollect);
-    expect(result.at(-1)?.result).toEqual({ status: "waiting", position: 3 });
+    expect(result.at(-1)?.result).toEqual({
+      status: "waiting",
+      position: 3,
+      next: "End your turn.",
+    });
   }).pipe(
     Effect.provide(
       McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
         Layer.provideMerge(
-          layerEnvironment({ getThreadShell: () => Effect.succeed(liveThreadShell(threadId)) }),
+          layerEnvironment({
+            getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+            slots: {
+              acquire: (who, target, first) => {
+                expect(who).toMatchObject(owner);
+                expect(target).toBeNull();
+                expect(first).toBeUndefined();
+                return Effect.succeed({ status: "waiting", position: 3, next: "End your turn." });
+              },
+            },
+          }),
         ),
       ),
     ),
   ),
 );
 
-it.effect("waits out a linked machine's queue, then renews and releases its game", () => {
+it.effect("asks a linked machine once, then leaves the wait and the release to T3 Code", () => {
   const target = EnvironmentId.make("game-pc");
   const calls: unknown[] = [];
-  const grant = { status: "granted", position: 0, leaseId: "game-lease" };
+  const handed: unknown[] = [];
   return Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
-    const result = yield* toolkit
+    const queued = yield* toolkit
       .handle("t3_game_slot", { environmentId: target, action: "acquire" })
       .pipe(Stream.unwrap, Stream.runCollect);
-    expect(result.at(-1)?.result).toEqual(grant);
+    expect(queued.at(-1)?.result).toEqual({
+      status: "waiting",
+      position: 1,
+      next: "End your turn.",
+    });
+    yield* toolkit
+      .handle("t3_game_slot", { environmentId: target, action: "release", leaseId: "game-lease" })
+      .pipe(Stream.unwrap, Stream.runCollect);
     expect(calls).toEqual([
       { environmentId: target, action: "acquire" },
-      { environmentId: target, action: "acquire" },
-      { environmentId: target, action: "renew", leaseId: grant.leaseId },
-      { environmentId: target, action: "release", leaseId: grant.leaseId },
+      { environmentId: target, action: "release", leaseId: "game-lease" },
+    ]);
+    expect(handed).toEqual([
+      ["acquire", target, { status: "waiting", position: 1 }],
+      ["release", target, "game-lease", { status: "released", position: 0 }],
     ]);
   }).pipe(
     Effect.provide(
@@ -163,16 +189,23 @@ it.effect("waits out a linked machine's queue, then renews and releases its game
               expect(host).toBe(target);
               calls.push(params);
               return Effect.succeed(
-                (calls.length === 1 ? { status: "waiting", position: 1 } : grant) as never,
+                (calls.length === 1
+                  ? { status: "waiting", position: 1 }
+                  : { status: "released", position: 0 }) as never,
               );
             },
-            watchGame: (owner, id, update) =>
-              Effect.gen(function* () {
-                expect(owner).toBe(threadId);
-                expect(id).toBe(grant.leaseId);
-                yield* update(false);
-                yield* update(true);
-              }).pipe(Effect.orDie),
+            slots: {
+              acquire: (who, at, first) => {
+                expect(who).toMatchObject(owner);
+                handed.push(["acquire", at, first]);
+                return Effect.succeed({ ...first!, next: "End your turn." });
+              },
+              release: (who, at, leaseId, first) => {
+                expect(who).toMatchObject(owner);
+                handed.push(["release", at, leaseId, first]);
+                return Effect.succeed(first!);
+              },
+            },
           }),
         ),
       ),

@@ -15,7 +15,7 @@ export const t3CodeOrchestrationSections = (
 
 Ordinary coding tasks need no T3 tools.
 
-- Full-screen games require \`t3_game_slot\` on the target machine. Acquire before launch or input. Stop and release before thinking or finishing.
+- Full-screen games require \`t3_game_slot\` on the target machine. Acquire before launch or input. On waiting, end your turn. Release when done.
 - ${
     nativeSubagents
       ? `Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude \`Agent\`, \`run_in_background:false\`; Codex \`spawn_agent\`, then wait). Use \`delegate_task\` for another provider's model, user-asked settings, a separate checkout (\`isolation:"worktree"\`), or \`delegate_task\` by name. A native type on another provider's model counts too. Background agent: \`delegate_task\`, never a background \`Agent\`.`

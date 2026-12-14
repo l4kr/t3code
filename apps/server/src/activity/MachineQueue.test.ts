@@ -2,9 +2,15 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { DeviceHostId, DeviceId, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import type { DeviceReadiness } from "../device/DeviceService.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
@@ -15,16 +21,15 @@ const threadId = ThreadId.make("player");
 const player = { threadId, environmentId, title: "Player" };
 
 it.effect(
-  "uses real boot state for games and releases the game when the owning run disappears",
+  "uses real boot state for games and waits for a simulator to end before granting one",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const home = yield* fs.makeTempDirectoryScoped();
-      let running = true;
       let booted = ["Pixel"];
       const queue = yield* MachineQueue.makeWithHost(
         environmentId,
-        (id) => Effect.sync(() => (running ? liveThreadShell(id) : null)),
+        (id) => Effect.succeed(liveThreadShell(id)),
         Effect.sync(() => booted),
       ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
       const play = queue.game(player, "local", { action: "acquire", waitMs: 0 });
@@ -35,12 +40,8 @@ it.effect(
         action: "release",
       });
       expect((yield* queue.snapshot).active).toHaveLength(1);
-      running = false;
-      yield* TestClock.adjust("30 seconds");
+      yield* queue.game(player, "local", { action: "release" });
       expect((yield* queue.snapshot).active).toHaveLength(0);
-      expect(yield* Effect.flip(play)).toMatchObject({ _tag: "MachineActivityError" });
-      expect((yield* queue.snapshot).active).toHaveLength(0);
-      running = true;
       const device = {
         id: DeviceId.make("iphone"),
         name: "test",
@@ -58,15 +59,65 @@ it.effect(
       });
       expect(yield* play).toMatchObject({ status: "waiting", position: 1 });
       yield* lease.release;
-      running = true;
       expect(yield* play).toMatchObject({ status: "granted" });
       yield* queue.game(player, "local", { action: "release" });
       expect((yield* queue.snapshot).active).toEqual([]);
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+const holdFromScript = Effect.fn("test.holdFromScript")(function* (home: string) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const path = yield* Path.Path;
+  const input = yield* Queue.make<Uint8Array, Cause.Done>();
+  const lines = yield* Queue.unbounded<string>();
+  const child = yield* spawner.spawn(
+    ChildProcess.make(
+      process.execPath,
+      [path.join(home, ".t3", "game-slot.cjs"), "hold", "hsr", "--title", "HSR dailies"],
+      { env: { HOME: home, USERPROFILE: home }, extendEnv: true, stdin: Stream.fromQueue(input) },
+    ),
+  );
+  yield* child.stdout.pipe(
+    Stream.decodeText,
+    Stream.splitLines,
+    Stream.runForEach((line) => Queue.offer(lines, line)),
+    Effect.forkScoped,
+  );
+  return {
+    next: Queue.take(lines).pipe(Effect.map((line): unknown => JSON.parse(line))),
+    end: Queue.end(input).pipe(Effect.andThen(child.exitCode)),
+  };
+});
+
+it.live("a script outside T3 Code takes turns on the game slot with agents", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* fs.makeTempDirectoryScoped();
+    const queue = yield* MachineQueue.makeWithHost(
+      environmentId,
+      (id) => Effect.succeed(liveThreadShell(id)),
+      Effect.succeed([]),
+    ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+    const play = queue.game(player, "local", { action: "acquire", waitMs: 0 });
+
+    const first = yield* holdFromScript(home);
+    expect(yield* first.next).toMatchObject({ status: "granted", position: 0 });
+    expect(yield* play).toMatchObject({ status: "waiting", position: 1 });
+    expect((yield* queue.snapshot).active.map((entry) => entry.title)).toEqual(["HSR dailies"]);
+    yield* first.end;
+    expect(yield* play).toMatchObject({ status: "granted" });
+
+    const second = yield* holdFromScript(home);
+    expect(yield* second.next).toEqual({ status: "waiting", position: 1 });
+    yield* queue.game(player, "local", { action: "release" });
+    expect(yield* second.next).toMatchObject({ status: "granted", position: 0 });
+    yield* second.end;
+    expect(yield* queue.snapshot).toMatchObject({ active: [], waiting: [] });
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
 it.effect(
-  "holds a queued device or game call open until its turn and leaves the line when the call is cancelled",
+  "holds a queued device or game call open until its turn; a cancelled device call leaves the line, a game leaves on release",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -106,6 +157,10 @@ it.effect(
       yield* TestClock.adjust("20 minutes");
       expect((yield* queue.snapshot).waiting.map((e) => e.threadId)).toEqual(["second", "gamer"]);
       yield* Fiber.interrupt(game);
+      expect((yield* queue.snapshot).waiting.map((e) => e.threadId)).toEqual(["second", "gamer"]);
+      yield* queue.game({ ...player, threadId: ThreadId.make("gamer") }, "local", {
+        action: "release",
+      });
       expect((yield* queue.snapshot).waiting.map((e) => e.threadId)).toEqual(["second"]);
       yield* first.release;
       yield* TestClock.adjust("2 seconds");

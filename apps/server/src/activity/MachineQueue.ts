@@ -10,7 +10,6 @@ import {
   type OrchestrationV2LinkedSender,
   type ThreadId,
   type EnvironmentId,
-  type OrchestratorMcpFailure,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
@@ -29,7 +28,12 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { forkParked } from "../serverActivation.ts";
 import { findDevices, makeDeviceProcessReader, parseProcessAges } from "./deviceProcesses.ts";
-import { hostQueueScript, type QueueCommand, transact } from "./machineQueueStore.ts";
+import {
+  gameSlotScript,
+  hostQueueScript,
+  type QueueCommand,
+  transact,
+} from "./machineQueueStore.ts";
 
 const Result = Schema.Struct({
   snapshot: MachineQueueSnapshot,
@@ -38,9 +42,6 @@ const Result = Schema.Struct({
 });
 type Result = typeof Result.Type;
 type Store = (command: QueueCommand) => Effect.Effect<Result, MachineActivityError>;
-type KeepAlive = (
-  release: boolean,
-) => Effect.Effect<boolean, MachineActivityError | OrchestratorMcpFailure>;
 const decodeResult = Schema.decodeEffect(Schema.fromJsonString(Result));
 // Stays under the agents' 65-minute T3 MCP tool timeout, so a queued call simply waits its turn.
 export const QUEUE_WAIT_MS = 55 * 60_000;
@@ -136,11 +137,6 @@ export class MachineQueue extends Context.Service<
       namespace: string,
       input: GameInput,
     ) => Effect.Effect<GameResult, MachineActivityError>;
-    readonly watchGame: (
-      threadId: ThreadId,
-      id: string,
-      keep: KeepAlive,
-    ) => Effect.Effect<void, MachineActivityError>;
   }
 >()("t3/activity/MachineQueue") {}
 
@@ -169,6 +165,10 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
   const path = yield* Path.Path;
   const folder = path.join(yield* HostProcess.HomeDirectory, ".t3");
   const file = path.join(folder, "machine-queue.sqlite");
+  yield* fs.makeDirectory(folder, { recursive: true, mode: 0o700 }).pipe(
+    Effect.andThen(fs.writeFileString(path.join(folder, "game-slot.cjs"), gameSlotScript)),
+    Effect.catchCause((cause) => Effect.logWarning("Could not write the game slot script", cause)),
+  );
   let ready = false;
   const local: Store = Effect.fn("MachineQueue.local")(function* (command) {
     if (!ready) {
@@ -193,10 +193,7 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
   const watching = new Set<string>();
   const watch = Effect.fn("MachineQueue.watch")(function* (
     id: string,
-    tick: Effect.Effect<
-      boolean,
-      MachineActivityError | OrchestratorMcpFailure | ProjectionStore.ProjectionStoreV2Error
-    >,
+    tick: Effect.Effect<boolean, MachineActivityError>,
     interval: Duration.Input = "20 seconds",
   ) {
     if (watching.has(id)) return;
@@ -208,27 +205,6 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
       }
     }).pipe(Effect.ensuring(Effect.sync(() => watching.delete(id))), Effect.forkIn(scope));
   });
-  const watchGame: MachineQueue["Service"]["watchGame"] = Effect.fn("MachineQueue.watchGame")(
-    function* (threadId, id, keep) {
-      const read = getThreadShell(threadId);
-      const run = (yield* read.pipe(Effect.orElseSucceed(() => null)))?.activeRunId;
-      if (!run) {
-        yield* keep(true).pipe(Effect.ignore);
-        return yield* unavailable();
-      }
-      yield* watch(
-        id,
-        Effect.gen(function* () {
-          const thread = yield* read;
-          const ended =
-            thread?.activeRunId !== run || thread.deletedAt !== null || thread.archivedAt !== null;
-          const live = yield* keep(ended);
-          return !ended && live;
-        }),
-      );
-    },
-  );
-
   const game: MachineQueue["Service"]["game"] = Effect.fn("MachineQueue.game")(
     function* (sender, namespace, input) {
       const owner = ownerKey("game", namespace, sender.environmentId, sender.threadId);
@@ -261,17 +237,10 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
           ticket = yield* local({ action: "join", id, owner, request, booted: [] });
         }
       });
-      yield* wait.pipe(
-        Effect.onInterrupt(() => local({ action: "leave", owner, id }).pipe(Effect.ignore)),
-      );
+      // An interrupted call keeps its place: a restarting server's waits resume, and release leaves.
+      yield* wait;
       if (!ticket.id) return released;
       if (ticket.position !== 0) return { status: "waiting" as const, position: ticket.position! };
-      if (namespace === "local")
-        yield* watchGame(sender.threadId, id, (release) =>
-          local({ action: release ? "release" : "renew", owner, id }).pipe(
-            Effect.map((t) => t.id === id),
-          ),
-        );
       return { status: "granted" as const, position: 0, leaseId: id };
     },
   );
@@ -395,7 +364,6 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
     hostSnapshot,
     withdraw,
     game,
-    watchGame,
   });
 });
 
