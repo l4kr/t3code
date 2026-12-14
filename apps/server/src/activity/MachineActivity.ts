@@ -25,7 +25,13 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as ResourceTelemetry from "../resourceTelemetry/ResourceTelemetry.ts";
-import { makeDeviceProcessReader, deviceUsage, findDevices } from "./deviceProcesses.ts";
+import {
+  makeDeviceProcessReader,
+  deviceUsage,
+  findDevices,
+  simulatorPlistName,
+  type FoundDevice,
+} from "./deviceProcesses.ts";
 import {
   buildThreadActivity,
   parseNvidiaSmiComputeApps,
@@ -119,13 +125,33 @@ export const make = Effect.gen(function* () {
     ),
   );
 
+  const simulatorNames = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
+  const simulatorName = Effect.fn("MachineActivity.simulatorName")(function* (device: FoundDevice) {
+    const cached = yield* Ref.get(simulatorNames);
+    const known = cached.get(device.id);
+    if (known !== undefined) return known;
+    if (fileSystem === undefined || device.directory === undefined) return undefined;
+    const name = yield* fileSystem.readFileString(`${device.directory}/device.plist`).pipe(
+      Effect.map(simulatorPlistName),
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (name !== undefined) {
+      yield* Ref.update(simulatorNames, (all) => new Map(all).set(device.id, name));
+    }
+    return name;
+  });
+
   const readDevices = Effect.gen(function* () {
     const rows = yield* readRows;
     const now = yield* Clock.currentTimeMillis;
     const previous = yield* Ref.get(lastLook);
     const elapsedMs = previous.at === 0 ? 0 : now - previous.at;
     const names = yield* deviceNames;
-    const found = findDevices(rows).map((device) => {
+    const running = findDevices(rows);
+    const fileNames = yield* Effect.forEach(running, (device) =>
+      device.platform === "ios" && !names.has(device.id) ? simulatorName(device) : Effect.undefined,
+    );
+    const found = running.map((device, index) => {
       const usage = deviceUsage(rows, device.pid, previous.cpuTimeMs, elapsedMs);
       return {
         device: {
@@ -133,6 +159,7 @@ export const make = Effect.gen(function* () {
           id: device.id,
           name:
             names.get(device.id) ??
+            fileNames[index] ??
             (device.platform === "ios" ? "iOS Simulator" : device.id.replaceAll("_", " ")),
           pid: device.pid,
           cpuPercent: usage.cpuPercent,

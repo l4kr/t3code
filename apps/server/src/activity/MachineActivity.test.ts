@@ -9,6 +9,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ThreadProcesses from "@t3tools/shared/ThreadProcesses";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
@@ -39,7 +40,19 @@ const ps = [
 const process = (pid: number, name: string, cpuPercent: number, residentBytes: number) =>
   ({ identity: { pid }, name, cpuPercent, residentBytes }) as unknown as ResourceTelemetryProcess;
 
-const makeActivity = Effect.fn(function* (shutdownWorks = true) {
+const SIMULATOR_PLIST = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  "<plist><dict>",
+  "<key>UDID</key><string>X</string>",
+  "<key>name</key>",
+  "\t<string>SynthAmp iPhone &amp; iPad</string>",
+  "</dict></plist>",
+].join("\n");
+
+const makeActivity = Effect.fn(function* ({
+  shutdownWorks = true,
+  listed = true,
+}: { readonly shutdownWorks?: boolean; readonly listed?: boolean } = {}) {
   const shutdowns = yield* Ref.make<ReadonlyArray<DeviceShutdownInput>>([]);
   const commands = yield* Ref.make<ReadonlyArray<string>>([]);
   const activity = yield* MachineActivity.make.pipe(
@@ -69,7 +82,7 @@ const makeActivity = Effect.fn(function* (shutdownWorks = true) {
             devices: [
               {
                 hostId: "local",
-                id: UDID,
+                id: listed ? UDID : "SOMETHING-ELSE",
                 platform: "ios",
                 name: "iPhone 17 Pro",
                 version: "26.0",
@@ -100,6 +113,12 @@ const makeActivity = Effect.fn(function* (shutdownWorks = true) {
             shutdownWorks
               ? Ref.update(shutdowns, (all) => [...all, input])
               : Effect.die("hub unavailable"),
+        }),
+        FileSystem.layerNoop({
+          readFileString: (path) =>
+            path === `/Users/q/Library/Developer/CoreSimulator/Devices/${UDID}/device.plist`
+              ? Effect.succeed(SIMULATOR_PLIST)
+              : Effect.die(`unexpected read of ${path}`),
         }),
         Layer.mock(ProcessRunner.ProcessRunner)({
           run: (input) =>
@@ -142,7 +161,10 @@ describe("processName", () => {
         named("T3 Code Helper (Renderer)", "/Applications/T3 Code.app/Contents/Frameworks/x"),
         "darwin",
       ),
-    ).toBe("T3 Code Helper (Renderer)");
+    ).toBe("T3 Code");
+    expect(MachineActivity.processName(named("T3 Code (Beta) Helper", ""), "darwin")).toBe(
+      "T3 Code (Beta)",
+    );
     expect(MachineActivity.processName(named("rustc.exe", "C:\\rust\\rustc.exe"), "win32")).toBe(
       "rustc",
     );
@@ -178,6 +200,14 @@ describe("MachineActivity", () => {
     }),
   );
 
+  it.effect("names a simulator the device list has not seen yet from its own device file", () =>
+    Effect.gen(function* () {
+      const { activity } = yield* makeActivity({ listed: false });
+      const snapshot = yield* activity.snapshot;
+      expect(snapshot.devices.map((device) => device.name)).toEqual(["SynthAmp iPhone & iPad"]);
+    }),
+  );
+
   it.effect("stops a simulator through the device service", () =>
     Effect.gen(function* () {
       const { activity, shutdowns, commands } = yield* makeActivity();
@@ -191,7 +221,7 @@ describe("MachineActivity", () => {
 
   it.effect("falls back to simctl when the device service cannot stop it", () =>
     Effect.gen(function* () {
-      const { activity, commands } = yield* makeActivity(false);
+      const { activity, commands } = yield* makeActivity({ shutdownWorks: false });
       yield* activity.stopDevice({ platform: "ios", id: UDID, pid: 300 });
       expect(yield* Ref.get(commands)).toContain(`xcrun simctl shutdown ${UDID}`);
     }),

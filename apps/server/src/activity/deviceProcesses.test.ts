@@ -38,8 +38,19 @@ describe("parsePsTable", () => {
 describe("findDevices", () => {
   it("finds each booted simulator by its UDID and each emulator by its AVD", () => {
     expect(findDevices(parsePsTable(macPs))).toEqual([
-      { platform: "ios", id: "8A1A2FED-25E3-4595-9D23-8EE8C512794A", pid: 30871 },
-      { platform: "ios", id: "88D42546-C2F2-4577-B23F-94A7C1F7BF49", pid: 50480 },
+      {
+        platform: "ios",
+        id: "8A1A2FED-25E3-4595-9D23-8EE8C512794A",
+        pid: 30871,
+        directory: "/Volumes/ssd/CoreSimulator/Devices/8A1A2FED-25E3-4595-9D23-8EE8C512794A",
+      },
+      {
+        platform: "ios",
+        id: "88D42546-C2F2-4577-B23F-94A7C1F7BF49",
+        pid: 50480,
+        directory:
+          "/Users/q/Library/Developer/CoreSimulator/Devices/88D42546-C2F2-4577-B23F-94A7C1F7BF49",
+      },
       { platform: "android", id: "Pixel_8_API_35", pid: 61000 },
     ]);
   });

@@ -30,7 +30,12 @@ export function processName(process: ResourceTelemetryProcess, platform: NodeJS.
   const command = process.command ?? "";
   const executable =
     platform === "linux" ? (/^\S+/.exec(command.trim())?.[0].split("/").pop() ?? "") : "";
-  return (executable || process.name).replace(/\.exe$/i, "").trim() || "process";
+  return (
+    (executable || process.name)
+      .replace(/\.exe$/i, "")
+      .replace(/\s+Helper(?:\s+\([^)]*\))?$/, "")
+      .trim() || "process"
+  );
 }
 
 export function topProcesses(

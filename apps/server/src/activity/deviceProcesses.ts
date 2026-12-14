@@ -17,6 +17,7 @@ export interface FoundDevice {
   readonly platform: DevicePlatform;
   readonly id: string;
   readonly pid: number;
+  readonly directory?: string;
 }
 
 export const PS_ARGS = ["-axo", "pid=,ppid=,time=,%cpu=,rss=,command="] as const;
@@ -73,13 +74,15 @@ export function parseWindowsProcessTable(stdout: string): ReadonlyArray<ProcessR
 }
 
 const SIMULATOR =
-  /(?:^|\/)launchd_sim\s.*\/Devices\/([0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12})\//;
+  /(?:^|\/)launchd_sim\s+(.*\/Devices\/([0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}))\//;
 const EMULATOR = /(?:^|[\\/"])qemu-system-[\w.-]+?(?:\.exe)?"?(?:\s|$)/i;
 
 export function findDevices(rows: ReadonlyArray<ProcessRow>): ReadonlyArray<FoundDevice> {
   return rows.flatMap((row): ReadonlyArray<FoundDevice> => {
     const simulator = SIMULATOR.exec(row.command);
-    if (simulator?.[1]) return [{ platform: "ios", id: simulator[1], pid: row.pid }];
+    if (simulator?.[1] && simulator[2]) {
+      return [{ platform: "ios", id: simulator[2], pid: row.pid, directory: simulator[1] }];
+    }
     if (!EMULATOR.test(row.command)) return [];
     const avd = /(?:^|\s)(?:-avd\s+|@)("?)([^\s"]+)\1/.exec(row.command)?.[2];
     return [{ platform: "android", id: avd ?? String(row.pid), pid: row.pid }];
@@ -170,3 +173,19 @@ export const makeDeviceProcessReader = Effect.fn("DeviceProcesses.makeReader")(f
     return parseWindowsProcessTable(output);
   });
 });
+
+const XML_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
+export function simulatorPlistName(plist: string): string | undefined {
+  const raw = /<key>name<\/key>\s*<string>([^<]*)<\/string>/.exec(plist)?.[1];
+  const name = raw
+    ?.replace(/&(amp|lt|gt|quot|apos);/g, (_, entity: string) => XML_ENTITIES[entity] ?? "")
+    .trim();
+  return name || undefined;
+}

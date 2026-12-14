@@ -178,6 +178,7 @@ export function MachineQueue({
   refresh,
   onClose,
   device,
+  stopAll,
 }: {
   readonly queue: MachineQueueSnapshot;
   readonly activity: MachineActivity;
@@ -185,12 +186,15 @@ export function MachineQueue({
   readonly refresh: () => void;
   readonly onClose: () => void;
   readonly device: (deviceId: string) => ReactNode;
+  readonly stopAll: ReactNode;
 }) {
   const gt = useGT();
   const canEdit = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const game = queue.active.some((entry) => entry.kind === "game");
   const simulators = simulatorCount(activity);
   const realDevices = realDeviceRows(activity, queue);
+  const queuedDeviceIds = new Set(queue.active.map((entry) => entry.deviceId));
+  const unqueuedDevices = activity.devices.filter((entry) => !queuedDeviceIds.has(entry.id));
   const configure = useAtomCommand(machineActivityEnvironment.configureQueue, {
     reportFailure: false,
   });
@@ -264,8 +268,8 @@ export function MachineQueue({
         </span>
       )}
       {[queue.active, queue.waiting].map((entries, group) => {
-        if (!entries.length) return null;
         const waiting = group === 1;
+        if (!entries.length && (waiting || !unqueuedDevices.length)) return null;
         const label = waiting ? gt`Waiting` : gt`Running`;
         return (
           <div key={label} className="flex flex-col gap-1">
@@ -304,7 +308,20 @@ export function MachineQueue({
                   </li>
                 );
               })}
+              {waiting
+                ? null
+                : unqueuedDevices.map((entry) => (
+                    <li key={entry.pid} className="flex h-5 min-w-0 items-center gap-1.5">
+                      <span className="flex w-4 shrink-0 justify-center">
+                        <span className="size-1.5 rounded-full bg-success" />
+                      </span>
+                      <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                        {device(entry.id)}
+                      </div>
+                    </li>
+                  ))}
             </ol>
+            {waiting ? null : stopAll}
           </div>
         );
       })}

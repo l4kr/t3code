@@ -266,8 +266,7 @@ function MachineActivityDetails({
     if (failure?._tag === "Failure") setError(formatEnvironmentQueryError(failure.cause));
   };
 
-  const queuedDeviceIds = new Set(activity.queue?.active.map((entry) => entry.deviceId));
-  const unqueuedDevices = activity.devices.filter((device) => !queuedDeviceIds.has(device.id));
+  const listedDevices = activity.queue ? [] : activity.devices;
   const deviceName = (device: MachineActivityDevice) =>
     canOperate ? (
       <button
@@ -300,6 +299,19 @@ function MachineActivityDetails({
       ) : null}
     </span>
   );
+  const stopAll =
+    canOperate && activity.devices.length > 1 ? (
+      <div className="flex justify-end">
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={activity.devices.every((device) => stopping.has(device.pid))}
+          onClick={() => void stop(activity.devices)}
+        >
+          <T>Stop all devices</T>
+        </Button>
+      </div>
+    ) : null;
   const queuedDevice = (deviceId: string) => {
     const device = activity.devices.find((candidate) => candidate.id === deviceId);
     return device ? (
@@ -333,6 +345,7 @@ function MachineActivityDetails({
           refresh={refresh}
           onClose={onClose}
           device={queuedDevice}
+          stopAll={stopAll}
         />
       ) : null}
       <MachineSummary activity={activity} />
@@ -354,31 +367,20 @@ function MachineActivityDetails({
       ) : activity.processes.length > 0 ? (
         <AllProcesses>{processRows}</AllProcesses>
       ) : null}
-      {unqueuedDevices.length > 0 || (canOperate && activity.devices.length > 1) || error ? (
+      {listedDevices.length > 0 || error ? (
         <div
           className={cn(
             "flex flex-col gap-1",
             (activity.processes.length > 0 || threads.length > 0) && "mt-1 border-t pt-1",
           )}
         >
-          {unqueuedDevices.map((device) => (
+          {listedDevices.map((device) => (
             <div key={device.pid} className="flex items-center justify-between gap-2">
               {deviceName(device)}
               {deviceUsage(device)}
             </div>
           ))}
-          {canOperate && activity.devices.length > 1 ? (
-            <div className="flex justify-end">
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={activity.devices.every((device) => stopping.has(device.pid))}
-                onClick={() => void stop(activity.devices)}
-              >
-                <T>Stop all devices</T>
-              </Button>
-            </div>
-          ) : null}
+          {activity.queue ? null : stopAll}
           {error !== null ? <span className="break-words text-destructive">{error}</span> : null}
         </div>
       ) : null}

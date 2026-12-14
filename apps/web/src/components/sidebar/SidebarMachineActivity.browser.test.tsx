@@ -199,7 +199,7 @@ function setup(known: ReadonlyArray<DeviceSummary>, activity: MachineActivity = 
 
 const target = { hostId: "local", deviceId: udid, platform: "ios", name: "iPhone" };
 
-it("shows the running thread with its simulator once, the shared wait order and a limit for just this machine", async () => {
+it("shows each running simulator once, the shared wait order and a limit for just this machine", async () => {
   const active = {
     kind: "simulator" as const,
     id: "1",
@@ -212,6 +212,17 @@ it("shows the running thread with its simulator once, the shared wait order and 
   };
   setup([simulator], {
     ...busyActivity,
+    devices: [
+      ...baseActivity.devices,
+      {
+        platform: "ios",
+        id: "45FF38A6-1BA1-4193-A68B-3B479689FF22",
+        name: "SynthAmp iPhone",
+        pid: 2,
+        cpuPercent: 1,
+        memoryBytes: 1024,
+      },
+    ],
     queue: {
       simulatorLimit: 2,
       active: [active],
@@ -240,16 +251,19 @@ it("shows the running thread with its simulator once, the shared wait order and 
   });
   await using _screen = await render(<SidebarMachineActivity />);
   const trigger = page.getByRole("button", { name: /Mac/ });
-  expect(trigger.element().textContent).toContain("1/2");
+  expect(trigger.element().textContent).toContain("2/2");
   expect(dock.contains(trigger.element())).toBe(true);
   await trigger.click();
   const waiting = page.getByRole("list", { name: "Waiting" });
   await expect.element(waiting).toBeVisible();
   expect(waiting.element().textContent).toMatch(/1.*Check controller.*2.*Record video/);
   const running = page.getByRole("list", { name: "Running" });
-  await expect.element(running.getByRole("button", { name: "iPhone" })).toBeVisible();
-  await expect.element(running.getByRole("button", { name: "Stop" })).toBeVisible();
-  expect(page.getByRole("button", { name: "iPhone" }).all()).toHaveLength(1);
+  await expect.element(running.getByRole("button", { name: "iPhone", exact: true })).toBeVisible();
+  await expect.element(running.getByRole("button", { name: "SynthAmp iPhone" })).toBeVisible();
+  expect(page.getByRole("button", { name: "iPhone", exact: true }).all()).toHaveLength(1);
+  expect(page.getByRole("button", { name: "SynthAmp iPhone" }).all()).toHaveLength(1);
+  expect(page.getByRole("button", { name: "Stop", exact: true }).all()).toHaveLength(2);
+  expect(running.getByRole("button", { name: "Stop", exact: true }).all()).toHaveLength(2);
   await page.getByRole("button", { name: "Increase simulator limit" }).click();
   await vi.waitFor(() =>
     expect(mocks.configure).toHaveBeenCalledWith({ environmentId, input: { simulatorLimit: 3 } }),
