@@ -131,7 +131,7 @@ function* previousRunCharacters(runs: Line, index: number, end: number): Generat
   }
 }
 
-function characterWidth(character: string): number {
+export function characterWidth(character: string): number {
   return ZERO_WIDTH.test(character) ? 0 : eastAsianWidth(character.codePointAt(0)!);
 }
 

@@ -10,7 +10,7 @@ import {
   type PendingBackgroundWorkItem,
   presentPendingBackgroundWork,
 } from "@t3tools/client-runtime/state/thread-execution";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { useEffect, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
@@ -20,10 +20,14 @@ import { m as mNow, type MessageResolver, useMessages } from "../../i18n/message
 import type { DetailRoutes } from "../../routes.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads.ts";
+import { Markdown } from "../markdown/Markdown.tsx";
+import { CommandOutput, useCommandOutputStreaming } from "./CommandOutput.tsx";
+import { useScreenSize } from "./embedWidth.ts";
 import { GlassSurface } from "../../ui/GlassSurface.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
+import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { showAlert } from "../../ui/uikit.ts";
 
@@ -33,6 +37,8 @@ const KIND_LABELS = {
   monitor: msg({ context: "noun, a background watcher task" })`Monitor`,
   background_task: msg("Background task"),
 } as const;
+
+const PAGE_PADDING = 20;
 
 const KIND_ICONS = {
   subagent: "person.2",
@@ -49,13 +55,23 @@ function usePendingBackgroundWork(threadRef: ScopedThreadRef, resolve: MessageRe
   return { tasks: tasks ?? [], presentation: presentPendingBackgroundWork(tasks ?? [], resolve) };
 }
 
+function commandFence(command: string): string {
+  const longest = Math.max(2, ...(command.match(/`+/gu) ?? []).map((run) => run.length));
+  const fence = "`".repeat(longest + 1);
+  return `${fence}bash\n${command}\n${fence}`;
+}
+
 function BackgroundWorkRow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly item: PendingBackgroundWorkItem;
+  readonly outputWidth: number;
   readonly onOpen: (item: PendingBackgroundWorkItem) => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
   const { item } = props;
+  const output = useCommandOutputStreaming(props.environmentId) ? item.output : undefined;
   const row = (
     <View
       layout={{
@@ -87,6 +103,19 @@ function BackgroundWorkRow(props: {
       ) : (
         <Pressable onPress={() => props.onOpen(item)}>{row}</Pressable>
       )}
+      {item.command === undefined && output === undefined ? null : (
+        <View layout={{ gap: 6, paddingBottom: 14 }}>
+          {item.command === undefined ? null : <Markdown text={commandFence(item.command)} />}
+          {output === undefined ? null : (
+            <CommandOutput
+              environmentId={props.environmentId}
+              threadId={output.threadId ?? props.threadId}
+              itemId={output.itemId}
+              width={props.outputWidth}
+            />
+          )}
+        </View>
+      )}
       <View layout={{ height: 1 }} style={{ background: theme.border }} />
     </View>
   );
@@ -103,9 +132,12 @@ export function ThreadBackgroundWorkScreen() {
     threadId: params.threadId,
   }));
   const { presentation } = usePendingBackgroundWork(threadRef, m);
+  const screen = useScreenSize();
+  const insets = useSafeArea("left", "right");
+  const outputWidth = screen.width - insets.left - insets.right - 2 * PAGE_PADDING;
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
-      <ScrollPage paddingHorizontal={20} paddingBottom={24}>
+      <ScrollPage paddingHorizontal={PAGE_PADDING} paddingBottom={24}>
         {presentation === null ? (
           <Text
             key="empty"
@@ -120,7 +152,10 @@ export function ThreadBackgroundWorkScreen() {
           presentation.items.map((item) => (
             <BackgroundWorkRow
               key={item.taskId}
+              environmentId={threadRef.environmentId}
+              threadId={threadRef.threadId}
               item={item}
+              outputWidth={outputWidth}
               onOpen={(opened) => {
                 if (opened.childThreadId === undefined) return;
                 navigation.replace("Thread", {
