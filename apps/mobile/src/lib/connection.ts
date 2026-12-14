@@ -10,8 +10,6 @@ export interface SavedRemoteConnection {
   readonly wsBaseUrl: string;
   readonly bearerToken: string | null;
   readonly authenticationMethod?: "bearer" | "dpop";
-  readonly dpopAccessToken?: string;
-  readonly relayManaged?: true;
 }
 
 export type RemoteClientConnectionState = EnvironmentConnectionPhase;

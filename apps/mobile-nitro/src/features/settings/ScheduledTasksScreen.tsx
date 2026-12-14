@@ -3,7 +3,6 @@ import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels
 import {
   DEFAULT_WEBHOOK_PROMPT,
   emptyWebhookFilterDraft,
-  parseMaxDeliveryAge,
   parseWebhookFilterDrafts,
   removeWebhookFilterDraft,
   WEBHOOK_FILTER_OPS,
@@ -24,7 +23,6 @@ import {
   clampManagedRuntimeMode,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   managedRuntimeModeDenial,
-  MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
   ProjectId,
   resolveProjectProviderInstanceEnabled,
@@ -575,18 +573,6 @@ function ScheduledTaskEditor(props: {
         ? { ...currentDraft.schedule, signature: task.schedule.signature }
         : currentDraft.schedule,
     );
-    if (
-      currentDraft.schedule.mode === "webhook" &&
-      parseMaxDeliveryAge(currentDraft.schedule.maxDeliveryAgeMinutes) === undefined
-    ) {
-      void showAlert(
-        m(msg("Invalid age limit")),
-        m(
-          msg`Enter whole minutes from 1 to ${{ max: MAX_WEBHOOK_DELIVERY_AGE_MINUTES }}, or leave it blank.`,
-        ),
-      );
-      return;
-    }
     if (currentDraft.schedule.mode === "once" && !offersOnce) {
       void showAlert(
         m(msg("Once is not available here")),
@@ -1136,15 +1122,6 @@ function ScheduledTaskEditor(props: {
               task={task}
               signatureConfigured={draft.schedule.signature !== null}
               disabled={disabled}
-            />
-            <Hairline key="max-age-separator" />
-            <FormField
-              key="max-age"
-              label={m(msg("Skip requests older than (minutes)"))}
-              placeholder={m(msg("Run every request"))}
-              defaultValue={draft.schedule.maxDeliveryAgeMinutes}
-              disabled={disabled}
-              onChange={(maxDeliveryAgeMinutes) => updateSchedule({ maxDeliveryAgeMinutes })}
             />
             <WebhookFilterRows
               key="filters"

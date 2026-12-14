@@ -133,11 +133,7 @@ verify() {
   if [ "$status" -eq 0 ] && bash -c "$cmd" > "$tmp/verify.log" 2>&1; then
     git add -A
     if ! git diff --cached --quiet; then
-      if git merge-base --is-ancestor HEAD origin/main; then
-        git commit -q -m "fix: pass release verification" -m "Fixed by Claude after verification failed."
-      else
-        git commit -q --amend -m "$(git log -1 --format=%B)" -m "Fixed by Claude after verification failed."
-      fi
+      git commit -q --amend -m "$(git log -1 --format=%B)" -m "Fixed by Claude after verification failed."
     fi
     git log --oneline -1
     return 0

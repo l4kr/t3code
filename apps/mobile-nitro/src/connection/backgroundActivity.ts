@@ -7,7 +7,7 @@ import { randomUUID, t3Platform } from "../platform/native.ts";
 // Same key as apps/mobile's agent-awareness device id; the keychain is per app, so it never shares.
 const DEVICE_ID_KEY = "t3code.agent-awareness.device-id";
 
-/** This install's id, as used for relay push registration and background-work leases. */
+/** This install's id, as used for push registration and background-work leases. */
 export function loadDeviceId(): string | null {
   const existing = t3Platform().getSecureItem(DEVICE_ID_KEY);
   return existing?.trim() ? existing : null;

@@ -199,13 +199,11 @@ describe("webhook scheduled tasks", () => {
     expect(scheduleFromDraft(draft)).toEqual({
       type: "webhook",
       signature,
-      maxDeliveryAgeMinutes: null,
       dedupe: {},
     });
     expect(scheduleFromDraft({ ...draft, signatureSecret: " new " })).toEqual({
       type: "webhook",
       signature: { ...signature, secret: "new" },
-      maxDeliveryAgeMinutes: null,
       dedupe: {},
     });
   });

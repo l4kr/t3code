@@ -32,6 +32,8 @@ setup() {
     lines one two three four five six seven eight > src/app.ts
     lines "send(1)" "send(2)" keep-a keep-b keep-c keep-d keep-e keep-f "tail" > src/telemetry.ts
     lines "name: ci" > .github/workflows/ci.yml
+    mkdir -p src/account
+    lines "signIn()" > src/account/clerk.ts
     git add -A && git commit -qm "upstream base"
   )
   git clone -q "$case_dir/upstream" "$case_dir/fork"
@@ -40,7 +42,8 @@ setup() {
     mkdir -p fork/upstream-workflows
     cp "$fork_dir"/sync.sh "$fork_dir"/claude.sh "$fork_dir"/claude-merge.md \
       "$fork_dir"/resolve-fork-owned.sh "$fork_dir"/resolve-additive-conflicts.sh fork/
-    lines "# test" src/telemetry.ts > fork/fork-owned.txt
+    lines "# test" src/telemetry.ts src/account/ > fork/fork-owned.txt
+    git rm -q -r src/account
     git mv .github/workflows/ci.yml fork/upstream-workflows/ci.yml
     lines "noop(1)" "noop(2)" keep-a keep-b keep-c keep-d keep-e keep-f "tail" > src/telemetry.ts
     lines one two three FORK five six seven eight > src/app.ts
@@ -88,6 +91,15 @@ sync env CLAUDE_BIN="$case_dir/bin/claude"
 t="$case_dir/fork/src/telemetry.ts"
 if [ $? -eq 0 ] && is_merge && [ "$(claude_calls)" = 0 ] && grep -qx 'noop(1)' "$t" && ! grep -q send "$t" \
   && grep -qx tail-upstream "$t" && git -C "$case_dir/fork" log -1 --format=%b | grep -q 'src/telemetry.ts'; then ok "$name"; else fail "$name"; fi
+
+name="upstream edits and adds files in a directory the fork removed: they stay removed, no Claude call"
+setup removed
+upstream sh -c 'echo "signOut()" >> src/account/clerk.ts && echo "profile()" > src/account/profile.ts'
+sync env CLAUDE_BIN="$case_dir/bin/claude"
+if [ $? -eq 0 ] && is_merge && [ "$(claude_calls)" = 0 ] && [ ! -e "$case_dir/fork/src/account" ] \
+  && [ -z "$(git -C "$case_dir/fork" ls-files src/account)" ] \
+  && git -C "$case_dir/fork" log -1 --format=%b | grep -q 'src/account/clerk.ts' \
+  && git -C "$case_dir/fork" log -1 --format=%b | grep -q 'src/account/profile.ts'; then ok "$name"; else fail "$name"; fi
 
 name="a release tag: merges that version, not upstream main past it, with no Claude call"
 setup tag

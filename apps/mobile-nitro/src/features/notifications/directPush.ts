@@ -1,6 +1,6 @@
+import type { EnvironmentRpcInput } from "@t3tools/client-runtime/rpc";
 import { createEnvironmentRpcCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { WS_METHODS, type EnvironmentId } from "@t3tools/contracts";
-import type { RelayDeviceRegistrationRequest } from "@t3tools/contracts/relay";
 import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../../connection/runtime.ts";
@@ -22,6 +22,8 @@ const registerLiveActivityCommand = createEnvironmentRpcCommand(connectionAtomRu
   label: "nitro:direct-push:register-live-activity",
   tag: WS_METHODS.pushDevicesRegisterLiveActivity,
 });
+
+export type DirectPushRegistration = EnvironmentRpcInput<typeof WS_METHODS.pushDevicesRegister>;
 
 export const directPushEnvironmentIdsAtom = Atom.make((get) => {
   const catalog = get(environmentCatalog.catalogValueAtom);
@@ -48,7 +50,7 @@ export function hasDirectPush(environmentId?: EnvironmentId): boolean {
 }
 
 export async function registerDeviceWithEnvironments(
-  payload: RelayDeviceRegistrationRequest,
+  payload: DirectPushRegistration,
   options: { readonly force?: boolean } = {},
 ): Promise<boolean> {
   const signature = JSON.stringify(payload);

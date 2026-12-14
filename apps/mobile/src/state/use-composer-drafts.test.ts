@@ -186,13 +186,10 @@ import {
   captureComposerDraftInsertion,
   countComposerDraftAttachmentsAfterSelection,
   getComposerDraftAfterSelection,
-  archiveCloudComposerDrafts,
   clearComposerDraftContent,
   clearComposerDraftContentState,
   subscribeComposerDraftModelReconciliation,
-  clearComposerDraftsEnvironment,
   composerDraftsAtom,
-  composerCloudDraftsAtom,
   createNewTaskDraft,
   createComposerDraftContextHistory,
   findLocalComposerClipboardAttachment,
@@ -210,7 +207,6 @@ import {
   removeComposerDraftsForEnvironment,
   replaceComposerDraftAttachments,
   resetComposerDraftsLoadState,
-  restoreCloudComposerDrafts,
   retargetNewTaskDraft,
   setComposerDraftText,
   cutComposerDraftImageIds,
@@ -240,7 +236,6 @@ afterEach(() => {
   composerDraftFileMocks.readImage.mockReset();
   composerDraftFileMocks.readImage.mockResolvedValue("YWJj");
   appAtomRegistry.set(composerDraftsAtom, {});
-  appAtomRegistry.set(composerCloudDraftsAtom, { accountId: null, signedOut: {} });
   appAtomRegistry.set(stickyComposerModelSelectionAtom, null);
   appAtomRegistry.set(modelOptionMemoryAtom, {});
   appAtomRegistry.set(threadOutboxManager.queuedMessagesByThreadKeyAtom, {});
@@ -351,46 +346,38 @@ function modelReconciliationHarness(
 }
 
 describe("mobile composer drafts", () => {
-  it.each([false])(
-    "restores visible file chips from legacy drafts (archived: %s)",
-    async (archived) => {
-      const file = {
-        type: "file" as const,
-        id: "legacy-file",
-        name: "notes.txt",
-        mimeType: "text/plain",
-        sizeBytes: 10,
-        fileUri: "file:///notes.txt",
-      };
-      const image = { ...file, id: "photo", name: "photo.png", mimeType: "image/png" };
-      const video = { ...file, id: "video", name: "clip.mp4", mimeType: "video/mp4" };
-      const legacy = { text: "Review these", attachments: [file, image, video] };
-      const document = {
-        schemaVersion: 1,
-        drafts: archived ? {} : { thread: legacy },
-        ...(archived
-          ? { signedOutDrafts: { account: { drafts: { thread: legacy }, queuedMessages: [] } } }
-          : {}),
-      };
-      const decoded = decodePersistedComposerState(document);
-      const restored = archived
-        ? decoded.cloudDrafts.signedOut.account?.drafts.thread
-        : decoded.drafts.thread;
-      expect(restored?.text).toBe("Review these [notes.txt](t3-context://v1/file/legacy-file) ");
-      expect(restored?.attachments).toEqual(legacy.attachments);
-      expect(restored?.context?.records).toEqual([
-        expect.objectContaining({ kind: "file", attachmentId: file.id }),
-      ]);
-      expect(
-        decodePersistedComposerState({ schemaVersion: 1, drafts: { thread: restored } }).drafts
-          .thread,
-      ).toEqual(restored);
-      appAtomRegistry.set(composerDraftsAtom, { thread: restored! });
-      setComposerDraftText("thread", "Review these");
-      expect(getComposerDraftSnapshot("thread").attachments).toEqual([image, video]);
-      await releaseUnusedComposerAttachmentFiles([file]);
-    },
-  );
+  it("restores visible file chips from legacy drafts", async () => {
+    const file = {
+      type: "file" as const,
+      id: "legacy-file",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 10,
+      fileUri: "file:///notes.txt",
+    };
+    const image = { ...file, id: "photo", name: "photo.png", mimeType: "image/png" };
+    const video = { ...file, id: "video", name: "clip.mp4", mimeType: "video/mp4" };
+    const legacy = { text: "Review these", attachments: [file, image, video] };
+    const document = {
+      schemaVersion: 1,
+      drafts: { thread: legacy },
+    };
+    const decoded = decodePersistedComposerState(document);
+    const restored = decoded.drafts.thread;
+    expect(restored?.text).toBe("Review these [notes.txt](t3-context://v1/file/legacy-file) ");
+    expect(restored?.attachments).toEqual(legacy.attachments);
+    expect(restored?.context?.records).toEqual([
+      expect.objectContaining({ kind: "file", attachmentId: file.id }),
+    ]);
+    expect(
+      decodePersistedComposerState({ schemaVersion: 1, drafts: { thread: restored } }).drafts
+        .thread,
+    ).toEqual(restored);
+    appAtomRegistry.set(composerDraftsAtom, { thread: restored! });
+    setComposerDraftText("thread", "Review these");
+    expect(getComposerDraftSnapshot("thread").attachments).toEqual([image, video]);
+    await releaseUnusedComposerAttachmentFiles([file]);
+  });
   it.each([true])(
     "restores deleted file chips and releases undo history (uploaded: %s)",
     async (uploaded) => {
@@ -1083,105 +1070,6 @@ describe("mobile composer drafts", () => {
     expect(setComposerDraftAttachmentUpload(key, { ...uploaded, id: "removed-photo" })).toBe(false);
     expect(getComposerDraftSnapshot(key).attachments).toHaveLength(2);
   });
-
-  it.each(["file", "image"] as const)(
-    "keeps signed-out %s attachments through cleanup and restart, and restores only the owning account",
-    async (type) => {
-      const load = vi.spyOn(threadOutboxManager, "load").mockResolvedValue(true);
-      onTestFinished(() => load.mockRestore());
-      await waitForComposerDraftsLoaded();
-      const environmentId = EnvironmentId.make("cloud-environment");
-      const key = `${environmentId}:thread-1`;
-      const name = type === "image" ? "notes.png" : "notes.pdf";
-      const metadata = {
-        id: "local-notes",
-        name,
-        mimeType: type === "image" ? "image/png" : "application/pdf",
-        sizeBytes: 42,
-        fileUri: `file:///documents/t3-composer-attachments/${name}`,
-        uploadEnvironmentId: environmentId,
-        uploadedAttachmentId: "pending-notes",
-      };
-      const file =
-        type === "image"
-          ? { ...metadata, type, previewUri: metadata.fileUri }
-          : { ...metadata, type };
-      const queued = {
-        environmentId,
-        threadId: ThreadId.make("thread-2"),
-        messageId: MessageId.make("queued-1"),
-        commandId: CommandId.make("command-1"),
-        text: "Send later",
-        attachments: [file],
-        createdAt: "2026-08-31T12:00:00.000Z",
-      };
-      appAtomRegistry.set(composerDraftsAtom, {
-        [key]: { text: "Unsent notes", attachments: [file] },
-        "direct-environment:thread-1": DRAFT,
-        "pending-task:queued-1": { text: "Edited queued task", attachments: [file] },
-      });
-      appAtomRegistry.set(threadOutboxManager.queuedMessagesByThreadKeyAtom, { queued: [queued] });
-      await archiveCloudComposerDrafts("account-a", new Set([environmentId]), [
-        environmentId,
-        EnvironmentId.make("direct-environment"),
-      ]);
-      expect(appAtomRegistry.get(composerDraftsAtom)).toEqual({
-        "direct-environment:thread-1": DRAFT,
-      });
-
-      appAtomRegistry.set(threadOutboxManager.queuedMessagesByThreadKeyAtom, {});
-      await clearComposerDraftsEnvironment(environmentId);
-      await releaseUnusedComposerAttachmentFiles([file]);
-      expect(composerAttachmentCleanupMocks.remove).not.toHaveBeenCalled();
-      expect(composerAttachmentCleanupMocks.releaseUploads).not.toHaveBeenCalled();
-
-      appAtomRegistry.set(composerDraftsAtom, {});
-      appAtomRegistry.set(composerCloudDraftsAtom, { accountId: null, signedOut: {} });
-      resetComposerDraftsLoadState();
-      await waitForComposerDraftsLoaded();
-      await restoreCloudComposerDrafts("account-b");
-      expect(getComposerDraftSnapshot(key).attachments).toEqual([]);
-      expect(appAtomRegistry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom)).toEqual({});
-      const enqueue = vi.spyOn(threadOutboxManager, "enqueue").mockResolvedValue();
-      onTestFinished(() => enqueue.mockRestore());
-      await restoreCloudComposerDrafts("account-a");
-      expect(getComposerDraftSnapshot(key)).toEqual(
-        type === "image"
-          ? { text: "Unsent notes", attachments: [file] }
-          : {
-              text: "Unsent notes [notes.pdf](t3-context://v1/file/local-notes) ",
-              attachments: [file],
-              context: {
-                version: 1,
-                records: [
-                  {
-                    version: 1,
-                    contextId: file.id,
-                    kind: "file",
-                    label: file.name,
-                    attachmentId: file.id,
-                    name: file.name,
-                    mimeType: file.mimeType,
-                    sizeBytes: file.sizeBytes,
-                  },
-                ],
-              },
-            },
-      );
-      expect(getComposerDraftSnapshot("pending-task:queued-1").text).toBe(
-        type === "image"
-          ? "Edited queued task"
-          : "Edited queued task [notes.pdf](t3-context://v1/file/local-notes) ",
-      );
-      expect(enqueue).toHaveBeenCalledExactlyOnceWith(queued);
-      expect(appAtomRegistry.get(composerCloudDraftsAtom).signedOut).toEqual({});
-      const persisted = decodePersistedComposerState(
-        JSON.parse(composerDraftFileMocks.getDocument()),
-      );
-      expect(persisted.drafts[key]?.attachments).toEqual([file]);
-      expect(persisted.cloudDrafts.accountId).toBe("account-a");
-    },
-  );
 
   it("removes an unreferenced local file and its pending upload", async () => {
     const outboxLoad = vi.spyOn(threadOutboxManager, "load").mockResolvedValue(true);

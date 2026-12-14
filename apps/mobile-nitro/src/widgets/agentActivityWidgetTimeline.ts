@@ -1,4 +1,3 @@
-import type { RelayAgentActivityAggregateState } from "@t3tools/contracts/relay";
 import { msg, part, plural } from "gt-i18n";
 
 import { m, type MessageResolver } from "../i18n/messages.ts";
@@ -50,12 +49,6 @@ export interface AgentActivityProps {
   readonly updatedAt: string;
   readonly activities: ReadonlyArray<AgentActivityRowProps>;
 }
-
-export type AgentActivityWidgetSource =
-  | { readonly kind: "signed-out" }
-  | { readonly kind: "unavailable" }
-  | { readonly kind: "loading" }
-  | { readonly kind: "snapshot"; readonly aggregate: RelayAgentActivityAggregateState | null };
 
 function countTable(maxCount: number, format: (count: number) => string) {
   return Object.fromEntries(
@@ -122,50 +115,5 @@ export function agentActivityText(
         )}`,
       ),
     ),
-  };
-}
-
-export function buildAgentActivityWidgetPayload(
-  source: AgentActivityWidgetSource,
-  now: number,
-  resolve: MessageResolver = m,
-): { readonly props: AgentActivityProps; readonly expiries: number[] } {
-  const updatedAt = new Date(now).toISOString();
-  if (source.kind !== "snapshot" || !source.aggregate) {
-    return {
-      props: {
-        text: agentActivityText(0, resolve),
-        title: "T3 Code",
-        subtitle:
-          source.kind === "signed-out"
-            ? resolve(msg`Sign in to ${{ product: "T3 Connect" }} to see agents`)
-            : source.kind === "unavailable"
-              ? resolve(msg`Couldn't reach ${{ product: "T3 Connect" }}`)
-              : source.kind === "loading"
-                ? resolve(msg("Loading agents…"))
-                : resolve(msg("No active agents")),
-        activeCount: 0,
-        updatedAt,
-        activities: [],
-      },
-      expiries: [],
-    };
-  }
-
-  const { aggregate } = source;
-  const props: AgentActivityProps = {
-    text: agentActivityText(Math.max(aggregate.activeCount, aggregate.activities.length), resolve),
-    title: aggregate.title,
-    subtitle: aggregate.subtitle,
-    activeCount: aggregate.activeCount,
-    updatedAt: aggregate.updatedAt,
-    activities: aggregate.activities,
-  };
-  const hasInFlight = props.activities.some(
-    (row) => row.phase !== "completed" && row.phase !== "failed",
-  );
-  return {
-    props,
-    expiries: hasInFlight ? [now + AGENT_ACTIVITY_WIDGET_STALE_AFTER_MS] : [],
   };
 }

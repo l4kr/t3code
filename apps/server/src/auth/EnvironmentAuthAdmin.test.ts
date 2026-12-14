@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -102,29 +103,37 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
-    it.effect("revokes only T3 Connect clients when the policy keeps remote clients", () =>
-      Effect.gen(function* () {
-        const sessions = yield* SessionStore.SessionStore;
-        const phone = yield* sessions.issue({ subject: "one-time-token" });
-        const connect = yield* sessions.issue({ subject: "cloud-connect" });
+    it.effect(
+      "forgets T3 Connect clients and account secrets on startup, keeping direct ones",
+      () =>
+        Effect.gen(function* () {
+          const sessions = yield* SessionStore.SessionStore;
+          const pairingLinks = yield* PairingGrantStore.PairingGrantStore;
+          const secrets = yield* ServerSecretStore.ServerSecretStore;
+          const bytes = new TextEncoder().encode("value");
+          yield* secrets.set("cloud-cli-oauth-token", bytes);
+          yield* secrets.set("cloud-relay-environment-credential", bytes);
+          yield* secrets.set("kept-secret", bytes);
+          const phone = yield* sessions.issue({ subject: "one-time-token" });
+          const connect = yield* sessions.issue({ subject: "cloud-connect" });
+          const directLink = yield* pairingLinks.issueOneTimeToken({ subject: "one-time-token" });
+          yield* pairingLinks.issueOneTimeToken({ subject: "cloud-connect" });
 
-        yield* EnvironmentAuth.make.pipe(
-          Effect.provide(
-            Layer.merge(
-              ManagedPolicy.layerTest({
-                schemaVersion: 1,
-                organization: "Example Corp",
-                limits: { connect: false },
-              }),
-              layerServerConfig(),
-            ),
-          ),
-        );
+          yield* EnvironmentAuth.make.pipe(
+            Effect.provide(Layer.merge(ManagedPolicy.layerTest(), layerServerConfig())),
+          );
 
-        const remaining = (yield* sessions.listActive()).map((session) => session.sessionId);
-        assert.include(remaining, phone.sessionId);
-        assert.notInclude(remaining, connect.sessionId);
-      }).pipe(Effect.provide(layerEnvironmentAuth())),
+          const remaining = (yield* sessions.listActive()).map((session) => session.sessionId);
+          assert.include(remaining, phone.sessionId);
+          assert.notInclude(remaining, connect.sessionId);
+          assert.deepEqual(
+            (yield* pairingLinks.listActive()).map((link) => link.id),
+            [directLink.id],
+          );
+          assert.isTrue(Option.isNone(yield* secrets.get("cloud-cli-oauth-token")));
+          assert.isTrue(Option.isNone(yield* secrets.get("cloud-relay-environment-credential")));
+          assert.isTrue(Option.isSome(yield* secrets.get("kept-secret")));
+        }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
     it.effect("creates, lists, and revokes client pairing links", () =>

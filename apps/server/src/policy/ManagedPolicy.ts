@@ -26,7 +26,6 @@ import {
 } from "@t3tools/shared/managedPolicyFile";
 
 import { telemetryChannel } from "../config.ts";
-import * as ManagedLimits from "./managedLimits.ts";
 import * as ManagedProviders from "./managedProviders.ts";
 import * as ManagedSettings from "./managedSettings.ts";
 
@@ -78,12 +77,18 @@ export function deniedBy(
 /** Links were once a setting; a policy that locked it off still switches them off. */
 const withRetiredLinksSetting = (document: ManagedPolicyDocument): ManagedPolicyDocument => {
   const retired = document.settings?.linkedEnvironmentsEnabled;
-  if (retired === undefined) return document;
-  const { linkedEnvironmentsEnabled: _retired, ...settings } = document.settings ?? {};
+  if (retired === undefined && document.settings?.requireConnectDeviceApproval === undefined) {
+    return document;
+  }
+  const {
+    linkedEnvironmentsEnabled: _retired,
+    requireConnectDeviceApproval: _connectApproval,
+    ...settings
+  } = document.settings ?? {};
   return {
     ...document,
     settings,
-    ...(retired.locked && retired.value === false
+    ...(retired?.locked && retired.value === false
       ? { limits: { linkedEnvironments: false, ...document.limits } }
       : {}),
   };
@@ -156,11 +161,9 @@ function summarizeLimits(
     providers,
     updates,
   } = document.limits ?? {};
-  const connect = ManagedLimits.allowsConnect({ document });
   return {
     ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
     ...(clients === undefined ? {} : { clients }),
-    ...(connect ? {} : { connect: false }),
     ...(webhookTasks === undefined ? {} : { webhookTasks }),
     ...(telemetry === undefined ? {} : { telemetry }),
     ...(browserCookieImport === undefined ? {} : { browserCookieImport }),

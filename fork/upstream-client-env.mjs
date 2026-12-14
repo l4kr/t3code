@@ -9,7 +9,7 @@ import { listAsarDir, readAsar, readAsarFile } from "./asar.mjs";
 
 const CLIENT_DIR = "apps/server/dist/client";
 const VITE_BUILTINS = new Set(["BASE_URL", "MODE", "DEV", "PROD", "SSR"]);
-const TELEMETRY = /OTLP/;
+const LEFT_OUT = /OTLP|CLERK|RELAY/;
 
 const args = Object.fromEntries(
   process.argv
@@ -45,15 +45,15 @@ function extractClientEnv(sources) {
   const literal = /\{(?:[A-Z][A-Z0-9_]*:(?:`[^`\\]*`|"[^"\\]*"|!0|!1),?)+\}/g;
   for (const source of sources) {
     for (const [object] of source.matchAll(literal)) {
-      if (!object.includes("VITE_CLERK_PUBLISHABLE_KEY:")) continue;
+      if (!object.includes("APP_VERSION:")) continue;
       const env = {};
       for (const match of object.matchAll(/([A-Z][A-Z0-9_]*):(?:`([^`]*)`|"([^"]*)")/g)) {
         const key = match[1];
         const value = match[2] ?? match[3];
-        if (value && !VITE_BUILTINS.has(key) && !TELEMETRY.test(key) && !value.includes("\n"))
+        if (value && !VITE_BUILTINS.has(key) && !LEFT_OUT.test(key) && !value.includes("\n"))
           env[key] = value;
       }
-      if (!env.VITE_CLERK_PUBLISHABLE_KEY || !env.APP_VERSION) break;
+      if (!env.APP_VERSION) continue;
       return env;
     }
   }

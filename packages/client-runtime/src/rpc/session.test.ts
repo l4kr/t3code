@@ -40,10 +40,10 @@ import * as TestClock from "effect/testing/TestClock";
 
 import {
   AVAILABLE_CONNECTION_STATE,
+  BearerConnectionTarget,
   ConnectionBlockedError,
   ConnectionTransientError,
   PrimaryConnectionTarget,
-  RelayConnectionTarget,
   type PreparedConnection,
 } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
@@ -1726,9 +1726,10 @@ describe("RpcSessionFactory", () => {
       });
       yield* Fiber.join(primaryReady);
 
-      const remoteTarget = new RelayConnectionTarget({
+      const remoteTarget = new BearerConnectionTarget({
         environmentId: EnvironmentId.make("environment-remote"),
         label: "Remote host",
+        connectionId: "remote-1",
       });
       const remotePrepared: PreparedConnection = {
         ...PREPARED,

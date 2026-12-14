@@ -28,7 +28,6 @@ import {
 import { AddEnvironmentScreen } from "./AddEnvironmentScreen.tsx";
 import { AppearanceScreen } from "./AppearanceScreen.tsx";
 import { ArchiveScreen } from "./ArchiveScreen.tsx";
-import { ConnectOnboardingScreen } from "./ConnectOnboardingScreen.tsx";
 import { EnvironmentScreen } from "./EnvironmentScreen.tsx";
 import { EnvironmentsScreen } from "./EnvironmentsScreen.tsx";
 import { LabsScreen } from "./LabsScreen.tsx";
@@ -294,11 +293,6 @@ export function SettingsTab() {
         name="Legal"
         component={LegalScreen}
         options={{ title: m(msg({ context: "legal documents page title" })`Legal`) }}
-      />
-      <SettingsStack.Screen
-        name="ConnectOnboarding"
-        component={ConnectOnboardingScreen}
-        options={{ title: m(msg`Set up ${{ product: "T3 Connect" }}`) }}
       />
       <SettingsStack.Screen
         name="Labs"

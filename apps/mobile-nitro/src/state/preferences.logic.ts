@@ -282,19 +282,14 @@ const Preferences = Schema.Struct({
   navigationTabOrder: Schema.Array(NavigationTabSchema),
   hiddenNavigationTabs: Schema.Array(NavigationTabSchema),
   threadRowLayout: ThreadRowLayoutSchema,
-  connectionTracesEnabled: Schema.Boolean,
   threadListWorkingShelfExpanded: Schema.Boolean,
   threadListCollapsedProjectFolders: Schema.Array(Schema.String),
   threadListSnoozedShelfExpanded: Schema.Boolean,
   threadListSettledShelfExpanded: Schema.Boolean,
-  /** Accounts that chose "Don't show this again" on the post-sign-in T3 Connect sheet. */
-  connectOnboardingOptOutAccounts: Schema.Array(Schema.String),
   /** The chosen question kind filter on the Workflows Needs-you tab. */
   workflowQuestionKind: Schema.NullOr(Schema.String),
   /** Dismissed host pressure notices, per environment and pressure kind. */
   hostPressureDismissals: Schema.Array(HostPressureDismissal),
-  /** Per-environment watermark of T3 Connect devices already noticed on this phone. */
-  connectDevicesSeenThrough: Schema.Record(Schema.String, Schema.Number),
   /** apps/mobile's preferred microphone priority list. */
   microphones: Schema.Array(MicrophoneEntrySchema),
   /** Whether iOS Live Activities / Android ongoing agent activity updates are enabled. */
@@ -338,15 +333,12 @@ export const DEFAULT_PREFERENCES: Preferences = {
   navigationTabOrder: [],
   hiddenNavigationTabs: [],
   threadRowLayout: {},
-  connectionTracesEnabled: true,
   threadListWorkingShelfExpanded: false,
   threadListCollapsedProjectFolders: [],
   threadListSnoozedShelfExpanded: false,
   threadListSettledShelfExpanded: false,
-  connectOnboardingOptOutAccounts: [],
   workflowQuestionKind: null,
   hostPressureDismissals: [],
-  connectDevicesSeenThrough: {},
   microphones: [],
   liveActivitiesEnabled: true,
   streamingHapticsEnabled: false,
@@ -480,11 +472,6 @@ export function decodePreferences(raw: string | undefined): Preferences {
     navigationTabOrder: decodeNavigationTabs(record.navigationTabOrder),
     hiddenNavigationTabs: decodeNavigationTabs(record.hiddenNavigationTabs),
     threadRowLayout: decodeThreadRowLayout(record.threadRowLayout),
-    connectionTracesEnabled: fieldOr(
-      Schema.Boolean,
-      record.connectionTracesEnabled,
-      DEFAULT_PREFERENCES.connectionTracesEnabled,
-    ),
     threadListWorkingShelfExpanded: fieldOr(
       Schema.Boolean,
       record.threadListWorkingShelfExpanded,
@@ -509,11 +496,6 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.threadListSettledShelfExpanded,
       DEFAULT_PREFERENCES.threadListSettledShelfExpanded,
     ),
-    connectOnboardingOptOutAccounts: fieldOr(
-      Schema.Array(Schema.String),
-      record.connectOnboardingOptOutAccounts,
-      DEFAULT_PREFERENCES.connectOnboardingOptOutAccounts,
-    ),
     workflowQuestionKind: fieldOr(
       Schema.NullOr(Schema.String),
       record.workflowQuestionKind,
@@ -522,11 +504,6 @@ export function decodePreferences(raw: string | undefined): Preferences {
     hostPressureDismissals: Array.isArray(record.hostPressureDismissals)
       ? record.hostPressureDismissals.filter(Schema.is(HostPressureDismissal))
       : DEFAULT_PREFERENCES.hostPressureDismissals,
-    connectDevicesSeenThrough: fieldOr(
-      Schema.Record(Schema.String, Schema.Number),
-      record.connectDevicesSeenThrough,
-      DEFAULT_PREFERENCES.connectDevicesSeenThrough,
-    ),
     microphones: Array.isArray(record.microphones)
       ? record.microphones.filter(Schema.is(MicrophoneEntrySchema))
       : DEFAULT_PREFERENCES.microphones,

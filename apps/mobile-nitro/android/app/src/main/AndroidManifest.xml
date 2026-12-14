@@ -59,14 +59,6 @@
         android:resource="@xml/file_paths" />
     </provider>
 
-    <service
-      android:name="com.margelo.nitro.app.t3platform.T3FirebaseMessagingService"
-      android:exported="false">
-      <intent-filter>
-        <action android:name="com.google.firebase.MESSAGING_EVENT" />
-      </intent-filter>
-    </service>
-
     <receiver
       android:name=".SubscriptionUsageWidgetProvider"
       android:exported="true"
@@ -80,31 +72,11 @@
     </receiver>
 
     <receiver
-      android:name=".AgentActivityWidgetProvider"
-      android:exported="true"
-      android:label="@string/widget_agent_activity_label">
-      <intent-filter>
-        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-      </intent-filter>
-      <meta-data
-        android:name="android.appwidget.provider"
-        android:resource="@xml/agent_activity_widget_info" />
-    </receiver>
-
-    <receiver
       android:name=".T3WidgetExpiryReceiver"
       android:exported="false">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />
       </intent-filter>
     </receiver>
-
-    <receiver
-      android:name="com.margelo.nitro.app.t3platform.T3AgentActivityDismissReceiver"
-      android:exported="false" />
-
-    <receiver
-      android:name="com.margelo.nitro.app.t3platform.T3AgentActivityExpiryReceiver"
-      android:exported="false" />
   </application>
 </manifest>

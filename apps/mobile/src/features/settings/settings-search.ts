@@ -7,13 +7,6 @@ import type { SettingsPageTarget } from "./components/settings-page-targets";
 
 /** What each page holds besides its row's label, so search finds a setting by its own name. */
 const SETTINGS_SEARCH_TERMS = {
-  account: [
-    msg({ context: "settings search keyword" })`sign in`,
-    msg({ context: "settings search keyword" })`sign out`,
-    msg({ context: "settings search keyword" })`login`,
-    "clerk",
-    msg({ context: "settings search keyword" })`connect`,
-  ],
   SettingsEnvironments: [
     msg({ context: "settings search keyword" })`servers`,
     msg({ context: "settings search keyword" })`connections`,
@@ -23,12 +16,6 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`linked environments`,
     msg({ context: "settings search keyword" })`link machine`,
     "tailscale",
-  ],
-  SettingsNotifications: [
-    msg({ context: "settings search keyword" })`push`,
-    msg({ context: "settings search keyword" })`alerts`,
-    msg({ context: "settings search keyword" })`live activity`,
-    msg({ context: "settings search keyword" })`agent activity`,
   ],
   SettingsAppearance: [
     msg({ context: "settings search keyword" })`show usage consumed`,
@@ -219,7 +206,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`terms`,
     msg({ context: "settings search keyword" })`open source licenses`,
   ],
-} satisfies Partial<Record<SettingsPageTarget | "account", readonly (string | Msg)[]>>;
+} satisfies Partial<Record<SettingsPageTarget, readonly (string | Msg)[]>>;
 const termsById: ReadonlyMap<string, readonly (string | Msg)[]> = new Map(
   Object.entries(SETTINGS_SEARCH_TERMS),
 );

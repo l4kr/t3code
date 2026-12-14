@@ -31,8 +31,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.google.firebase.FirebaseApp
-import com.google.firebase.messaging.FirebaseMessaging
 import com.margelo.nitro.core.ArrayBuffer
 import com.margelo.nitro.core.Callback
 import com.margelo.nitro.core.Promise
@@ -66,7 +64,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -363,45 +360,13 @@ class HybridT3Platform : HybridT3PlatformSpec() {
     }
 
   override fun registerForPushNotifications(): Promise<String> =
-    Promise.async {
-      cachedPushToken?.takeIf { it.isNotEmpty() }?.let { return@async it }
-      val context = AndroidHost.context.applicationContext
-      val hasFirebase = runCatching {
-        FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
-      }.getOrDefault(false)
-      if (!hasFirebase) {
-        throw IllegalStateException(
-          "Firebase Messaging is not configured in this build (missing google-services.json)",
-        )
-      }
-      suspendCancellableCoroutine { cont ->
-        try {
-          FirebaseMessaging.getInstance().token
-            .addOnSuccessListener { token ->
-              if (!token.isNullOrEmpty()) {
-                cachedPushToken = token
-                if (cont.isActive) cont.resume(token)
-              } else if (cont.isActive) {
-                cont.resumeWithException(IllegalStateException("FCM returned an empty token"))
-              }
-            }
-            .addOnFailureListener { error ->
-              if (cont.isActive) cont.resumeWithException(error)
-            }
-        } catch (error: Throwable) {
-          if (cont.isActive) cont.resumeWithException(error)
-        }
-      }
-    }
+    Promise.rejected(UnsupportedOperationException("Push notifications are iOS-only"))
 
   override fun setNotificationResponseListener(listener: Callback<(body: String) -> Unit>?) {
     AndroidAppEvents.setNotificationResponseListener(listener)
   }
 
-  override fun setForegroundSuppressedDeepLink(deepLink: String?) {
-    AndroidAppEvents.setForegroundSuppressedDeepLink(deepLink)
-    T3AgentNotifications.setThreadOnScreen(deepLink)
-  }
+  override fun setForegroundSuppressedDeepLink(deepLink: String?) {}
 
   private fun currentNotificationPermission(): String {
     val context = AndroidHost.context
@@ -523,22 +488,6 @@ class HybridT3Platform : HybridT3PlatformSpec() {
     listener: Callback<(activityId: String, pushToken: String) -> Unit>?,
   ) {}
 
-  override fun configureAndroidAgentNotifications(
-    deviceId: String,
-    userId: String,
-    scheme: String,
-    ongoingEnabled: Boolean,
-  ) {
-    T3AgentNotifications.configure(AndroidHost.context, deviceId, userId, scheme, ongoingEnabled)
-  }
-
-  override fun clearAndroidAgentNotifications() {
-    T3AgentNotifications.clear(AndroidHost.context)
-  }
-
-  override fun openAndroidLiveUpdateSettings(): Boolean =
-    T3AgentNotifications.openLiveUpdateSettings(AndroidHost.context)
-
   override fun getIncomingSharePayloads(): Array<IncomingSharePayload> =
     T3AndroidIncomingShareStore.getPayloads(AndroidHost.context)
 
@@ -577,7 +526,6 @@ class HybridT3Platform : HybridT3PlatformSpec() {
     private val uploadClient = OkHttpClient()
     private val activeUploads = ConcurrentHashMap<String, Call>()
     private val requestSeq = AtomicInteger(0)
-    @Volatile private var cachedPushToken: String? = null
 
     private val P256: ECParameterSpec =
       AlgorithmParameters.getInstance("EC").run {
@@ -602,16 +550,6 @@ class HybridT3Platform : HybridT3PlatformSpec() {
 
     fun handleAppShortcut(href: String) {
       T3AndroidAppShortcutsStore.emitShortcut(href)
-    }
-
-    fun handlePushToken(token: String) {
-      if (token.isNotEmpty()) cachedPushToken = token
-    }
-
-    fun isDeepLinkForegroundSuppressed(deepLink: String?): Boolean {
-      if (deepLink.isNullOrEmpty()) return false
-      if (AndroidDeviceSignals.appState != "active") return false
-      return AndroidAppEvents.suppressedDeepLink == deepLink
     }
 
     private fun cacheFile(path: String): File {
@@ -864,8 +802,6 @@ private object AndroidAppEvents {
   private val pendingUrls = mutableListOf<String>()
   private var notifListener: Callback<(body: String) -> Unit>? = null
   private val pendingNotifs = mutableListOf<String>()
-  @Volatile var suppressedDeepLink: String? = null
-    private set
 
   fun emitURL(url: String) {
     val target = synchronized(lock) {
@@ -913,10 +849,6 @@ private object AndroidAppEvents {
     if (next != null) {
       for (body in queued) next.callAndForget(body)
     }
-  }
-
-  fun setForegroundSuppressedDeepLink(deepLink: String?) {
-    suppressedDeepLink = deepLink
   }
 }
 

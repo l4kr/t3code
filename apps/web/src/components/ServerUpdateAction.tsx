@@ -426,18 +426,15 @@ export function ServerUpdateAction({
   );
 }
 
-/** Read the host descriptor's version because the host never delivers server config. */
 export function OutdatedServerUpdateAction({
   environmentId,
   serverLabel,
-  fromVersion,
   targetVersion,
   switchedOn,
   label,
 }: {
   readonly environmentId: EnvironmentId;
   readonly serverLabel: string;
-  readonly fromVersion: string | undefined;
   readonly targetVersion: string;
   readonly switchedOn: boolean;
   readonly label?: string;
@@ -450,7 +447,6 @@ export function OutdatedServerUpdateAction({
     const result = await update({
       environmentId,
       input: { targetVersion },
-      ...(fromVersion === undefined ? {} : { fromVersion }),
     });
     pendingUpdateEnvironmentIds.delete(environmentId);
     if (result._tag === "Failure") {
@@ -470,9 +466,6 @@ export function OutdatedServerUpdateAction({
         : {}),
     });
   };
-  if (fromVersion !== undefined && crossesReleaseTrack(fromVersion, targetVersion)) {
-    return <CrossTrackNote />;
-  }
   return (
     <Button size="xs" variant="outline" onClick={() => void handleUpdate()}>
       {label ?? gt({ context: "verb, updates the server" })`Update`}

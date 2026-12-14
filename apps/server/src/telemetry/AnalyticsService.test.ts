@@ -11,7 +11,7 @@ it.effect("records nothing, even when the environment turns telemetry on", () =>
     const analytics = yield* AnalyticsService.AnalyticsService;
     assert.isFalse(yield* analytics.record("client.turn.requested", { provider: "codex" }));
     assert.isFalse(yield* analytics.record("agent.feedback", { kind: "bug" }, { anonymous: true }));
-    yield* analytics.recordOwners([{ source: "connect", ownerId: "owner" }], "server");
+    yield* analytics.recordOwners([{ source: "device", ownerId: "owner" }], "server");
     yield* analytics.flush;
   }).pipe(Effect.provide(layer)),
 );

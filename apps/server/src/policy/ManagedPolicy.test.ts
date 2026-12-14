@@ -45,6 +45,7 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
             defaultRuntimeMode: { value: "approval-required", locked: false },
             // Removed since; locked off, it carries over as the limit.
             linkedEnvironmentsEnabled: { value: false, locked: true },
+            requireConnectDeviceApproval: { value: true, locked: true },
           },
         }),
       );

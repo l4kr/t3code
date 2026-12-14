@@ -38,7 +38,7 @@ import {
   sweepStalePendingAttachments,
 } from "../attachmentStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
+import * as DirectEndpoints from "../environment/DirectEndpoints.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
@@ -77,16 +77,21 @@ const layerOrchestration = Layer.mergeAll(
   ),
 );
 
-// The Connect hostname the fake tunnel reports. Tests set it to null to simulate an unlink.
+// The HTTPS host the server is reachable at. Tests set it to null to simulate losing it.
 const hostname = Ref.makeUnsafe<string | null>("env.t3.test");
-const layerConnect = Layer.mock(CloudManagedEndpointRuntime)({
-  inspectConnector: Effect.map(Ref.get(hostname), (value) => ({
-    pid: 1,
-    readyConnections: 1,
-    hostname: value,
-    origin: null,
-    protocol: "http2",
-  })),
+// What the last discovery saw, as the real service caches it; a restart starts it empty.
+const discoveredHostname = Ref.makeUnsafe<string | null>(null);
+const endpointsAt = (value: string | null) => [
+  { kind: "lan" as const, httpBaseUrl: "http://192.168.1.2:3773" },
+  ...(value === null ? [] : [{ kind: "tailnet" as const, httpBaseUrl: `https://${value}` }]),
+];
+const layerHttpsHost = Layer.mock(DirectEndpoints.DirectEndpoints)({
+  resolve: () =>
+    Ref.get(hostname).pipe(
+      Effect.tap((value) => Ref.set(discoveredHostname, value)),
+      Effect.map(endpointsAt),
+    ),
+  resolveAvailable: () => Effect.map(Ref.get(discoveredHostname), endpointsAt),
 });
 const layerProviders = Layer.mock(ProviderRegistry.ProviderRegistry)({
   getProviders: Effect.succeed([]),
@@ -148,7 +153,7 @@ const layerTest = GuestShareService.layer.pipe(
   ),
   Layer.provide(layerProviders),
   Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
-  Layer.provide(layerConnect),
+  Layer.provide(layerHttpsHost),
   Layer.provideMerge(layerAnalytics),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(DocumentText.layer),
@@ -296,7 +301,7 @@ it.effect("redeems only a short invite whose signature and share id are both cur
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("closes an open guest stream when T3 Connect stops serving the link's host", () =>
+it.effect("closes an open guest stream when the link's host stops being served over HTTPS", () =>
   Effect.gen(function* () {
     const { guestShares, credential } = yield* shareThread;
     const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
@@ -305,7 +310,7 @@ it.effect("closes an open guest stream when T3 Connect stops serving the link's 
     );
     yield* Ref.set(hostname, null);
     yield* TestClock.adjust("30 seconds");
-    // No `ended`: the browser reconnects, and the host check refuses it while Connect is gone.
+    // No `ended`: the browser reconnects, and the host check refuses it while the host is gone.
     const received = Array.from(yield* Fiber.join(collecting));
     assert.deepEqual(
       received.map((event) => (event.type === "thread" ? event.item.kind : event.type)),
@@ -313,7 +318,19 @@ it.effect("closes an open guest stream when T3 Connect stops serving the link's 
     );
     assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.stream(session))));
     yield* Ref.set(hostname, "env.t3.test");
+    yield* TestClock.adjust("10 seconds");
     assert.isTrue(Exit.isSuccess(yield* Effect.exit(guestShares.stream(session))));
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("lets a guest in after a restart, before anything looked up the host again", () =>
+  Effect.gen(function* () {
+    const { guestShares, credential } = yield* shareThread;
+    yield* Ref.set(discoveredHostname, null);
+    yield* TestClock.adjust("11 seconds");
+    assert.isTrue(
+      Exit.isSuccess(yield* Effect.exit(guestShares.redeem({ credential, name: "Sam" }))),
+    );
   }).pipe(Effect.provide(layerTest)),
 );
 

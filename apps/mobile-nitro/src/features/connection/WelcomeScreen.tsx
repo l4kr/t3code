@@ -1,5 +1,5 @@
 import { msg } from "gt-i18n";
-import { ScrollView, ScrollViewContent, Text, useRootContext, View } from "nitro-ui-renderer";
+import { ScrollView, ScrollViewContent, Text, useRootContext } from "nitro-ui-renderer";
 
 import { WelcomeIntro } from "./WelcomeIntro.tsx";
 import { useMessages } from "../../i18n/messages.ts";
@@ -21,10 +21,7 @@ const buttonLayout = {
   paddingBottom: 12,
 } as const;
 
-export function WelcomeScreen(props: {
-  readonly onSignIn: () => void;
-  readonly onPair: () => void;
-}) {
+export function WelcomeScreen(props: { readonly onPair: () => void }) {
   const m = useMessages();
   const { width, height } = useViewControllerSize(useRootContext());
   const insets = useSafeArea("top", "bottom", "left", "right");
@@ -60,18 +57,8 @@ export function WelcomeScreen(props: {
           >
             {m(msg`Welcome to ${{ product: "T3 Code" }}`)}
           </Text>
-          <Text
-            fontSize={17}
-            lineHeight={24}
-            color="#aaa9b2"
-            numberOfLines={0}
-            textAlign="center"
-            layout={{ marginTop: 12, maxWidth: 246 }}
-          >
-            {m(msg("Sign in once to connect to all your computers."))}
-          </Text>
           <Pressable
-            onPress={props.onSignIn}
+            onPress={props.onPair}
             layout={{
               marginTop: 36,
               ...buttonLayout,
@@ -86,17 +73,9 @@ export function WelcomeScreen(props: {
               textAlign="center"
               layout={{ flexShrink: 1 }}
             >
-              {m(msg`Sign in to ${{ product: "T3 Connect" }}`)}
+              {m(msg("Add Environment"))}
             </Text>
             <Icon name="arrow.right" size={17} color="#000000" />
-          </Pressable>
-          <Pressable onPress={props.onPair} layout={{ ...buttonLayout, marginTop: 6 }}>
-            <View layout={{ maxWidth: "100%" }}>
-              <Text fontSize={15} color="#aaa9b2" numberOfLines={0} textAlign="center">
-                {m(msg("Connect locally instead"))}
-              </Text>
-              <View layout={{ height: 1 }} style={{ background: "#626168" }} />
-            </View>
           </Pressable>
         </WelcomeIntro>
       </ScrollViewContent>

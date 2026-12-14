@@ -18,26 +18,22 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
-import * as ApnsClient from "../../../../infra/relay/src/agentActivity/ApnsClient.ts";
-import * as ApnsProviderTokens from "../../../../infra/relay/src/agentActivity/ApnsProviderTokens.ts";
-import {
-  makeAggregateState,
-  statusForPhase,
-  TERMINAL_AGENT_ACTIVITY_DISPLAY_TTL_MS,
-} from "../../../../infra/relay/src/agentActivity/agentActivityAggregate.ts";
+import * as ServerConfig from "../config.ts";
 import {
   alertForAttentionTransition,
   alertForNewlyTerminal,
-  rowPhasesChanged,
-  shouldAlertForActivity,
-  type AgentActivityAlert,
-} from "../../../../infra/relay/src/agentActivity/agentActivityAlerts.ts";
-import {
   isExpiredAgentActivityState,
   isTerminalPhase,
+  makeAggregateState,
   notificationForActivity,
-} from "../../../../infra/relay/src/agentActivity/agentActivityPayloads.ts";
-import * as ServerConfig from "../config.ts";
+  rowPhasesChanged,
+  shouldAlertForActivity,
+  statusForPhase,
+  TERMINAL_AGENT_ACTIVITY_DISPLAY_TTL_MS,
+  type AgentActivityAlert,
+} from "./agentActivity.ts";
+import * as ApnsClient from "./ApnsClient.ts";
+import * as ApnsProviderTokens from "./ApnsProviderTokens.ts";
 import * as Http2Client from "./Http2Client.ts";
 
 const MIN_LIVE_ACTIVITY_UPDATE_INTERVAL_MS = 15_000;

@@ -86,7 +86,6 @@ jobs:
           unzip -p "$zip" "$entry" > "$RUNNER_TEMP/app.asar"
           node fork/upstream-client-env.mjs --asar "$RUNNER_TEMP/app.asar" --work "$RUNNER_TEMP" > "$RUNNER_TEMP/client.env"
           cat "$RUNNER_TEMP/client.env" >> "$GITHUB_ENV"
-          grep '^VITE_CLERK_PUBLISHABLE_KEY=' "$RUNNER_TEMP/client.env" | sed 's/^VITE_/T3CODE_/' >> "$GITHUB_ENV"
           echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Stamp the fork version
@@ -163,7 +162,7 @@ jobs:
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=t3... --filter=t3code-relay --filter=@t3tools/scripts...
+          install-args: --filter=t3... --filter=@t3tools/scripts...
 
       - name: Put Vite+ on the Windows PATH
         if: matrix.platform == 'win'

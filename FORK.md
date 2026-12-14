@@ -122,20 +122,27 @@ here must appear there. In detail:
   IPA, and `scripts/after-release.sh` runs it after a ship. L4krKit sends native crashes, render
   errors and its log tail to the l4krtools hub (`ssh l4krhub l4krtools-crash latest t3code`), and
   `l4kr-t3code://` links open the app.
-- **Notifications without T3 Connect**: a server whose state directory holds `apns.json`
+- **Direct notifications**: a server whose state directory holds `apns.json`
   (`{"teamId","keyId"}`) and `AuthKey_<keyId>.p8` sends notifications and Live Activities to the iOS
-  app itself (`apps/server/src/push`) and never publishes to upstream's relay. The app registers its
-  token, topic and APNs environment with each environment through `pushDevices.register`, reading
-  its App Group and APNs environment from `embedded.mobileprovision`.
+  app itself (`apps/server/src/push`). The app registers its token, topic and APNs environment with
+  each environment through `pushDevices.register`, reading its App Group and APNs environment from
+  `embedded.mobileprovision`.
 - **No telemetry**. Nothing is sent to `ingest.t3.codes`: `AnalyticsService.layer` records nothing,
   whatever the environment says. Agent feedback is gone: the server keeps its mode off, so agents get
-  no feedback tools or instructions, Labs no longer offers it, and `t3 feedback` is removed. T3
-  Connect relay traces (Axiom) never export: the server, web client, desktop window and mobile app
-  all go through `RelayTracing.layer`. Clerk, which signs in to T3 Connect, gets `telemetry={false}`
-  at every `<ClerkProvider>`. Mobile crash reports never dispatch; the mobile switches stay but send
-  nothing, and mobile only changes if you build it yourself. The usage-data notices on the Welcome
-  page and in Settings are gone. Using T3 Connect still means talking to upstream's relay, which
-  keeps its own logs. The l4krtools iOS app sends crash reports and logs only to the l4krtools hub.
+  no feedback tools or instructions, Labs no longer offers it, and `t3 feedback` is removed. Mobile
+  crash reports never dispatch; the mobile switches stay but send nothing, and mobile only changes if
+  you build it yourself. The usage-data notices on the Welcome page and in Settings are gone. The
+  l4krtools iOS app sends crash reports and logs only to the l4krtools hub.
+- **No T3 account**. There is no Clerk sign-in, and everything that needed it is gone: T3 Connect
+  (relay links, managed tunnels, `t3 connect`, `t3 up --connect`, host requests, Connect device
+  approval), the T3 Chat plan link, relay push and Live Activities, relay webhook forwarding and
+  holding, relay tracing, and `infra/relay`. Nothing talks to Clerk or upstream's relay. Machines
+  are reached by direct pairing, environment links, SSH and Tailscale; guest links use a machine's
+  own HTTPS address. Saved state from older versions still loads, and routes that only went through
+  the relay are dropped. Directories the fork removed are listed in `fork/fork-owned.txt` with a
+  trailing `/`, so upstream's edits and new files there stay out without a Claude call, and
+  `fork/guard.mjs` fails a release on any Clerk dependency or mount, or a Clerk or relay host in the
+  built bundle.
 
 ## Releases
 
@@ -155,17 +162,18 @@ upstream's numeric bundle version. Each step runs only if the one before could n
    Upstream's workflows are parked, unchanged, in `fork/upstream-workflows/` so they never run here;
    git's rename detection carries upstream's edits into them and new ones are moved there. In the
    files listed in `fork/fork-owned.txt` (the telemetry cuts and their tests), the fork's side of each
-   conflicting hunk wins and upstream's other hunks stay. A conflict where both sides only added
+   conflicting hunk wins and upstream's other hunks stay; under its directories ending in `/`, which
+   the fork removed, every file upstream edits or adds is removed again. A conflict where both sides only added
    lines at the same spot keeps both (`fork/resolve-additive-conflicts.sh`).
 2. **Claude**, for conflicts the rules leave. It gets `fork/claude-merge.md` and this file, edits the
    working tree, and stages; the script refuses its result if anything is unmerged or still has
    conflict markers, and then nothing is pushed.
 3. **Verify, no tokens.** `fork/sync.sh verify` runs `fork/verify.sh`: it typechecks every package
    the fork changes, runs the tests of fork-changed files and `fork/tests/`, builds the server, web
-   client and desktop main process, and runs `fork/telemetry-guard.mjs`. The guard fails on a known
-   telemetry SDK in any shipped package's dependencies, a `<ClerkProvider>` without
-   `telemetry={false}` (Clerk loads its reporting code from its own servers, so no bundle scan sees
-   it), or a telemetry endpoint or exporter in the built bundle. If verification fails, Claude gets
+   client and desktop main process, and runs `fork/guard.mjs`. The guard fails on a known telemetry
+   SDK or any `@clerk/*` package in a shipped package's dependencies, a `<ClerkProvider>` or Swift
+   `Clerk.configure` in shipped source, or a telemetry endpoint, exporter, Clerk frontend or T3
+   Connect relay host in the built bundle. If verification fails, Claude gets
    its output once and its fix is folded into the merge commit; if it still fails, nothing is pushed
    or released.
 4. **Ship.** `main` is pushed and its build is released:
@@ -186,8 +194,8 @@ upstream's numeric bundle version. Each step runs only if the one before could n
 The merge commit body and run summary list each file each step settled. A failed run leaves `main`
 and the last release as they were, and GitHub emails the failure.
 
-- The server and web client build with the T3 Connect config read from upstream's own build
-  (`fork/upstream-client-env.mjs`; telemetry tokens are left out). The desktop main process
+- The server and web client build with the config read from upstream's own build
+  (`fork/upstream-client-env.mjs`; telemetry, Clerk and relay settings are left out). The desktop main process
   (`apps/desktop/dist-electron`) is built from fork source and swapped in (`fork/desktop-dist.mjs`);
   Electron and native parts stay upstream's builds. The swap fails loudly if the fork's build lacks
   an entry upstream ships or loads a module the app doesn't ship.

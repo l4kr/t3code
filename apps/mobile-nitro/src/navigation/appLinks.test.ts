@@ -189,7 +189,7 @@ describe("parseAppLink", () => {
 });
 
 describe("notificationLinkFromBody", () => {
-  it("opens the relay's thread deep link, falling back to its ids", () => {
+  it("opens the notification's thread deep link, falling back to its ids", () => {
     expect(notificationLinkFromBody('{"deepLink":"/threads/e/t"}')).toEqual({
       kind: "thread",
       environmentId: "e",

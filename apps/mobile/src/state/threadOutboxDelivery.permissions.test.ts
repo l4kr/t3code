@@ -162,7 +162,6 @@ vi.mock("./use-composer-drafts", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
     composerDraftsAtom: Atom.make({}),
-    removeDeliveredCloudQueuedMessage: async () => {},
     appendComposerDraftAttachments: vi.fn(),
     clearComposerDraft: vi.fn(),
     clearComposerDraftContent: vi.fn(),

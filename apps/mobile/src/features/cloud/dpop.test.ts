@@ -4,7 +4,7 @@ import * as NodeCrypto from "node:crypto";
 
 import { vi } from "vite-plus/test";
 import { describe, expect, it } from "@effect/vitest";
-import { DpopProof } from "@t3tools/client-runtime/relay";
+import { DpopSigner } from "@t3tools/client-runtime/authorization";
 import { verifyDpopProof } from "@t3tools/shared/dpop";
 import * as Effect from "effect/Effect";
 
@@ -73,12 +73,12 @@ describe("mobile DPoP", () => {
     }).pipe(Effect.provide(Dpop.layer)),
   );
 
-  it.effect("signs proofs that the relay's verifier accepts", () =>
+  it.effect("signs proofs that a DPoP verifier accepts", () =>
     Effect.gen(function* () {
       secureStore.clear();
       const key = yield* loadOrCreateProofKey();
-      const url = "https://relay.t3.codes/v1/environments";
-      const proof = yield* DpopProof.createProof({
+      const url = "https://environment.example.test/api/auth/session";
+      const proof = yield* DpopSigner.createProof({
         method: "GET",
         url,
         accessToken: "access-token",

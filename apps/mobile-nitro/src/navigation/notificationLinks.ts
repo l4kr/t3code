@@ -1,7 +1,7 @@
 import { type AppLink, parseAppLink } from "./appLinks.ts";
 
 /**
- * The thread a tapped notification opens, from the relay's `{ environmentId, threadId, deepLink }`
+ * The thread a tapped notification opens, from its `{ environmentId, threadId, deepLink }`
  * body (apps/mobile's extractAgentNotificationDeepLink). Only thread links are followed.
  */
 export function notificationLinkFromBody(body: string): AppLink | null {

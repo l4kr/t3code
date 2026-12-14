@@ -111,7 +111,6 @@ internal object T3AndroidWidgetStore {
   private fun providerComponent(context: Context, kind: String): ComponentName? {
     val className = when (kind) {
       "SubscriptionUsage" -> "${context.packageName}.SubscriptionUsageWidgetProvider"
-      "AgentActivity" -> "${context.packageName}.AgentActivityWidgetProvider"
       else -> return null
     }
     return ComponentName(context.packageName, className)

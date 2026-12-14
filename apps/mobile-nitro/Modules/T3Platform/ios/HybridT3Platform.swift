@@ -388,14 +388,6 @@ final class HybridT3Platform: HybridT3PlatformSpec {
     T3LiveActivityManager.shared.setPushTokenListener(listener)
   }
 
-  func configureAndroidAgentNotifications(
-    deviceId: String, userId: String, scheme: String, ongoingEnabled: Bool
-  ) throws {}
-
-  func clearAndroidAgentNotifications() throws {}
-
-  func openAndroidLiveUpdateSettings() throws -> Bool { false }
-
   func getIncomingSharePayloads() throws -> [IncomingSharePayload] {
     T3AppGroupStore.getIncomingSharePayloads()
   }

@@ -31,7 +31,8 @@ It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, M
 
 This is [l4kr/t3code](https://github.com/l4kr/t3code), a fork that tracks each stable release of [T3 Code](https://github.com/pingdotgg/t3code). Download it from [Releases](https://github.com/l4kr/t3code/releases). Versions read `<T3 Code version>-l4kr.<build>`, so `0.1.13-l4kr.2` is T3 Code 0.1.13 with this fork's second build on top.
 
-- **No telemetry.** Nothing goes to T3 Code's analytics or to the Axiom traces of T3 Connect, Clerk sign-in has its own telemetry off, T3 Code's mobile apps never send crash reports, the iOS app from l4krtools sends them only to your own l4krtools hub, and the usage-data notices are gone. T3 Connect itself still runs through T3 Code's relay.
+- **No telemetry.** Nothing goes to T3 Code's analytics, T3 Code's mobile apps never send crash reports, the iOS app from l4krtools sends them only to your own l4krtools hub, and the usage-data notices are gone.
+- **No T3 account.** There is no sign-in and no T3 Connect, and nothing talks to T3 Code's relay. Pair your machines directly over your network, Tailscale or SSH, and link them to each other. Guest links need a machine with its own HTTPS address, such as Tailscale Serve.
 - **No agent feedback.** Agents get no feedback tools or instructions, Labs no longer offers it, and `t3 feedback` is gone.
 - **Automatic updates.** The desktop app and the background service install each new release without asking, once nothing on that machine is working: no thread running or waiting on you, no subagent or agent background command still going, no workflow step or scheduled task in progress, no terminal command running. The desktop app also waits until you have been away for five minutes or locked the screen.
 - **Activity at a glance.** On desktop and web, each connected machine shows CPU, memory, simulator use and the number of threads waiting. Look at the bottom right of a wide chat or in the sidebar on smaller screens. Click a machine to jump to a thread, inspect processes or stop a simulator.
@@ -54,7 +55,7 @@ This is [l4kr/t3code](https://github.com/l4kr/t3code), a fork that tracks each s
 - **Windows smooth scrolling off.**
 - **No spell check.** Spell check and spelling suggestions are turned off across desktop windows, preview tabs, and web inputs.
 - **iPhone and iPad app from l4krtools.** The iOS app installs from l4krtools, which tells you about each release and updates it with one tap.
-- **Notifications without T3 Connect.** With an APNs key in its state folder, a server sends notifications and Live Activities to the iOS app itself.
+- **Direct notifications.** With an APNs key in its state folder, a server sends notifications and Live Activities to the iOS app itself.
 - **Builds and updates from this repo.** The desktop apps, `t3 update` and SSH installs all download from this fork's releases. The macOS app is signed with this fork's own Developer ID, so passkeys in its in-app browser are unavailable. The Windows installer is unsigned. Android uses T3 Code's own app.
 
 ## What you get
@@ -62,7 +63,7 @@ This is [l4kr/t3code](https://github.com/l4kr/t3code), a fork that tracks each s
 - **Your subscriptions.** T3 Code does not resell tokens. It drives the agents you are already signed in to.
 - **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
 - **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
-- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
+- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [SSH](./docs/user/remote-access.md).
 - **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
 - **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
 - **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).

@@ -48,7 +48,6 @@ describe("mobile device identity", () => {
       );
 
       expect(deviceIds).toEqual(["generated-device-1", "generated-device-1"]);
-      expect(yield* storage.loadAgentAwarenessDeviceId).toBe(deviceIds[0]);
       expect(values.get(deviceIdKey)).toBe(deviceIds[0]);
       expect(uuidv4).toHaveBeenCalledTimes(1);
       expect(setItemAsync).toHaveBeenCalledTimes(1);

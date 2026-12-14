@@ -8,7 +8,7 @@ export interface NetworkPath {
   readonly kind: string;
 }
 
-/** What the relay needs to know about this build to reach it with pushes. */
+/** What a server needs to know about this build to reach it with pushes. */
 export interface AppBuild {
   readonly bundleId: string;
   readonly version: string;
@@ -180,7 +180,7 @@ export declare class T3Platform extends HybridObject {
   registerForPushNotifications(): Promise<string>;
 
   /**
-   * Calls `listener` with the JSON of each opened notification's `body` (the relay's
+   * Calls `listener` with the JSON of each opened notification's `body` (the server's
    * `{ environmentId, threadId, deepLink }`), starting with the tap that launched the app.
    */
   setNotificationResponseListener(listener: ((body: string) => void) | undefined): void;
@@ -209,7 +209,7 @@ export declare class T3Platform extends HybridObject {
   registerFontAsset(assetName: string): boolean;
 
   /**
-   * Publishes a JSON widget snapshot for `kind` (`AgentActivity` or `SubscriptionUsage`) and asks
+   * Publishes a JSON widget snapshot for `kind` (`SubscriptionUsage`) and asks
    * the OS widget host to reload. `expiryTimestampsMs` schedules future refresh/expiry wakeups.
    * Always performs disk/IPC work off the JS/main critical path.
    */
@@ -253,20 +253,6 @@ export declare class T3Platform extends HybridObject {
   setLiveActivityPushTokenListener(
     listener: ((activityId: string, pushToken: string) => void) | undefined,
   ): void;
-
-  /** Configures Android native agent-activity FCM push handling and ongoing Live Updates card. */
-  configureAndroidAgentNotifications(
-    deviceId: string,
-    userId: string,
-    scheme: string,
-    ongoingEnabled: boolean,
-  ): void;
-
-  /** Clears Android native agent-activity notifications and stored relay identity. */
-  clearAndroidAgentNotifications(): void;
-
-  /** Opens Android 16+ Live Update / promoted notification settings; returns false when unsupported. */
-  openAndroidLiveUpdateSettings(): boolean;
 
   /** Returns pending payloads handed off by the iOS Share Extension or Android Share Intent. */
   getIncomingSharePayloads(): IncomingSharePayload[];

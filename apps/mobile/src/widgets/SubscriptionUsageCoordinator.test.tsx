@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 const harness = vi.hoisted(() => ({
   installed: false,
   published: [] as unknown[],
-  republishedActivity: 0,
   presenceListeners: new Set<() => void>(),
   setInstalled(next: boolean) {
     if (next === this.installed) return;
@@ -64,12 +63,6 @@ vi.mock("../state/presentation", async () => {
   };
 });
 
-vi.mock("./publishAgentActivityWidget", () => ({
-  republishAgentActivityWidget: async () => {
-    harness.republishedActivity += 1;
-  },
-}));
-
 vi.mock("./publishSubscriptionUsage", () => ({
   publishSubscriptionUsage: async (snapshot: unknown) => {
     harness.published.push(snapshot);
@@ -97,7 +90,6 @@ describe("SubscriptionUsageCoordinator", () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     harness.installed = false;
     harness.published = [];
-    harness.republishedActivity = 0;
 
     const container = document.createElement("div");
     const root = createRoot(container);

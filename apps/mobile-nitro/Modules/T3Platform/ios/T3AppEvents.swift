@@ -137,7 +137,7 @@ public final class T3AppEvents: NSObject, UNUserNotificationCenterDelegate, @unc
     }
   }
 
-  /// The relay puts `{ environmentId, threadId, deepLink }` under `body`.
+  /// The server puts `{ environmentId, threadId, deepLink }` under `body`.
   private static func body(of notification: UNNotification) -> String? {
     guard
       let body = notification.request.content.userInfo["body"] as? [String: Any],

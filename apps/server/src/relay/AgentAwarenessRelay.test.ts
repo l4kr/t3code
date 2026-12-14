@@ -1,5 +1,4 @@
 import { assert, describe, it } from "@effect/vitest";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   EnvironmentId,
   EventId,
@@ -14,29 +13,19 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
-import { RelayAgentActivityState } from "@t3tools/contracts/relay";
+import type { RelayAgentActivityState } from "@t3tools/contracts/relay";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
-import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import {
-  PUBLISH_AGENT_ACTIVITY_SECRET,
-  RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
-  RELAY_ISSUER_SECRET,
-  RELAY_URL_SECRET,
-} from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as DirectPush from "../push/DirectPush.ts";
+import { OrchestratorProjectionError } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
@@ -116,8 +105,6 @@ function waitingChild(
   });
 }
 
-const PublishPayload = Schema.Struct({ state: Schema.NullOr(RelayAgentActivityState) });
-const decodePublishPayload = Schema.decodeUnknownSync(Schema.fromJsonString(PublishPayload));
 const unused = () => Effect.die("Unexpected test dependency call");
 
 describe("startup agent activity", () => {
@@ -163,45 +150,15 @@ describe("startup agent activity", () => {
 
 const makeTestRelay = Effect.fnUntraced(function* (
   options: {
-    readonly respond?: (attempt: number) => Response;
-    readonly failSecretRead?: (name: string) => boolean;
-    readonly linked?: boolean;
+    readonly failPublish?: (attempt: number) => boolean;
+    readonly failCatchUp?: (attempt: number) => boolean;
     readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
-    readonly directPush?: DirectPush.DirectPush["Service"];
+    readonly directPushEnabled?: boolean;
+    readonly withoutDirectPush?: boolean;
   } = {},
 ) {
-  const values = new Map<string, Uint8Array>(
-    options.linked === false
-      ? []
-      : [
-          [PUBLISH_AGENT_ACTIVITY_SECRET, new TextEncoder().encode("true")],
-          [RELAY_URL_SECRET, new TextEncoder().encode("https://relay.example.test")],
-          [RELAY_ISSUER_SECRET, new TextEncoder().encode("https://relay.example.test")],
-          [RELAY_ENVIRONMENT_CREDENTIAL_SECRET, new TextEncoder().encode("credential-1")],
-        ],
-  );
-  const secretReads: string[] = [];
-  const secrets = ServerSecretStore.ServerSecretStore.of({
-    get: (name) =>
-      Effect.suspend(() => {
-        secretReads.push(name);
-        if (options.failSecretRead?.(name)) {
-          return Effect.fail(
-            new ServerSecretStore.SecretStoreReadError({
-              resource: name,
-              cause: "temporary read failure",
-            }),
-          );
-        }
-        return Effect.succeed(Option.fromUndefinedOr(values.get(name)));
-      }),
-    create: (name, value) => Effect.sync(() => void values.set(name, value)),
-    set: (name, value) => Effect.sync(() => void values.set(name, value)),
-    remove: (name) => Effect.sync(() => void values.delete(name)),
-    getOrCreateRandom: unused,
-  });
   const currentShell = yield* Ref.make<OrchestrationV2ThreadShell | null>(shell());
   const shellReads: ThreadId[] = [];
   const catchUp = { activitySnapshotReads: 0 };
@@ -210,9 +167,16 @@ const makeTestRelay = Effect.fnUntraced(function* (
     getShellSnapshot: unused,
     getAgentAwarenessSnapshot: (threadId) =>
       threadId === undefined
-        ? Effect.sync(() => {
+        ? Effect.suspend(() => {
             catchUp.activitySnapshotReads += 1;
-            return { threads: options.catchUpThreads ?? [] };
+            return options.failCatchUp?.(catchUp.activitySnapshotReads)
+              ? Effect.fail(
+                  new OrchestratorProjectionError({
+                    threadId: ThreadId.make("thread:shell"),
+                    cause: "temporary read failure",
+                  }),
+                )
+              : Effect.succeed({ threads: options.catchUpThreads ?? [] });
           })
         : Effect.sync(() => shellReads.push(threadId)).pipe(
             Effect.andThen(options.readShell?.(threadId) ?? Ref.get(currentShell)),
@@ -271,37 +235,23 @@ const makeTestRelay = Effect.fnUntraced(function* (
     streamDomainEventsFrom: () => Stream.empty,
   });
   const publications: Array<{
-    readonly url: string;
-    readonly authorization: string | null;
+    readonly threadId: string;
     readonly state: RelayAgentActivityState | null;
   }> = [];
-  const fetch: typeof globalThis.fetch = Object.assign(
-    (
-      input: Parameters<typeof globalThis.fetch>[0],
-      init?: Parameters<typeof globalThis.fetch>[1],
-    ) => {
-      const body = init?.body;
-      if (typeof body !== "string" && !(body instanceof Uint8Array)) {
-        return Promise.reject(new Error("Expected a serialized activity publish payload"));
-      }
-      const payload = decodePublishPayload(
-        typeof body === "string" ? body : new TextDecoder().decode(body),
-      );
-      publications.push({
-        url: String(input),
-        authorization: new Headers(init?.headers).get("authorization"),
-        state: payload.state,
-      });
-      try {
-        return Promise.resolve(
-          options.respond?.(publications.length) ?? Response.json({ ok: true, deliveries: [] }),
-        );
-      } catch (error) {
-        return Promise.reject(error);
-      }
-    },
-    { preconnect: () => {} },
-  );
+  const directPush = DirectPush.DirectPush.of({
+    enabled: options.directPushEnabled ?? true,
+    registerDevice: unused,
+    registerLiveActivity: unused,
+    unregisterDevice: unused,
+    publish: (publication) =>
+      Effect.suspend(() => {
+        publications.push(publication);
+        return options.failPublish?.(publications.length)
+          ? Effect.die(new Error("push unavailable"))
+          : Effect.void;
+      }),
+    sweep: Effect.void,
+  });
   const currentProject = yield* Ref.make<Project>({
     id: PROJECT_ID,
     title: "Project",
@@ -313,8 +263,6 @@ const makeTestRelay = Effect.fnUntraced(function* (
     deletedAt: null,
   });
   const relay = yield* AgentAwarenessRelay.make.pipe(
-    Effect.provide(EnvironmentKeys.layer),
-    Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
     Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
     Effect.provideService(ServerEnvironment.ServerEnvironment, {
       getEnvironmentId: Effect.succeed(EnvironmentId.make("relay-environment")),
@@ -337,17 +285,12 @@ const makeTestRelay = Effect.fnUntraced(function* (
       topologyRevision: Effect.succeed(0),
       getById: () => Ref.get(currentProject).pipe(Effect.asSome),
     }),
-    Effect.provide(FetchHttpClient.layer),
-    Effect.provideService(FetchHttpClient.Fetch, fetch),
-    Effect.provide(NodeCrypto.layer),
-    options.directPush
-      ? Effect.provideService(DirectPush.DirectPush, options.directPush)
-      : (effect) => effect,
+    options.withoutDirectPush
+      ? (effect) => effect
+      : Effect.provideService(DirectPush.DirectPush, directPush),
   );
   return {
     relay,
-    secrets,
-    secretReads,
     currentShell,
     currentProject,
     shellReads,
@@ -376,7 +319,7 @@ describe("AgentAwarenessRelay", () => {
       yield* setShell(waitingChild());
       yield* relay.publishThread(CHILD_THREAD_ID);
       assert.equal(publications.length, 2);
-      assert.isTrue(publications[1]?.url.includes(`/threads/${THREAD_ID}/`) ?? false);
+      assert.equal(publications[1]?.threadId, THREAD_ID);
       assert.equal(publications[1]?.state?.phase, "waiting_for_approval");
 
       // A rename keeps the same request's alert time, so the phone doesn't re-alert.
@@ -529,7 +472,7 @@ describe("AgentAwarenessRelay", () => {
       yield* Queue.take(pulls);
       yield* relay.drain;
       assert.equal(publications.length, 1);
-      assert.isTrue(publications[0]?.url.includes(`/threads/${THREAD_ID}/`) ?? false);
+      assert.equal(publications[0]?.threadId, THREAD_ID);
       assert.equal(publications[0]?.state?.phase, "waiting_for_input");
     }),
   );
@@ -603,10 +546,7 @@ describe("AgentAwarenessRelay", () => {
     () =>
       Effect.gen(function* () {
         const { relay, publications } = yield* makeTestRelay({
-          respond: (attempt) =>
-            attempt === 3
-              ? new Response("unavailable", { status: 503 })
-              : Response.json({ ok: true, deliveries: [] }),
+          failPublish: (attempt) => attempt === 3,
         });
         yield* relay.start();
         yield* relay.publishThread(THREAD_ID);
@@ -622,7 +562,6 @@ describe("AgentAwarenessRelay", () => {
         assert.equal(publications[1]?.state?.phase, "running");
         assert.notEqual(publications[1]?.state?.updatedAt, publications[0]?.state?.updatedAt);
 
-        // A heartbeat the relay rejects is retried, not left for the next sweep.
         yield* TestClock.adjust("4 minutes");
         yield* relay.drain;
         assert.equal(publications.length, 3);
@@ -778,10 +717,7 @@ describe("AgentAwarenessRelay", () => {
   it.effect("retries a failed completion even after the thread settles", () =>
     Effect.gen(function* () {
       const { relay, currentShell, publications } = yield* makeTestRelay({
-        respond: (attempt) =>
-          attempt === 2
-            ? new Response("unavailable", { status: 503 })
-            : Response.json({ ok: true, deliveries: [] }),
+        failPublish: (attempt) => attempt === 2,
       });
       yield* relay.publishThread(THREAD_ID);
       const completed = shell({ status: "completed" });
@@ -808,107 +744,40 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
-  it.effect("stops publishing after the relay rejects the link until it is relinked", () =>
-    Effect.gen(function* () {
-      let rejectLink = true;
-      const { relay, secrets, publications } = yield* makeTestRelay({
-        respond: () =>
-          rejectLink
-            ? Response.json(
-                {
-                  _tag: "RelayAuthInvalidError",
-                  code: "auth_invalid",
-                  reason: "not_authorized",
-                  traceId: "trace",
-                },
-                { status: 401 },
-              )
-            : Response.json({ ok: true, deliveries: [] }),
-      });
-      yield* relay.publishThread(THREAD_ID);
-      yield* TestClock.adjust("10 minutes");
-      yield* relay.publishThread(THREAD_ID);
-      yield* relay.drain;
-      assert.equal(publications.length, 1);
-
-      rejectLink = false;
-      yield* secrets.set(
-        RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
-        new TextEncoder().encode("credential-2"),
-      );
-      yield* relay.publishThread(THREAD_ID);
-      assert.equal(publications.length, 2);
-    }),
-  );
-
-  it.effect("sends only direct pushes when an APNs key is configured, and renews them", () =>
-    Effect.gen(function* () {
-      const direct: Array<RelayAgentActivityState | null> = [];
-      const { relay, publications } = yield* makeTestRelay({
-        directPush: DirectPush.DirectPush.of({
-          enabled: true,
-          registerDevice: unused,
-          registerLiveActivity: unused,
-          unregisterDevice: unused,
-          publish: ({ state }) => Effect.sync(() => void direct.push(state)),
-          sweep: Effect.void,
-        }),
-      });
-      yield* relay.start();
-      yield* relay.publishThread(THREAD_ID);
-      assert.equal(direct.length, 1);
-
-      yield* TestClock.adjust("4 minutes");
-      yield* relay.drain;
-      assert.equal(direct.length, 2);
-      assert.equal(direct[1]?.phase, "running");
-      assert.notEqual(direct[1]?.updatedAt, direct[0]?.updatedAt);
-      assert.equal(publications.length, 0);
-    }),
-  );
-
-  it.effect("pauses all publishing for the relay's retry-after, then publishes once", () =>
-    Effect.gen(function* () {
-      let rateLimited = true;
-      const { relay, publications } = yield* makeTestRelay({
-        respond: () =>
-          rateLimited
-            ? Response.json(
-                {
-                  _tag: "RelayAgentActivityPublishRateLimitedError",
-                  code: "agent_activity_publish_rate_limited",
-                  retryAfterSeconds: 60,
-                  traceId: "trace",
-                },
-                { status: 429 },
-              )
-            : Response.json({ ok: true, deliveries: [] }),
-      });
-      yield* relay.publishThread(THREAD_ID);
-      assert.equal(publications.length, 1);
-
-      // Neither the usual 1 s retry nor a fresh update reaches the relay during the pause.
-      rateLimited = false;
-      yield* TestClock.adjust("30 seconds");
-      yield* relay.publishThread(THREAD_ID);
-      assert.equal(publications.length, 1);
-
-      yield* TestClock.adjust("30 seconds");
-      yield* relay.drain;
-      assert.equal(publications.length, 2);
-    }),
+  it.effect.each([{ withoutDirectPush: true }, { directPushEnabled: false }])(
+    "does nothing without an enabled direct push: %j",
+    (options) =>
+      Effect.gen(function* () {
+        const { relay, shellReads, catchUp, publications } = yield* makeTestRelay({
+          ...options,
+          catchUpThreads: [shell()],
+        });
+        yield* relay.start();
+        yield* relay.publishThread(THREAD_ID);
+        yield* TestClock.adjust("10 minutes");
+        yield* relay.drain;
+        assert.deepEqual(shellReads, []);
+        assert.equal(catchUp.activitySnapshotReads, 0);
+        assert.equal(publications.length, 0);
+      }),
   );
 });
 
-it.effect("catches up after startup without polling after success", () =>
+it.effect("catches up after startup, retries a failed read, and stops polling after success", () =>
   Effect.gen(function* () {
-    const { relay, secrets, secretReads, catchUp, publications } = yield* makeTestRelay({
+    const { relay, catchUp, publications } = yield* makeTestRelay({
       catchUpThreads: [shell()],
+      failCatchUp: (attempt) => attempt === 1,
     });
     yield* relay.start();
     yield* TestClock.adjust("1 second");
     yield* relay.drain;
     assert.equal(catchUp.activitySnapshotReads, 1);
+    assert.equal(publications.length, 0);
+
+    yield* TestClock.adjust("5 seconds");
+    yield* relay.drain;
+    assert.equal(catchUp.activitySnapshotReads, 2);
     assert.equal(publications.length, 1);
     assert.include(publications[0]?.state, {
       threadId: THREAD_ID,
@@ -917,31 +786,10 @@ it.effect("catches up after startup without polling after success", () =>
       phase: "running",
     });
 
-    yield* secrets.set(PUBLISH_AGENT_ACTIVITY_SECRET, new TextEncoder().encode("false"));
-    yield* relay.requestCatchUp();
-    yield* TestClock.adjust("1 second");
-    assert.equal(catchUp.activitySnapshotReads, 1);
-
-    yield* secrets.set(PUBLISH_AGENT_ACTIVITY_SECRET, new TextEncoder().encode("true"));
-    yield* relay.requestCatchUp();
-    yield* TestClock.adjust("1 second");
-    assert.equal(catchUp.activitySnapshotReads, 2);
-
-    const readsBeforeIdle = secretReads.length;
     // Stay under the heartbeat interval: a running thread is re-published every few minutes.
     yield* TestClock.adjust("3 minutes");
-    assert.equal(catchUp.activitySnapshotReads, 2);
-    assert.equal(secretReads.length, readsBeforeIdle);
-
-    yield* secrets.set(
-      RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
-      new TextEncoder().encode("credential-2"),
-    );
-    yield* relay.requestCatchUp();
-    yield* TestClock.adjust("1 second");
     yield* relay.drain;
-    assert.equal(catchUp.activitySnapshotReads, 3);
-    assert.equal(publications.length, 2);
-    assert.equal(publications[1]?.state?.threadId, THREAD_ID);
+    assert.equal(catchUp.activitySnapshotReads, 2);
+    assert.equal(publications.length, 1);
   }),
 );

@@ -12,7 +12,6 @@ import {
   failEnvironmentInvalidRequest,
   requireEnvironmentScope,
 } from "../auth/http.ts";
-import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import * as ProjectCloneTracker from "./ProjectCloneTracker.ts";
@@ -51,7 +50,6 @@ export const layer = HttpApiBuilder.group(
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           return yield* projects.snapshot.pipe(
-            traceLocalHandlerWork,
             Effect.catch((cause) => failEnvironmentInternal("project_snapshot_failed", cause)),
           );
         }),
@@ -64,9 +62,7 @@ export const layer = HttpApiBuilder.group(
             yield* requireEnvironmentScope(scope);
           }
           const operation = mutateProjectWithClone(projects, projectClones, args.payload);
-          return yield* startup
-            .enqueueCommand(operation)
-            .pipe(traceLocalHandlerWork, Effect.catch(failProjectMutation));
+          return yield* startup.enqueueCommand(operation).pipe(Effect.catch(failProjectMutation));
         }),
       )
       .handle(
@@ -74,8 +70,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.projects.rescanSkills")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          const rescanned =
-            yield* providerRegistry.rescanWorkspaceSkills.pipe(traceLocalHandlerWork);
+          const rescanned = yield* providerRegistry.rescanWorkspaceSkills;
           return { rescanned };
         }),
       );
