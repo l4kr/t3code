@@ -100,6 +100,8 @@ describe("projectReleases pure helpers", () => {
     expect(isRelevantProjectReleaseRefPath("heads/main")).toBe(true);
     expect(isRelevantProjectReleaseRefPath("remotes/origin/main")).toBe(true);
     expect(isRelevantProjectReleaseRefPath("tags/v1.0.0")).toBe(true);
+    expect(isRelevantProjectReleaseRefPath("heads/main.lock")).toBe(false);
+    expect(isRelevantProjectReleaseRefPath("remotes/origin/main.lock")).toBe(false);
     expect(isRelevantProjectReleaseRefPath("t3/checkpoints/thread-1")).toBe(false);
     expect(isRelevantProjectReleaseRefPath("stash")).toBe(false);
     expect(isRelevantProjectReleaseRefPath("notes/commits")).toBe(false);

@@ -15,6 +15,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -196,12 +197,13 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
       boolean,
       MachineActivityError | OrchestratorMcpFailure | ProjectionStore.ProjectionStoreV2Error
     >,
+    interval: Duration.Input = "20 seconds",
   ) {
     if (watching.has(id)) return;
     watching.add(id);
     yield* Effect.gen(function* () {
       while (watching.has(id)) {
-        yield* Effect.sleep("20 seconds");
+        yield* Effect.sleep(interval);
         if (!watching.has(id) || !(yield* tick.pipe(Effect.orElseSucceed(() => true)))) break;
       }
     }).pipe(Effect.ensuring(Effect.sync(() => watching.delete(id))), Effect.forkIn(scope));
@@ -340,6 +342,7 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
           yield* watch(
             id,
             store({ action: "renew", owner, id }).pipe(Effect.map((t) => t.id === id)),
+            ready.hostId === LOCAL_DEVICE_HOST_ID ? "20 seconds" : "45 seconds",
           );
           return {
             id,
@@ -401,7 +404,8 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
-    const rows = yield* makeDeviceProcessReader();
+    const readRows = yield* makeDeviceProcessReader();
+    const rows = readRows({ includeUsage: false });
     const queue = yield* makeWithHost(
       environmentId,
       projections.getThreadShell,

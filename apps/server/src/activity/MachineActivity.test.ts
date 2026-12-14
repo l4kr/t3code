@@ -8,6 +8,7 @@ import type {
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ThreadProcesses from "@t3tools/shared/ThreadProcesses";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -22,6 +23,7 @@ import * as MachineActivity from "./MachineActivity.ts";
 import {
   buildThreadActivity,
   gradeThreadDemand,
+  nvidiaSmiReportsComputeMemory,
   parseNvidiaSmiComputeApps,
   parseNvidiaSmiGpu,
   parsePsCommandLines,
@@ -496,6 +498,10 @@ describe("threadActivity helpers", () => {
       memoryUsedBytes: 6144 * 1024 * 1024,
       memoryTotalBytes: 16384 * 1024 * 1024,
     });
+    expect(nvidiaSmiReportsComputeMemory("18, 4014, 8192, WDDM\n")).toBe(false);
+    expect(nvidiaSmiReportsComputeMemory("18, 4014, 8192, TCC\n")).toBe(true);
+    expect(nvidiaSmiReportsComputeMemory("74, 6144, 16384, [N/A]\n")).toBe(true);
+    expect(nvidiaSmiReportsComputeMemory("74, 6144, 16384\n")).toBe(true);
     const apps = parseNvidiaSmiComputeApps("900, 4096\n901, 512\n");
     expect(apps.get(900)).toBe(4096 * 1024 * 1024);
 
@@ -646,5 +652,76 @@ describe("threadActivity helpers", () => {
 
         releaseShared();
       }),
+  );
+
+  it.effect(
+    "skips nvidia-smi compute-apps on Windows WDDM and refreshes GPU every 30 seconds",
+    () =>
+      Effect.gen(function* () {
+        const nvidiaArgs: Array<ReadonlyArray<string>> = [];
+        const firstProbe = yield* Deferred.make<void>();
+        const secondProbe = yield* Deferred.make<void>();
+        const activity = yield* MachineActivity.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(ResourceTelemetry.ResourceTelemetry)({
+                refresh: Effect.succeed({ processes: [] } as unknown as ResourceTelemetrySnapshot),
+              }),
+              Layer.mock(HostResources.HostResources)({
+                read: Effect.succeed({
+                  sampledAt: 0,
+                  cpuUtilization: 0.1,
+                  cpuCount: 8,
+                  availableMemoryBytes: 8 * 1024 ** 3,
+                  totalMemoryBytes: 16 * 1024 ** 3,
+                }),
+              }),
+              Layer.mock(DeviceService.DeviceService)({
+                state: Effect.succeed({ devices: [] } as unknown as DeviceServiceState),
+              }),
+              Layer.mock(ProcessRunner.ProcessRunner)({
+                run: (input) =>
+                  Effect.gen(function* () {
+                    if (input.command === "nvidia-smi") {
+                      nvidiaArgs.push(input.args);
+                      if (nvidiaArgs.length === 1) yield* Deferred.succeed(firstProbe, undefined);
+                      if (nvidiaArgs.length === 2) yield* Deferred.succeed(secondProbe, undefined);
+                    }
+                    return {
+                      stdout: input.command === "nvidia-smi" ? "18, 4014, 8192, WDDM\n" : "",
+                      stderr: "",
+                      code: 0 as never,
+                      timedOut: false,
+                      stdoutTruncated: false,
+                      stderrTruncated: false,
+                      stdoutInvalidUtf8: false,
+                      stderrInvalidUtf8: false,
+                    };
+                  }),
+              }),
+            ),
+          ),
+          Effect.provideService(HostProcess.Platform, "win32"),
+          Effect.provideService(HostProcess.Environment, {}),
+        );
+
+        yield* TestClock.adjust("1 second");
+        yield* activity.snapshot;
+        yield* Deferred.await(firstProbe);
+        yield* TestClock.adjust("20 seconds");
+        const midSnapshot = yield* activity.snapshot;
+        expect(nvidiaArgs).toHaveLength(1);
+        expect(nvidiaArgs[0]?.some((arg) => arg.includes("compute-apps"))).toBe(false);
+        expect(midSnapshot.gpu).toEqual({
+          utilizationPercent: 18,
+          memoryUsedBytes: 4014 * 1024 * 1024,
+          memoryTotalBytes: 8192 * 1024 * 1024,
+        });
+
+        yield* TestClock.adjust("15 seconds");
+        yield* activity.snapshot;
+        yield* Deferred.await(secondProbe);
+        expect(nvidiaArgs).toHaveLength(2);
+      }).pipe(Effect.scoped),
   );
 });

@@ -154,6 +154,22 @@ export function parseNvidiaSmiGpu(stdout: string): MachineActivityGpu | null {
   };
 }
 
+export function nvidiaSmiReportsComputeMemory(stdout: string): boolean {
+  let found = false;
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.length === 0) continue;
+    const parts = line.split(",").map((part) => part.trim());
+    if (parts.length < 3) continue;
+    const usedMiB = Number(parts[1]);
+    const totalMiB = Number(parts[2]);
+    if (!Number.isFinite(usedMiB) || !Number.isFinite(totalMiB) || totalMiB <= 0) continue;
+    found = true;
+    if ((parts[3] ?? "").toUpperCase() !== "WDDM") return true;
+  }
+  return !found;
+}
+
 export function parseNvidiaSmiComputeApps(stdout: string): ReadonlyMap<number, number> {
   const byPid = new Map<number, number>();
   for (const rawLine of stdout.split(/\r?\n/)) {
