@@ -127,6 +127,7 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
           yield* runGit(repo, ["init", "--initial-branch=main"]);
           yield* runGit(repo, ["remote", "add", "origin", bare]);
           yield* fs.writeFileString(path.join(repo, "init.txt"), "init\n");
+          yield* fs.writeFileString(path.join(repo, "release.sh"), "#!/bin/sh\n");
           yield* runGit(repo, ["add", "."]);
           yield* runGit(repo, ["commit", "-m", "release: v0.1.0"]);
           yield* runGit(repo, ["tag", "v0.1.0"]);
@@ -326,6 +327,10 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
           yield* fs.makeDirectory(bare, { recursive: true });
           yield* runGit(bare, ["init", "--bare", "--initial-branch=trunk"]);
           yield* runGit(bare, ["worktree", "add", "--orphan", "-b", "trunk", wtTrunk]);
+          yield* fs.writeFileString(path.join(wtTrunk, "release.sh"), "#!/bin/sh\n");
+          yield* runGit(wtTrunk, ["add", "."]);
+          yield* runGit(wtTrunk, ["commit", "-m", "release: v0.1.0"]);
+          yield* runGit(wtTrunk, ["tag", "v0.1.0"]);
           yield* fs.writeFileString(path.join(wtTrunk, "a.txt"), "1\n");
           yield* runGit(wtTrunk, ["add", "."]);
           yield* runGit(wtTrunk, ["commit", "-m", "Trunk merge 1"]);
@@ -376,6 +381,7 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
           yield* runGit(seed, ["init", "--initial-branch=main"]);
           yield* runGit(seed, ["remote", "add", "origin", upstream]);
           yield* fs.writeFileString(path.join(seed, "a.txt"), "1\n");
+          yield* fs.writeFileString(path.join(seed, "release.sh"), "#!/bin/sh\n");
           yield* runGit(seed, ["add", "."]);
           yield* runGit(seed, ["commit", "-m", "release: v0.1.0"]);
           yield* runGit(seed, ["tag", "v0.1.0"]);
