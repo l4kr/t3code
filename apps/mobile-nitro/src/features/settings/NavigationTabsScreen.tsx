@@ -1,4 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  DEFAULT_HIDDEN_NAVIGATION_ENTRIES,
+  isDefaultHiddenNavigationEntries,
+} from "@t3tools/client-runtime/navigation-entries";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -70,7 +74,8 @@ export function NavigationTabsScreen() {
   );
   const capacity = DEFAULT_NAVIGATION_TAB_CAPACITY;
   const isDefault =
-    hidden.length === 0 && order.every((tab, index) => tab === NAVIGATION_TAB_ORDER[index]);
+    isDefaultHiddenNavigationEntries(hidden) &&
+    order.every((tab, index) => tab === NAVIGATION_TAB_ORDER[index]);
 
   return (
     <SettingsPage>
@@ -165,7 +170,10 @@ export function NavigationTabsScreen() {
         tone="secondary"
         disabled={isDefault}
         onPress={() => {
-          void savePreferences({ navigationTabOrder: [], hiddenNavigationTabs: [] });
+          void savePreferences({
+            navigationTabOrder: [],
+            hiddenNavigationTabs: DEFAULT_HIDDEN_NAVIGATION_ENTRIES,
+          });
         }}
       />
     </SettingsPage>

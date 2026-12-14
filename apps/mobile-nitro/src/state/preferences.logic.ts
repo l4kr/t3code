@@ -1,4 +1,5 @@
 import { HostPressureDismissal } from "@t3tools/client-runtime/host-pressure-dismissals";
+import { DEFAULT_HIDDEN_NAVIGATION_ENTRIES } from "@t3tools/client-runtime/navigation-entries";
 import {
   PullRequestListControls,
   PullRequestSavedView,
@@ -331,7 +332,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   useLastProjectForNewThreads: true,
   lastThreadProject: null,
   navigationTabOrder: [],
-  hiddenNavigationTabs: [],
+  hiddenNavigationTabs: DEFAULT_HIDDEN_NAVIGATION_ENTRIES,
   threadRowLayout: {},
   threadListWorkingShelfExpanded: false,
   threadListCollapsedProjectFolders: [],
@@ -470,7 +471,9 @@ export function decodePreferences(raw: string | undefined): Preferences {
       DEFAULT_PREFERENCES.lastThreadProject,
     ),
     navigationTabOrder: decodeNavigationTabs(record.navigationTabOrder),
-    hiddenNavigationTabs: decodeNavigationTabs(record.hiddenNavigationTabs),
+    hiddenNavigationTabs: Array.isArray(record.hiddenNavigationTabs)
+      ? decodeNavigationTabs(record.hiddenNavigationTabs)
+      : DEFAULT_PREFERENCES.hiddenNavigationTabs,
     threadRowLayout: decodeThreadRowLayout(record.threadRowLayout),
     threadListWorkingShelfExpanded: fieldOr(
       Schema.Boolean,

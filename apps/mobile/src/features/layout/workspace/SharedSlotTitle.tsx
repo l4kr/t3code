@@ -8,7 +8,11 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Menu } from "../../../components/ui/Menu";
 import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
-import { isSharedSlotTab, type SharedSlotTab } from "./navigation-tab-order";
+import {
+  isSharedSlotTab,
+  savedHiddenNavigationTabs,
+  type SharedSlotTab,
+} from "./navigation-tab-order";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 
 const TITLES = {
@@ -23,9 +27,9 @@ export function SharedSlotTitle(props: { readonly tab: SharedSlotTab }) {
   const selectTab = useSelectWorkspaceTab();
   const { scale } = useAndroidControlSizing();
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const hidden = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.hiddenNavigationTabs ?? [])
-    : [];
+  const hidden = savedHiddenNavigationTabs(
+    AsyncResult.isSuccess(preferences) ? preferences.value.hiddenNavigationTabs : undefined,
+  );
   const title = (
     <Text
       allowFontScaling={Platform.OS === "ios"}
@@ -41,7 +45,7 @@ export function SharedSlotTitle(props: { readonly tab: SharedSlotTab }) {
   return (
     <Menu
       actions={Object.entries(TITLES)
-        .filter(([id]) => !hidden.includes(id))
+        .filter(([id]) => !hidden.some((tab) => tab === id))
         .map(([id, title]) => ({
           id,
           title: messages(title),

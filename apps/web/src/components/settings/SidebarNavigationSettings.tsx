@@ -1,4 +1,6 @@
 import {
+  DEFAULT_HIDDEN_NAVIGATION_ENTRIES,
+  isDefaultHiddenNavigationEntries,
   NAVIGATION_ENTRY_LABELS,
   OPTIONAL_NAVIGATION_ENTRIES,
 } from "@t3tools/client-runtime/navigation-entries";
@@ -37,10 +39,10 @@ export function SidebarNavigationSettings() {
         </T>
       }
       resetAction={
-        hidden.length > 0 ? (
+        !isDefaultHiddenNavigationEntries(hidden) ? (
           <SettingResetButton
-            ariaLabel={gt`Show all navigation entries`}
-            onClick={() => setHidden([])}
+            ariaLabel={gt`Reset to default`}
+            onClick={() => setHidden(DEFAULT_HIDDEN_NAVIGATION_ENTRIES)}
           />
         ) : null
       }

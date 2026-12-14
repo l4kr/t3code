@@ -1,3 +1,4 @@
+import { DEFAULT_HIDDEN_NAVIGATION_ENTRIES } from "@t3tools/client-runtime/navigation-entries";
 import { msg, type Msg } from "gt-react-native";
 
 export const NAVIGATION_TAB_ORDER = ["threads", "pullRequests", "issues", "usage"] as const;
@@ -31,7 +32,7 @@ export function effectiveHiddenNavigationTabs(
   selected: NavigationTab,
   last: unknown,
 ) {
-  const hidden = resolveHiddenNavigationTabs(saved);
+  const hidden = savedHiddenNavigationTabs(saved);
   return [...hidden, sharedSlotAbsentee(selected, last, hidden)];
 }
 
@@ -76,11 +77,16 @@ export function resolveHiddenNavigationTabs(saved?: readonly unknown[]): readonl
   return [...new Set(saved?.filter(isNavigationTab) ?? [])];
 }
 
+/** A device that never chose keeps pull requests and issues out of the bar. */
+export function savedHiddenNavigationTabs(saved: readonly unknown[] | undefined) {
+  return resolveHiddenNavigationTabs(saved ?? DEFAULT_HIDDEN_NAVIGATION_ENTRIES);
+}
+
 export function toggleNavigationTabVisibility(
   saved: readonly unknown[] | undefined,
   tab: NavigationTab,
 ) {
-  const hidden = resolveHiddenNavigationTabs(saved);
+  const hidden = savedHiddenNavigationTabs(saved);
   return hidden.includes(tab) ? hidden.filter((candidate) => candidate !== tab) : [...hidden, tab];
 }
 

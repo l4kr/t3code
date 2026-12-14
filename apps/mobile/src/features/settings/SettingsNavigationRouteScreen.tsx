@@ -1,5 +1,8 @@
 import { useGT, useMessages } from "gt-react-native";
-import { OPTIONAL_NAVIGATION_ENTRIES } from "@t3tools/client-runtime/navigation-entries";
+import {
+  DEFAULT_HIDDEN_NAVIGATION_ENTRIES,
+  OPTIONAL_NAVIGATION_ENTRIES,
+} from "@t3tools/client-runtime/navigation-entries";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
@@ -9,7 +12,7 @@ import {
   moveNavigationTab,
   navigationCustomizationAvailable,
   toggleNavigationTabVisibility,
-  resolveHiddenNavigationTabs,
+  savedHiddenNavigationTabs,
 } from "../layout/workspace/navigation-tab-order";
 import { AppText as Text } from "../../components/ui/AppText";
 import { IconButton } from "../../components/ui/IconButton";
@@ -37,7 +40,7 @@ export function SettingsNavigationRouteScreen() {
   const capacity = Platform.OS === "android" && layout.usesSplitView ? 5 : 4;
   const enabled = useEnabledNavigationTabs();
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const hidden = resolveHiddenNavigationTabs(
+  const hidden = savedHiddenNavigationTabs(
     AsyncResult.isSuccess(preferences) ? preferences.value.hiddenNavigationTabs : undefined,
   );
   const customizable = navigationCustomizationAvailable();
@@ -142,7 +145,10 @@ export function SettingsNavigationRouteScreen() {
           tone="text"
           disabled={!ready}
           onPress={() => {
-            void save({ navigationTabOrder: [], hiddenNavigationTabs: [] });
+            void save({
+              navigationTabOrder: [],
+              hiddenNavigationTabs: DEFAULT_HIDDEN_NAVIGATION_ENTRIES,
+            });
           }}
         />
       </ScreenScrollView>

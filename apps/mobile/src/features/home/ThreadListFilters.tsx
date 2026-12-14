@@ -5,12 +5,9 @@ import { Chip } from "../../components/ui/Chip";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import type { EnvironmentId } from "@t3tools/contracts";
-import type { ThreadListView } from "../threads/threadListV2";
-import { ThreadListSectionPills } from "./ThreadListSectionPills";
 import {
   type HomeListFilterMenuEnvironment,
   type HomeListFilterMenuProject,
-  type ThreadListViewCounts,
 } from "./home-list-filter-menu";
 
 export function ThreadListFilters(props: {
@@ -20,9 +17,6 @@ export function ThreadListFilters(props: {
   readonly selectedProjectKey: string | null;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onProjectChange: (projectKey: string | null) => void;
-  readonly view: ThreadListView;
-  readonly viewCounts: ThreadListViewCounts;
-  readonly onViewChange: (view: ThreadListView) => void;
   readonly selectionActive?: boolean;
   readonly onToggleSelectionMode?: () => void;
   /** List padding the scroller bleeds through so pills start where row content does. */
@@ -43,12 +37,6 @@ export function ThreadListFilters(props: {
       style={{ marginHorizontal: -props.gutter, overflow: "visible" }}
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10, gap: 8 }}
     >
-      <ThreadListSectionPills
-        view={props.view}
-        counts={props.viewCounts}
-        onViewChange={props.onViewChange}
-        glass
-      />
       <ListFilterMenu
         label={selectedEnvironment?.label ?? gt`All environments`}
         selectionIcon={selectedEnvironment?.icon}

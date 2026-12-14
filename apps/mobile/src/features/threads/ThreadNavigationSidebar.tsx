@@ -69,7 +69,7 @@ import {
   buildHomeListFilterMenuItems,
   homeListFilterEnvironments,
 } from "../home/home-list-filter-menu";
-import { ThreadListSectionBar } from "../home/ThreadListSectionPills";
+import { ThreadListSectionDock } from "../home/ThreadListSectionDock";
 import {
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
@@ -778,8 +778,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       }}
     />
   );
-  const sectionBar = (
-    <ThreadListSectionBar
+  const sectionDock = (
+    <ThreadListSectionDock
       view={view}
       counts={{
         working: threadListV2Layout.workingCount,
@@ -787,9 +787,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         snoozed: threadListV2Layout.snoozedCount,
         settled: threadListV2Layout.settledCount,
       }}
-      onViewChange={setView}
-      inset={Platform.OS === "android" ? 12 : 8}
-      glass={Platform.OS === "ios"}
+      onViewChange={(next) => {
+        void listRef.current?.scrollToOffset({
+          offset: Platform.OS === "ios" ? -barInset : 0,
+          animated: false,
+        });
+        setView(next);
+      }}
     />
   );
   const showAddEnvironment =
@@ -882,7 +886,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
-                ListHeaderComponent={sectionBar}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
@@ -892,6 +895,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onOpenThread={props.onOpenThread}
             onClearanceChange={setNoticeClearance}
             selectionBar={selectionBar}
+            sections={sectionDock}
           />
         </View>
       </>
@@ -915,7 +919,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       >
         {listItems.length === 0 ? (
           <View className="flex-1 pt-1.5">
-            {sectionBar}
             <View className="flex-1 items-center justify-center">{listEmpty}</View>
           </View>
         ) : (
@@ -949,7 +952,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
-                ListHeaderComponent={sectionBar}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
@@ -962,6 +964,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         onOpenThread={props.onOpenThread}
         onClearanceChange={setNoticeClearance}
         selectionBar={selectionBar}
+        sections={sectionDock}
       />
     </View>
   );

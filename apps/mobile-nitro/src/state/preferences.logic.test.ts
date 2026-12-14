@@ -14,6 +14,13 @@ describe("decodePreferences", () => {
     expect(decodePreferences(undefined)).toEqual(DEFAULT_PREFERENCES);
     expect(decodePreferences(JSON.stringify({})).streamingHapticsEnabled).toBe(false);
     expect(decodePreferences(JSON.stringify({})).showVoiceInputInComposer).toBe(true);
+    expect(decodePreferences(JSON.stringify({})).hiddenNavigationTabs).toEqual([
+      "pullRequests",
+      "issues",
+    ]);
+    expect(
+      decodePreferences(JSON.stringify({ hiddenNavigationTabs: [] })).hiddenNavigationTabs,
+    ).toEqual([]);
     expect(decodePreferences("{not json")).toEqual(DEFAULT_PREFERENCES);
     expect(decodePreferences("[1,2]")).toEqual(DEFAULT_PREFERENCES);
   });

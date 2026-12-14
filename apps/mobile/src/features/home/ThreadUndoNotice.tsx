@@ -25,9 +25,10 @@ import {
 } from "./thread-undo-notice";
 
 /**
- * The bottom notice slot: an undo while one is offered, otherwise the machine load pill.
- * `onClearanceChange` reports how far above the bottom a list must end to stay clear of the
- * pill. The brief undo notice keeps what was reserved, so the list does not jump around it.
+ * The bottom slot: the thread sections within thumb reach, under an undo while one is offered,
+ * otherwise the machine load pill. `onClearanceChange` reports how far above the bottom a list
+ * must end to stay clear of both. The brief undo notice keeps what was reserved, so the list
+ * does not jump around it.
  */
 export function ThreadUndoNotice(props: {
   readonly visible: boolean;
@@ -35,6 +36,8 @@ export function ThreadUndoNotice(props: {
   readonly onClearanceChange: (clearance: number) => void;
   /** Shown in place of the load pill and undo toast while selecting threads. */
   readonly selectionBar?: ReactNode;
+  /** Hidden while the keyboard is up. */
+  readonly sections?: ReactNode;
 }) {
   const gt = useGT();
   const floatingTabsEnabled = useAndroidFloatingTabs();
@@ -64,6 +67,7 @@ export function ThreadUndoNotice(props: {
   const [instance, setInstance] = useState({ notice, key: 0 });
   // Kept while the undo notice stands in for the pill; cleared once the slot is empty.
   const pillHeight = useRef<number | null>(null);
+  const sectionsHeight = useRef(0);
   if (instance.notice !== notice) setInstance({ notice, key: instance.key + 1 });
   if (!props.visible) return null;
   const hasSelectionBar = props.selectionBar !== undefined && props.selectionBar !== null;
@@ -96,9 +100,9 @@ export function ThreadUndoNotice(props: {
       : floatingTabsEnabled && keyboardHeight === 0
         ? Math.max(insets.bottom + 12, workspace?.bottomClearance ?? 0)
         : Math.max(insets.bottom, fabTop ?? 0) + 12;
-  const reportClearance = (measuredHeight?: number) => {
-    const height = measuredHeight ?? pillHeight.current;
-    props.onClearanceChange(height === null ? 0 : bottom + height + 8);
+  const reportClearance = (selectionHeight?: number) => {
+    const height = selectionHeight ?? (pillHeight.current ?? 0) + sectionsHeight.current;
+    props.onClearanceChange(height === 0 ? 0 : bottom + height + 8);
   };
   const noticeCount = notice?.count ?? 1;
   const undoMessage =
@@ -135,7 +139,7 @@ export function ThreadUndoNotice(props: {
             : gt`Unpinned thread`;
   return (
     <View
-      key={hasSelectionBar ? "selection-bar" : instance.key}
+      key={hasSelectionBar ? "selection-bar" : "slot"}
       collapsable={false}
       className="absolute z-[100]"
       style={{ bottom, ...horizontalInsets }}
@@ -147,35 +151,56 @@ export function ThreadUndoNotice(props: {
           reportClearance(height > 0 ? height : undefined);
           return;
         }
-        if (height === 0) pillHeight.current = null;
         reportClearance();
       }}
     >
       {hasSelectionBar ? (
         props.selectionBar
-      ) : notice === null ? (
-        <HostPressurePill
-          onOpenThread={props.onOpenThread}
-          onCollapsedHeightChange={(height) => {
-            pillHeight.current = height;
-            reportClearance();
-          }}
-        />
       ) : (
-        <Toast
-          message={undoMessage}
-          action={{
-            label: gt`Undo`,
-            onPress: () => {
-              void notice.undo();
-            },
-          }}
-          dismissMode="swipe"
-          onDismiss={() => {
-            // A newer action can replace the notice while the swipe is animating out.
-            if (readThreadUndoNotice() === notice) dismissThreadUndoNotice();
-          }}
-        />
+        <>
+          <View
+            key={instance.key}
+            pointerEvents="box-none"
+            onLayout={(event) => {
+              if (event.nativeEvent.layout.height === 0) pillHeight.current = null;
+              reportClearance();
+            }}
+          >
+            {notice === null ? (
+              <HostPressurePill
+                onOpenThread={props.onOpenThread}
+                onCollapsedHeightChange={(height) => {
+                  pillHeight.current = height;
+                  reportClearance();
+                }}
+              />
+            ) : (
+              <Toast
+                message={undoMessage}
+                action={{
+                  label: gt`Undo`,
+                  onPress: () => {
+                    void notice.undo();
+                  },
+                }}
+                dismissMode="swipe"
+                onDismiss={() => {
+                  // A newer action can replace the notice while the swipe is animating out.
+                  if (readThreadUndoNotice() === notice) dismissThreadUndoNotice();
+                }}
+              />
+            )}
+          </View>
+          <View
+            pointerEvents="box-none"
+            onLayout={(event) => {
+              sectionsHeight.current = event.nativeEvent.layout.height;
+              reportClearance();
+            }}
+          >
+            {keyboardHeight === 0 ? props.sections : null}
+          </View>
+        </>
       )}
     </View>
   );
