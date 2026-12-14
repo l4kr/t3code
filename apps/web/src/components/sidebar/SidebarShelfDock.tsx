@@ -11,23 +11,41 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Toggle } from "../ui/toggle";
 import { SidebarShelfCount, type SidebarShelfSplit } from "./SidebarListMarkers";
 
-function ShelfDockCard(props: { className: string; children: ReactNode }) {
+function ShelfDockCard(props: {
+  className: string;
+  tabs?: ReactNode;
+  tabsAt?: "top" | "bottom";
+  children: ReactNode;
+}) {
+  const tabs = props.tabs ? <div className="shrink-0 p-1">{props.tabs}</div> : null;
   return (
     <div
       ref={attachSidebarTree}
       data-testid="shelf-dock"
       className={cn("flex min-h-0 flex-col overflow-hidden", props.className)}
     >
-      <ScrollArea scrollFade className="max-h-[inherit] min-h-0">
-        <div className="p-1">{props.children}</div>
-      </ScrollArea>
+      {props.tabsAt === "top" ? tabs : null}
+      {props.children ? (
+        <ScrollArea scrollFade className="max-h-[inherit] min-h-0 flex-1">
+          <div className={cn("p-1", tabs && (props.tabsAt === "top" ? "pt-0" : "pb-0"))}>
+            {props.children}
+          </div>
+        </ScrollArea>
+      ) : null}
+      {props.tabsAt === "top" ? null : tabs}
     </div>
   );
 }
 
-export function SidebarShelfDock(props: { host: HTMLElement; children: ReactNode }) {
+export function SidebarShelfDock(props: {
+  host: HTMLElement;
+  tabs?: ReactNode;
+  children: ReactNode;
+}) {
   return createPortal(
-    <ShelfDockCard className="dropdown-glass isolate rounded-2xl">{props.children}</ShelfDockCard>,
+    <ShelfDockCard className="dropdown-glass isolate rounded-2xl" tabs={props.tabs}>
+      {props.children}
+    </ShelfDockCard>,
     props.host,
   );
 }
@@ -36,6 +54,7 @@ export function SidebarShelfDockButton(props: {
   host: HTMLElement;
   workingCount: number;
   routeThreadKey: string | null;
+  tabs?: ReactNode;
   children: ReactNode;
 }) {
   const gt = useGT();
@@ -74,7 +93,11 @@ export function SidebarShelfDockButton(props: {
         padding="none"
         className="w-(--thread-details-panel-width)"
       >
-        <ShelfDockCard className="max-h-[min(36rem,calc(var(--available-height)-1rem))]">
+        <ShelfDockCard
+          className="max-h-[min(36rem,calc(var(--available-height)-1rem))]"
+          tabs={props.tabs}
+          tabsAt="top"
+        >
           {props.children}
         </ShelfDockCard>
       </PopoverPopup>
@@ -105,5 +128,49 @@ export function SidebarShelfDockSection(props: {
       </CollapsibleSectionHeader>
       {props.expanded ? <ul className="flex flex-col gap-px pb-1">{props.children}</ul> : null}
     </section>
+  );
+}
+
+export type SidebarDockShelf = "working" | "pull-request" | "snoozed" | "settled";
+
+export function SidebarShelfDockTabs(props: {
+  shelves: ReadonlyArray<{
+    shelf: SidebarDockShelf;
+    label: string;
+    count: number;
+    expanded: boolean;
+  }>;
+  onToggle: (shelf: SidebarDockShelf) => void;
+}) {
+  return (
+    <div className="flex min-w-0 gap-0.5">
+      {props.shelves.map((shelf) => (
+        <button
+          key={shelf.shelf}
+          type="button"
+          aria-expanded={shelf.expanded}
+          data-sidebar-row={`shelf:${shelf.shelf}`}
+          data-testid={`sidebar-${shelf.shelf}-shelf-toggle`}
+          onClick={() => props.onToggle(shelf.shelf)}
+          className={cn(
+            "flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+            shelf.expanded
+              ? "bg-sidebar-row-hover text-sidebar-foreground"
+              : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+          )}
+        >
+          <span className="truncate">{shelf.label}</span>
+          <span className="font-normal tabular-nums opacity-70">{shelf.count}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function SidebarShelfDockList(props: { label: string; children: ReactNode }) {
+  return (
+    <ul aria-label={props.label} className="flex flex-col gap-px">
+      {props.children}
+    </ul>
   );
 }

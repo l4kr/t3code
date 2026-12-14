@@ -287,7 +287,10 @@ import { useShelfDockStore } from "../shelfDockStore";
 import {
   SidebarShelfDock,
   SidebarShelfDockButton,
+  SidebarShelfDockList,
   SidebarShelfDockSection,
+  SidebarShelfDockTabs,
+  type SidebarDockShelf,
 } from "./sidebar/SidebarShelfDock";
 import {
   SidebarListThreadRow,
@@ -492,6 +495,8 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  // The boring dock opens one shelf at a time; Snoozed wins when the user left both open.
+  readonly exclusiveShelves: boolean;
 }) {
   const {
     projectScopeKey,
@@ -505,6 +510,7 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
+    exclusiveShelves,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
@@ -573,13 +579,16 @@ function useSidebarThreads(input: {
     snoozedThreads,
     settledThreads,
   } = partition;
+  const settledOpen =
+    settledShelfExpanded &&
+    !(exclusiveShelves && snoozedShelfExpanded && snoozedThreads.length > 0);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
       environmentIds: [...serverConfigs.keys()],
       scopedProjectKeys,
     }),
-    expanded: settledShelfExpanded,
+    expanded: settledOpen,
     visibleCount: settledVisibleCount,
   });
   const shelves = deriveThreadListShelves({
@@ -590,7 +599,7 @@ function useSidebarThreads(input: {
     workingShelfExpanded,
     pullRequestShelfExpanded,
     snoozedShelfExpanded,
-    settledShelfExpanded,
+    settledShelfExpanded: settledOpen,
     workingRouteThreadKey: routeRowThreadKey,
     parkedRouteThreadKey: shelfRouteThreadKey,
     settledLimit: settledVisibleCount,
@@ -677,7 +686,7 @@ function useSidebarThreads(input: {
         scopeKey: current.scopeKey,
         count: current.count + THREAD_LIST_SETTLED_PAGE_COUNT,
       })),
-    settledShelfExpanded,
+    settledShelfExpanded: settledOpen,
     toggleSettledShelf: () => setSettledShelfExpanded((value) => !value),
     snoozedShelfExpanded,
     toggleSnoozedShelf: () => setSnoozedShelfExpanded((value) => !value),
@@ -685,6 +694,10 @@ function useSidebarThreads(input: {
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
     pullRequestShelfExpanded,
     togglePullRequestShelf: () => setPullRequestShelfExpanded((value) => !value),
+    openOnlyDockShelf: (shelf: SidebarDockShelf | null) => {
+      setSnoozedShelfExpanded(shelf === "snoozed");
+      setSettledShelfExpanded(shelf === "settled");
+    },
     projectFolders,
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
@@ -1381,6 +1394,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const shelfDock = useShelfDockStore((state) => state.host);
+  const shelfDockButton = useShelfDockStore((state) => state.button);
+  const shelvesDocked = shelfDock !== null || shelfDockButton !== null;
   const {
     pinnedThreads,
     draggableThreadKeys,
@@ -1405,6 +1421,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleWorkingShelf,
     pullRequestShelfExpanded,
     togglePullRequestShelf,
+    openOnlyDockShelf,
     projectFolders,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
@@ -1439,11 +1456,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    exclusiveShelves: boringSidebarEnabled && shelvesDocked,
   });
   publishSidebarOrder({ orderedThreadKeys: allOrderedThreadKeys, threadByKey, sectionByThreadKey });
-  const shelfDock = useShelfDockStore((state) => state.host);
-  const shelfDockButton = useShelfDockStore((state) => state.button);
-  const shelvesDocked = shelfDock !== null || shelfDockButton !== null;
   const sidebarSettledThreads = shelvesDocked ? EMPTY_THREADS : renderedSettledThreads;
 
   const setThreadGroups = useSetThreadGroups();
@@ -3801,7 +3816,45 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
   };
 
-  const shelfDockSections = shelvesDocked ? (
+  const boringDockShelves = boringSidebarEnabled
+    ? [
+        {
+          shelf: "snoozed" as const,
+          label: gt({ context: "sidebar section" })`Snoozed`,
+          count: snoozedThreads.length,
+          expanded: snoozedShelfExpanded,
+          threads: snoozedThreads,
+          tail: null,
+        },
+        {
+          shelf: "settled" as const,
+          label: gt({ context: "sidebar section" })`Settled`,
+          count: settledCount,
+          expanded: settledShelfExpanded,
+          threads: renderedSettledThreads,
+          tail: showMoreSettledRow,
+        },
+      ].filter((shelf) => shelf.count > 0)
+    : null;
+  const openBoringDockShelf = boringDockShelves?.find((shelf) => shelf.expanded) ?? null;
+  const shelfDockTabs =
+    shelvesDocked && boringDockShelves !== null ? (
+      <SidebarShelfDockTabs
+        shelves={boringDockShelves.map((shelf) => ({
+          ...shelf,
+          expanded: shelf === openBoringDockShelf,
+        }))}
+        onToggle={(shelf) => openOnlyDockShelf(openBoringDockShelf?.shelf === shelf ? null : shelf)}
+      />
+    ) : undefined;
+  const shelfDockSections = !shelvesDocked ? null : boringDockShelves !== null ? (
+    openBoringDockShelf === null ? null : (
+      <SidebarShelfDockList label={openBoringDockShelf.label}>
+        {renderShelfDockRows(openBoringDockShelf.threads, openBoringDockShelf.shelf)}
+        {openBoringDockShelf.tail}
+      </SidebarShelfDockList>
+    )
+  ) : (
     <>
       {workingThreads.length > 0 ? (
         <SidebarShelfDockSection
@@ -3850,7 +3903,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarShelfDockSection>
       ) : null}
     </>
-  ) : null;
+  );
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
@@ -4306,12 +4359,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       workingThreads.length + pullRequestThreads.length + snoozedThreads.length + settledCount >
         0 ? (
         shelfDock !== null ? (
-          <SidebarShelfDock host={shelfDock}>{shelfDockSections}</SidebarShelfDock>
+          <SidebarShelfDock host={shelfDock} tabs={shelfDockTabs}>
+            {shelfDockSections}
+          </SidebarShelfDock>
         ) : shelfDockButton !== null ? (
           <SidebarShelfDockButton
             host={shelfDockButton}
             workingCount={workingThreads.length}
             routeThreadKey={routeThreadKey}
+            tabs={shelfDockTabs}
           >
             {shelfDockSections}
           </SidebarShelfDockButton>

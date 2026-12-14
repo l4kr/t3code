@@ -666,16 +666,24 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
     );
     const home = yield* canonical(homeDirectory);
     const t3Base = yield* canonical(config.baseDir);
-    const t3State = yield* canonical(config.stateDir);
-    return {
+    const processes = yield* probe.processCwds;
+    const protections = makeProtections(keys, {
       home,
       t3Base,
-      t3State,
+      t3State: yield* canonical(config.stateDir),
       projectRoots,
       activeWorktrees,
       threadWorktrees,
       keepRules,
+      processCwds: processes ?? [],
+    });
+    return {
+      protections,
+      home,
+      t3Base,
+      projectRoots,
       settings,
+      processesKnown: processes !== null,
       ownersKnown:
         Option.isSome(knownProjectRoots) &&
         Option.isSome(knownThreads) &&
@@ -683,61 +691,19 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
     };
   });
 
-  const enclosingCheckout = Effect.fn("StorageMap.enclosingCheckout")(function* (folder: string) {
-    let current = folder;
-    while (true) {
-      if (yield* fs.exists(path.join(current, ".git")).pipe(Effect.orElseSucceed(() => false)))
-        return current;
-      const parent = path.dirname(current);
-      if (parent === current) return null;
-      current = parent;
-    }
-  });
-
-  const gitIgnoredBatch = Effect.fn("StorageMap.gitIgnoredBatch")(function* (
-    targets: ReadonlyArray<string>,
-  ): Effect.fn.Return<ReadonlySet<string>> {
-    const byRepo = new Map<string, Array<string>>();
-    const repoByDir = new Map<string, string | null>();
-    for (const target of targets) {
-      const dir = path.dirname(target);
-      let repo = repoByDir.get(dir);
-      if (repo === undefined) {
-        repo = yield* enclosingCheckout(dir);
-        repoByDir.set(dir, repo);
-      }
-      if (repo === null) continue;
-      const group = byRepo.get(repo);
-      if (group) group.push(target);
-      else byRepo.set(repo, [target]);
-    }
-
-    const ignored = new Set<string>();
-    for (const [repo, group] of byRepo) {
-      const targetByRel = new Map(
-        group.map((target) => {
-          const rel = path.relative(repo, target);
-          return [isWindows ? rel.replaceAll("\\", "/") : rel, target] as const;
-        }),
-      );
-      const result = yield* git
-        .execute({
-          operation: "StorageMap.checkIgnore",
-          cwd: repo,
-          args: ["check-ignore", "--stdin", "-z"],
-          stdin: `${[...targetByRel.keys()].join("\0")}\0`,
-          allowNonZeroExit: true,
-          timeoutMs: 10_000,
-        })
-        .pipe(Effect.orElseSucceed(() => null));
-      if (result === null || result.exitCode !== 0) continue;
-      for (const entry of result.stdout.split("\0")) {
-        const target = targetByRel.get(entry);
-        if (target !== undefined) ignored.add(target);
-      }
-    }
-    return ignored;
-  });
+  const gitIgnored = Effect.fn("StorageMap.gitIgnored")(
+    function* (target: string) {
+      const result = yield* git.execute({
+        operation: "StorageMap.checkIgnore",
+        cwd: path.dirname(target),
+        args: ["check-ignore", "-q", "--", path.basename(target)],
+        allowNonZeroExit: true,
+        timeoutMs: 10_000,
+      });
+      return result.exitCode === 0;
+    },
+    Effect.orElseSucceed(() => false),
+  );
 
   const gitText = (cwd: string, args: ReadonlyArray<string>) =>
     git
@@ -787,20 +753,26 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
     return null;
   });
 
-  const insideCheckout = (folder: string) =>
-    enclosingCheckout(folder).pipe(Effect.map((repo) => repo !== null));
+  const insideCheckout = Effect.fn("StorageMap.insideCheckout")(function* (folder: string) {
+    let current = folder;
+    while (true) {
+      if (yield* fs.exists(path.join(current, ".git")).pipe(Effect.orElseSucceed(() => false)))
+        return true;
+      const parent = path.dirname(current);
+      if (parent === current) return false;
+      current = parent;
+    }
+  });
 
   const evaluateRule = Effect.fn("StorageMap.evaluateRule")(function* (
     rule: StorageFolderRule,
     context: {
+      readonly protections: ProtectedReason;
       readonly home: string;
       readonly t3Base: string;
-      readonly t3State: string;
       readonly projectRoots: ReadonlyArray<string>;
-      readonly activeWorktrees: ReadonlyArray<string>;
-      readonly threadWorktrees: ReadonlyArray<string>;
-      readonly keepRules: ReadonlyArray<string>;
       readonly settings: ServerSettings;
+      readonly processesKnown: boolean;
       readonly ownersKnown: boolean;
     },
     now: number,
@@ -833,22 +805,11 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
         plan: { removals: [], skipped: [], wouldRun: true },
         folder: real,
       };
-    const processes = yield* probe.processCwds;
-    if (processes === null) return blocked("Couldn't check which folders programs are using");
+    if (!context.processesKnown) return blocked("Couldn't check which folders programs are using");
     if (!context.ownersKnown)
       return blocked("Couldn't check which folders threads and projects use");
     if (rule.action !== "trim" && (yield* insideCheckout(real)))
       return blocked("This folder is inside a git checkout");
-    const protections = makeProtections(keys, {
-      home: context.home,
-      t3Base: context.t3Base,
-      t3State: context.t3State,
-      projectRoots: context.projectRoots,
-      activeWorktrees: context.activeWorktrees,
-      threadWorktrees: context.threadWorktrees,
-      keepRules: context.keepRules,
-      processCwds: processes,
-    });
     const volume = yield* probe.locate(real);
     const space = volume === null ? null : yield* probe.space(volume.mountPath);
     const spaceLow =
@@ -870,24 +831,25 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
     let items: FolderRuleItem[];
     if (trim) {
       const cutoff = now - (rule.days ?? DEFAULT_TRIM_DAYS) * 86_400_000;
-      const toCheck: Array<string> = [];
+      let checks = 0;
+      items = [];
       for (const marker of scanned.markers) {
         const idle = marker.modifiedAt !== null && marker.modifiedAt < cutoff;
-        const alreadyQualified = marker.cacheDirTag || marker.name === "node_modules";
-        if (!alreadyQualified && idle && toCheck.length < GIT_IGNORE_CHECK_LIMIT) {
-          toCheck.push(marker.path);
+        let qualified = marker.cacheDirTag || marker.name === "node_modules";
+        if (!qualified && idle && checks < GIT_IGNORE_CHECK_LIMIT) {
+          checks++;
+          qualified = yield* gitIgnored(marker.path);
         }
+        items.push({
+          path: marker.path,
+          bytes: marker.bytes,
+          items: marker.items,
+          modifiedAt: marker.modifiedAt,
+          symlink: false,
+          otherDevice: false,
+          qualified,
+        });
       }
-      const ignored = yield* gitIgnoredBatch(toCheck);
-      items = scanned.markers.map((marker) => ({
-        path: marker.path,
-        bytes: marker.bytes,
-        items: marker.items,
-        modifiedAt: marker.modifiedAt,
-        symlink: false,
-        otherDevice: false,
-        qualified: marker.cacheDirTag || marker.name === "node_modules" || ignored.has(marker.path),
-      }));
     } else {
       items = (scanned.root.children ?? [])
         .filter((child) => child.kind !== "rest")
@@ -904,7 +866,7 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
     const checked = new Map<string, string | null>();
     const repoReasons = new Map<string, string | null>();
     const protectedReason: ProtectedReason = (item) =>
-      protections(item) ?? checked.get(item.path) ?? null;
+      context.protections(item) ?? checked.get(item.path) ?? null;
     let plan: FolderRulePlan;
     while (true) {
       plan = planFolderRule({

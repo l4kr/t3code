@@ -39,7 +39,6 @@ export function parseShipConfig(raw: string): ParsedShipConfig | null {
 export function isRelevantProjectReleaseRefPath(relativePath: string): boolean {
   const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
   if (normalized.length === 0) return true;
-  if (normalized.endsWith(".lock")) return false;
   const firstSegment = normalized.split("/")[0] ?? "";
   return RELEVANT_REF_ROOTS.has(firstSegment);
 }

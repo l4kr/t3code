@@ -1426,6 +1426,85 @@ describe("sidebar thread card layout", () => {
     await expect.element(screen.getByText(settled.title, { exact: true })).toBeVisible();
   });
 
+  it("boring dock opens one shelf at a time from a row of tabs, in one-line rows", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const proj = project("t3code");
+    const snoozed = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-boring-snoozed"),
+      projectId: proj.id,
+      title: "Boring snoozed thread",
+      snoozedUntil: "2999-01-01T00:00:00.000Z",
+    });
+    const settled = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-boring-settled"),
+      projectId: proj.id,
+      title: "Boring settled thread",
+      settledOverride: "settled",
+      settledAt: "2026-01-01T00:00:00.000Z",
+    });
+    for (const shelf of ["working", "pull-request", "snoozed", "settled"]) {
+      localStorage.removeItem(`t3code:sidebar:${shelf}-expanded`);
+    }
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([snoozed, settled]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          proj.environmentId,
+          { environment: { capabilities: {} } } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    stack.defer(() => vi.mocked(useServerConfigs).mockReset());
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    stack.defer(() => host.remove());
+    stack.defer(() => useShelfDockStore.setState({ host: null, height: 0 }));
+    useShelfDockStore.setState({ host, height: 0 });
+
+    await using _screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+    const dock = page.elementLocator(host);
+    const snoozedTab = dock.getByRole("button", { name: /^Snoozed\s*1$/ });
+    const settledTab = dock.getByRole("button", { name: /^Settled\s*1$/ });
+    await expect.element(snoozedTab).toHaveAttribute("aria-expanded", "false");
+    expect(host.textContent).not.toContain(snoozed.title);
+
+    await userEvent.click(snoozedTab);
+    await expect.element(dock.getByText(snoozed.title, { exact: true })).toBeVisible();
+    expect(host.querySelector('[data-testid="sidebar-row-card"]')).toBeNull();
+
+    await userEvent.click(settledTab);
+    await expect.element(dock.getByText(settled.title, { exact: true })).toBeVisible();
+    await expect.element(snoozedTab).toHaveAttribute("aria-expanded", "false");
+    expect(host.textContent).not.toContain(snoozed.title);
+
+    await userEvent.click(settledTab);
+    await expect.element(settledTab).toHaveAttribute("aria-expanded", "false");
+    expect(host.textContent).not.toContain(settled.title);
+  });
+
   it("keeps a chosen project scope while the open thread waits in the closed shelves popover", async () => {
     await using _viewport = await useDesktopViewport();
     using stack = new DisposableStack();

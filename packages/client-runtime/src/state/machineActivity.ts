@@ -25,7 +25,7 @@ import {
   squashAtomCommandFailure,
 } from "./runtime.ts";
 
-const MACHINE_ACTIVITY_REFRESH_MS = 10_000;
+const MACHINE_ACTIVITY_REFRESH_MS = 5_000;
 const THREAD_ATOM_IDLE_TTL_MS = 5 * 60_000;
 const MiB = 1024 * 1024;
 const GiB = 1024 ** 3;

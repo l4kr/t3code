@@ -1,19 +1,9 @@
-import type {
-  ResourceMonitorProcessTableEntry,
-  ResourceTelemetryProcess,
-} from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Effect from "effect/Effect";
-import * as TestClock from "effect/testing/TestClock";
 
-import * as ProcessRunner from "../processRunner.ts";
-import { NativeTelemetryClient } from "../resourceTelemetry/NativeTelemetryClient.ts";
 import {
   cpuPercentSince,
   deviceUsage,
   findDevices,
-  makeDeviceProcessReader,
   parsePsTable,
   parseWindowsProcessTable,
 } from "./deviceProcesses.ts";
@@ -107,107 +97,4 @@ describe("cpuPercentSince", () => {
     expect(cpuPercentSince(undefined, 1_500, 1_000)).toBeUndefined();
     expect(cpuPercentSince(2_000, 1_000, 1_000)).toBeUndefined();
   });
-});
-
-describe("makeDeviceProcessReader on win32", () => {
-  const ok = (stdout: string) =>
-    Effect.succeed({
-      stdout,
-      stderr: "",
-      code: 0 as never,
-      timedOut: false,
-      stdoutTruncated: false,
-      stderrTruncated: false,
-      stdoutInvalidUtf8: false,
-      stderrInvalidUtf8: false,
-    });
-
-  it.effect("avoids repeated PowerShell launches for tracked and external Windows emulators", () =>
-    Effect.gen(function* () {
-      const idle = [{ pid: 4, ppid: 0, name: "System" }];
-      let table: ReadonlyArray<ResourceMonitorProcessTableEntry> = idle;
-      const calls: Array<string> = [];
-      let externalCpuMs = 10_000;
-
-      const read = yield* makeDeviceProcessReader().pipe(
-        Effect.provideService(NativeTelemetryClient, {
-          processTable: Effect.sync(() => table),
-        } as unknown as NativeTelemetryClient["Service"]),
-        Effect.provideService(ProcessRunner.ProcessRunner, {
-          run: (input) => {
-            const script = input.args.at(-1) ?? "";
-            calls.push(`${input.command}:${script}`);
-            if (script.includes("Get-CimInstance")) {
-              return ok(
-                '7000\t6000\t10000\t2147483648\t"C:\\Sdk\\qemu-system-x86_64.exe" -avd Pixel_8_API_35\r\n',
-              );
-            }
-            if (script.includes("GetProcessById")) {
-              externalCpuMs += 15_000;
-              return ok(`7000\t${externalCpuMs}\t2684354560\r\n`);
-            }
-            return ok("");
-          },
-        }),
-        Effect.provideService(HostProcess.Platform, "win32"),
-        Effect.provideService(HostProcess.Environment, {}),
-      );
-
-      expect(yield* read()).toEqual([]);
-      expect(calls).toHaveLength(0);
-
-      table = [{ pid: 7000, ppid: 6000, name: "qemu-system-x86_64.exe" }];
-      const trackedTelemetry = [
-        {
-          identity: { pid: 7000, startTimeMs: 1_000 },
-          ppid: 6000,
-          name: "qemu-system-x86_64.exe",
-          command: "qemu-system-x86_64.exe",
-          cpuPercent: 42,
-          cpuTimeMs: 12_000,
-          residentBytes: 2_000_000_000,
-        },
-      ] as unknown as ReadonlyArray<ResourceTelemetryProcess>;
-
-      const firstTracked = yield* read({ telemetryProcesses: trackedTelemetry });
-      expect(findDevices(firstTracked)).toEqual([
-        { platform: "android", id: "Pixel_8_API_35", pid: 7000 },
-      ]);
-      expect(calls).toHaveLength(1);
-
-      yield* TestClock.adjust("60 seconds");
-      const secondTracked = yield* read({ telemetryProcesses: trackedTelemetry });
-      expect(secondTracked[0]?.cpuPercent).toBe(42);
-      expect(secondTracked[0]?.memoryBytes).toBe(2_000_000_000);
-      expect(calls).toHaveLength(1);
-
-      const queueOnly = yield* read({ includeUsage: false });
-      expect(findDevices(queueOnly)).toEqual([
-        { platform: "android", id: "Pixel_8_API_35", pid: 7000 },
-      ]);
-      expect(calls).toHaveLength(2);
-
-      table = idle;
-      expect(yield* read()).toEqual([]);
-      expect(calls).toHaveLength(2);
-
-      table = [{ pid: 7000, ppid: 6000, name: "qemu-system-x86_64.exe" }];
-      const firstExternal = yield* read();
-      expect(findDevices(firstExternal)).toEqual([
-        { platform: "android", id: "Pixel_8_API_35", pid: 7000 },
-      ]);
-      expect(calls).toHaveLength(3);
-
-      yield* TestClock.adjust("10 seconds");
-      yield* read();
-      expect(calls).toHaveLength(3);
-
-      yield* TestClock.adjust("20 seconds");
-      const refreshedExternal = yield* read();
-      expect(calls).toHaveLength(4);
-      expect(calls[3]).toContain("GetProcessById");
-      expect(refreshedExternal[0]?.cpuPercent).toBeCloseTo(50);
-      expect(refreshedExternal[0]?.memoryBytes).toBe(2684354560);
-    }),
-  );
 });

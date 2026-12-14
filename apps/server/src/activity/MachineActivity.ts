@@ -34,7 +34,6 @@ import {
 } from "./deviceProcesses.ts";
 import {
   buildThreadActivity,
-  nvidiaSmiReportsComputeMemory,
   parseNvidiaSmiComputeApps,
   parseNvidiaSmiGpu,
   parseProcEnvironThreadId,
@@ -48,10 +47,10 @@ export { processName } from "./threadActivity.ts";
 
 const TOP_PROCESSES = 5;
 const SNAPSHOT_CACHE_TTL = "2 seconds";
-const GPU_REFRESH_INTERVAL_MS = 30_000;
+const GPU_REFRESH_INTERVAL_MS = 10_000;
 const GPU_TRANSIENT_BACKOFF_MS = 60_000;
 const GPU_MISSING_BACKOFF_MS = 600_000;
-const GPU_STALE_MS = 90_000;
+const GPU_STALE_MS = 30_000;
 const MAX_ENV_PROBES_PER_SAMPLE = 32;
 const ENV_NEGATIVE_CACHE_TTL_MS = 15_000;
 
@@ -110,9 +109,7 @@ export const make = Effect.gen(function* () {
   );
   const gpuState = yield* Ref.make<GpuCacheState>(INITIAL_GPU_STATE);
 
-  const readDeviceRows = yield* makeDeviceProcessReader();
-  const readRows = (options?: Parameters<typeof readDeviceRows>[0]) =>
-    readDeviceRows(options).pipe(Effect.orElseSucceed(() => []));
+  const readRows = (yield* makeDeviceProcessReader()).pipe(Effect.orElseSucceed(() => []));
   const queue = Option.getOrUndefined(yield* Effect.serviceOption(MachineQueue.MachineQueue));
 
   const deviceNames = devices.state.pipe(
@@ -144,10 +141,8 @@ export const make = Effect.gen(function* () {
     return name;
   });
 
-  const readDevices = Effect.fn("MachineActivity.readDevices")(function* (
-    telemetryProcesses: ReadonlyArray<ResourceTelemetryProcess>,
-  ) {
-    const rows = yield* readRows({ telemetryProcesses });
+  const readDevices = Effect.gen(function* () {
+    const rows = yield* readRows;
     const now = yield* Clock.currentTimeMillis;
     const previous = yield* Ref.get(lastLook);
     const elapsedMs = previous.at === 0 ? 0 : now - previous.at;
@@ -175,9 +170,7 @@ export const make = Effect.gen(function* () {
     });
     yield* Ref.set(lastLook, {
       at: now,
-      cpuTimeMs: new Map(
-        rows.flatMap((row) => (row.cpuTimeMs > 0 ? [[row.pid, row.cpuTimeMs] as const] : [])),
-      ),
+      cpuTimeMs: new Map(rows.map((row) => [row.pid, row.cpuTimeMs])),
     });
     return found;
   });
@@ -195,7 +188,7 @@ export const make = Effect.gen(function* () {
       .run({
         command: "nvidia-smi",
         args: [
-          "--query-gpu=utilization.gpu,memory.used,memory.total,driver_model.current",
+          "--query-gpu=utilization.gpu,memory.used,memory.total",
           "--format=csv,noheader,nounits",
         ],
         timeout: "1500 millis",
@@ -220,18 +213,14 @@ export const make = Effect.gen(function* () {
       return;
     }
     const parsedGpu = parseNvidiaSmiGpu(gpuQuery.success.stdout);
-    const shouldQueryComputeApps =
-      parsedGpu !== null && nvidiaSmiReportsComputeMemory(gpuQuery.success.stdout);
-    const appsQuery = shouldQueryComputeApps
-      ? yield* runner
-          .run({
-            command: "nvidia-smi",
-            args: ["--query-compute-apps=pid,used_gpu_memory", "--format=csv,noheader,nounits"],
-            timeout: "1500 millis",
-            maxOutputBytes: 256 * 1024,
-          })
-          .pipe(Effect.option)
-      : Option.none();
+    const appsQuery = yield* runner
+      .run({
+        command: "nvidia-smi",
+        args: ["--query-compute-apps=pid,used_gpu_memory", "--format=csv,noheader,nounits"],
+        timeout: "1500 millis",
+        maxOutputBytes: 256 * 1024,
+      })
+      .pipe(Effect.option);
     const byPid =
       appsQuery._tag === "Some" && appsQuery.value.code === 0
         ? parseNvidiaSmiComputeApps(appsQuery.value.stdout)
@@ -357,10 +346,11 @@ export const make = Effect.gen(function* () {
 
   const computeSnapshot: Effect.Effect<MachineActivitySnapshot> = Effect.gen(function* () {
     yield* maybeRefreshGpu;
-    const [tree, resources, pressure] = yield* Effect.all(
+    const [tree, resources, found, pressure] = yield* Effect.all(
       [
         telemetry.refresh.pipe(Effect.catch(() => telemetry.latest)),
         hostResources.read,
+        readDevices,
         Effect.sync(() => hostResources.latestPressure).pipe(
           Effect.flatMap((effect) => effect ?? Effect.undefined),
           Effect.catchDefect(() => Effect.undefined),
@@ -368,7 +358,6 @@ export const make = Effect.gen(function* () {
       ],
       { concurrency: "unbounded" },
     );
-    const found = yield* readDevices(tree.processes);
     const now = yield* Clock.currentTimeMillis;
     const devicePids = new Set(found.flatMap(({ pids }) => [...pids]));
     const t3Processes = tree.processes.filter((process) => !devicePids.has(process.identity.pid));
@@ -465,7 +454,7 @@ export const make = Effect.gen(function* () {
   const stopDevice: MachineActivity["Service"]["stopDevice"] = Effect.fn(
     "MachineActivity.stopDevice",
   )(function* (input) {
-    const running = findDevices(yield* readRows({ includeUsage: false })).find(
+    const running = findDevices(yield* readRows).find(
       (device) =>
         device.pid === input.pid && device.platform === input.platform && device.id === input.id,
     );
