@@ -147,43 +147,44 @@ here must appear there. In detail:
   are reached by direct pairing, environment links, SSH and Tailscale; guest links use a machine's
   own HTTPS address. Saved state from older versions still loads, and routes that only went through
   the relay are dropped. Directories the fork removed are listed in `fork/fork-owned.txt` with a
-  trailing `/`, so upstream's edits and new files there stay out without a Claude call, and
+  trailing `/`, so upstream's edits and new files there stay out on their own, and
   `fork/guard.mjs` fails a release on any Clerk dependency or mount, or a Clerk or relay host in the
   built bundle.
 
 ## Releases
 
-Everything runs on GitHub in `.github/workflows/mirror-release.yml`. Pushing to `main` does not
-release anything; merging a branch to `main` is only a merge. The hourly run releases only when
-upstream has a new stable version, merging it into `main` first as `<upstream version>-l4kr.1`.
-Fork changes on `main` ship with `./release.sh` at the repo root (run by the ship skill). It starts
-the workflow by hand (`workflow_dispatch`), which releases `main` as the next
-`<upstream version>-l4kr.<n>` when `main` changed since the last release; the script follows the
-run and prints the release link. `./release.sh --dry-run` prints the release `main` would get
-without changing anything. Versions come from `fork/release-version.mjs`: `v0.1.12-l4kr.1`,
-`v0.1.12-l4kr.2` for a fork change, `v0.1.13-l4kr.1` for the next upstream version. Installed apps
-and `t3 update` take each one, since T3 reads the suffix as the stable channel; macOS keeps
-upstream's numeric bundle version. Each step runs only if the one before could not finish:
+Upstream versions are merged into `main` by hand; nothing merges or releases on a schedule.
+`bash fork/sync.sh merge` merges upstream's `main`, or a release with
+`UPSTREAM_REF=refs/tags/<tag>`, into the current branch with no tokens:
 
-1. **Rules, no tokens.** `fork/sync.sh merge` merges the upstream version's tag into `main`.
-   Upstream's workflows are parked, unchanged, in `fork/upstream-workflows/` so they never run here;
-   git's rename detection carries upstream's edits into them and new ones are moved there. In the
-   files listed in `fork/fork-owned.txt` (the telemetry cuts and their tests), the fork's side of each
-   conflicting hunk wins and upstream's other hunks stay; under its directories ending in `/`, which
-   the fork removed, every file upstream edits or adds is removed again. A conflict where both sides only added
-   lines at the same spot keeps both (`fork/resolve-additive-conflicts.sh`).
-2. **Claude**, for conflicts the rules leave. It gets `fork/claude-merge.md` and this file, edits the
-   working tree, and stages; the script refuses its result if anything is unmerged or still has
-   conflict markers, and then nothing is pushed.
-3. **Verify, no tokens.** `fork/sync.sh verify` runs `fork/verify.sh`: it typechecks every package
-   the fork changes, runs the tests of fork-changed files and `fork/tests/`, builds the server, web
-   client and desktop main process, and runs `fork/guard.mjs`. The guard fails on a known telemetry
-   SDK or any `@clerk/*` package in a shipped package's dependencies, a `<ClerkProvider>` or Swift
+- Upstream's workflows are parked, unchanged, in `fork/upstream-workflows/` so they never run here;
+  git's rename detection carries upstream's edits into them and new ones are moved there.
+- In the files listed in `fork/fork-owned.txt` (the telemetry cuts and their tests), the fork's side
+  of each conflicting hunk wins and upstream's other hunks stay; under its directories ending in
+  `/`, which the fork removed, every file upstream edits or adds is removed again.
+- A conflict where both sides only added lines at the same spot keeps both
+  (`fork/resolve-additive-conflicts.sh`).
+- Any other conflict leaves the merge open with the files listed. Resolve them following
+  `fork/merge-rules.md`, then `git commit --no-edit` keeps the message listing what the rules settled.
+
+Releases run on GitHub in `.github/workflows/mirror-release.yml`, started only by `./release.sh` at
+the repo root (run by the ship skill). Pushing or merging to `main` does not release anything. The
+script starts the workflow by hand (`workflow_dispatch`), which releases `main` as the next
+`<upstream version>-l4kr.<n>` when `main` changed since the last release, where the upstream version
+is the newest upstream stable release `main` has merged; the script follows the run and prints the
+release link. `./release.sh --dry-run` prints the release `main` would get without changing
+anything. Versions come from `fork/release-version.mjs`: `v0.1.12-l4kr.1`, `v0.1.12-l4kr.2` for a
+fork change, `v0.1.13-l4kr.1` once `main` has merged the next upstream version. Installed apps and
+`t3 update` take each one, since T3 reads the suffix as the stable channel; macOS keeps upstream's
+numeric bundle version.
+
+1. **Verify.** `bash fork/sync.sh verify` runs `fork/verify.sh`: it typechecks every package the fork
+   changes, runs the tests of fork-changed files and `fork/tests/`, builds the server, web client and
+   desktop main process, and runs `fork/guard.mjs`. The guard fails on a known telemetry SDK or any
+   `@clerk/*` package in a shipped package's dependencies, a `<ClerkProvider>` or Swift
    `Clerk.configure` in shipped source, or a telemetry endpoint, exporter, Clerk frontend or T3
-   Connect relay host in the built bundle. If verification fails, Claude gets
-   its output once and its fix is folded into the merge commit; if it still fails, nothing is pushed
-   or released.
-4. **Ship.** `main` is pushed and its build is released:
+   Connect relay host in the built bundle. If verification fails, nothing is released.
+2. **Ship.** `main`'s build is released:
    - **windows**: repacks upstream's installer (`fork/repack-windows.mjs`) with the fork's server
      and desktop main process, smooth scrolling off and the updater pointed at this repo.
    - **macos** (arm64 and x64): repacks upstream's app (`fork/repack-macos.mjs`) the same way,
@@ -198,21 +199,14 @@ upstream's numeric bundle version. Each step runs only if the one before could n
      commits since the last release (none from upstream, the bot or release tooling), then
      upstream's notes (or that upstream is unchanged), then the README's list of differences.
 
-The merge commit body and run summary list each file each step settled. A failed run leaves `main`
-and the last release as they were, and GitHub emails the failure.
+A failed run leaves the last release as it was, and GitHub emails the failure.
 
 - The server and web client build with the config read from upstream's own build
   (`fork/upstream-client-env.mjs`; telemetry, Clerk and relay settings are left out). The desktop main process
   (`apps/desktop/dist-electron`) is built from fork source and swapped in (`fork/desktop-dist.mjs`);
   Electron and native parts stay upstream's builds. The swap fails loudly if the fork's build lacks
   an entry upstream ships or loads a module the app doesn't ship.
-- Claude uses the `CLAUDE_CODE_OAUTH_TOKEN` secret (`claude setup-token`, uses a Claude
-  subscription) or `ANTHROPIC_API_KEY`, with Opus at high effort and Claude Code's own telemetry
-  off. `FORK_CLAUDE_MODEL` and `FORK_CLAUDE_EFFORT` override them. Without either, the run stops
-  where Claude would start, and the summary lists the files to merge by hand.
 - When a new fork change replaces a file outright, add it to `fork/fork-owned.txt`.
-- Pushes use the `FORK_SYNC_TOKEN` secret, a token with Contents and Workflows write access.
-- Each run re-enables the workflow, since GitHub switches off schedules on quiet repositories.
 - Windows builds are unsigned, so `app-update.yml` has no `publisherName`. Only the first manual
   install shows a SmartScreen prompt.
 - macOS secrets: `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD` (Developer ID Application certificate),

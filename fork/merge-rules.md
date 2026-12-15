@@ -1,6 +1,6 @@
-You are bringing upstream T3 Code (pingdotgg/t3code) and the l4kr/t3code fork back together. The
-deterministic rules already ran and could not finish the job; the task at the end says what is left.
-FORK.md, below, lists every fork change and why it exists.
+How to resolve the conflicts `bash fork/sync.sh merge` leaves when bringing upstream T3 Code
+(pingdotgg/t3code) and the l4kr/t3code fork back together. FORK.md lists every fork change and why it
+exists.
 
 Rules:
 
@@ -20,8 +20,8 @@ Rules:
 - Keep the diff from upstream as small as the intent allows. No comments, no refactors, no
   formatting changes outside the lines you must touch.
 - Do not edit .github/, AGENTS.md, CLAUDE.md, or anything under fork/ other than fork-owned.txt.
-- Stage every file you resolve with `git add`. Do not commit, push, rebase, reset, or abort.
+- Stage every file you resolve with `git add`, then `git commit --no-edit` keeps the merge message
+  `fork/sync.sh` wrote.
 - Check your work where you can: `vp run typecheck` in the affected package directories, and
   `vp test run <files>` for tests beside the code you touched. Install dependencies with `vp i`
   if they are missing.
-- Finish with one line per file you changed, saying what you kept from each side.

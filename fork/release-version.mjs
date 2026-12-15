@@ -19,10 +19,14 @@ export function latestForkTag(upstreamTag, tags) {
   return best?.tag ?? null;
 }
 
-export function nextRelease({ upstreamTag, last, mainSha, releaseMain = true }) {
+export function mergedUpstreamTag(releases, isMerged) {
+  return releases.find((r) => !r.prerelease && !r.draft && isMerged(r.tag))?.tag ?? null;
+}
+
+export function nextRelease({ upstreamTag, last, mainSha }) {
   const base = upstreamTag.replace(/^v/, "");
   const lastBuild = last ? forkBuild(upstreamTag, last.tag) : null;
-  if (lastBuild !== null && (!releaseMain || last.sha === mainSha)) return null;
+  if (lastBuild !== null && last.sha === mainSha) return null;
   const n = (lastBuild ?? 0) + 1;
   return { version: `${base}-l4kr.${n}`, tag: `v${base}-l4kr.${n}` };
 }
@@ -30,12 +34,32 @@ export function nextRelease({ upstreamTag, last, mainSha, releaseMain = true }) 
 if (process.argv[1] === NodeURL.fileURLToPath(import.meta.url)) {
   const gh = (...args) => NodeChildProcess.execFileSync("gh", args, { encoding: "utf8" }).trim();
   const repo = process.env.REPO;
-  const upstreamTag = gh(
+  const upstream = process.env.UPSTREAM;
+  const mainSha = gh("api", `repos/${repo}/commits/main`, "--jq", ".sha");
+  const releases = gh(
     "api",
-    `repos/${process.env.UPSTREAM}/releases/latest`,
+    "--paginate",
+    `repos/${upstream}/releases?per_page=100`,
     "--jq",
-    ".tag_name",
-  );
+    ".[] | select(.prerelease or .draft | not) | .tag_name",
+  )
+    .split("\n")
+    .filter(Boolean)
+    .map((tag) => ({ tag, prerelease: false, draft: false }));
+  const upstreamTag = mergedUpstreamTag(releases, (tag) => {
+    const sha = gh("api", `repos/${upstream}/commits/${tag}`, "--jq", ".sha");
+    const compare = NodeChildProcess.spawnSync(
+      "gh",
+      ["api", `repos/${repo}/compare/${sha}...${mainSha}`, "--jq", ".status"],
+      { encoding: "utf8" },
+    );
+    if (compare.status !== 0) {
+      if (compare.stderr.includes("HTTP 404")) return false;
+      throw new Error(`Comparing ${tag} with main failed: ${compare.stderr.trim()}`);
+    }
+    return ["ahead", "identical"].includes(compare.stdout.trim());
+  });
+  if (!upstreamTag) throw new Error(`main has not merged any ${upstream} release.`);
   const tags = gh(
     "api",
     "--paginate",
@@ -49,16 +73,11 @@ if (process.argv[1] === NodeURL.fileURLToPath(import.meta.url)) {
   const last = lastTag
     ? { tag: lastTag, sha: gh("api", `repos/${repo}/commits/${lastTag}`, "--jq", ".sha") }
     : null;
-  const mainSha = gh("api", `repos/${repo}/commits/main`, "--jq", ".sha");
-  const next = nextRelease({
-    upstreamTag,
-    last,
-    mainSha,
-    releaseMain: process.env.EVENT !== "schedule",
-  });
+  const next = nextRelease({ upstreamTag, last, mainSha });
   const lines = [
     `upstream_tag=${upstreamTag}`,
     `upstream_version=${upstreamTag.replace(/^v/, "")}`,
+    `main_sha=${mainSha}`,
     ...(next ? [`version=${next.version}`, `tag=${next.tag}`] : ["skip=true"]),
   ];
   console.log(next ? `Releasing ${next.tag}` : `${lastTag} is current.`);

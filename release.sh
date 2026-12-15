@@ -31,7 +31,7 @@ git fetch --quiet origin main --tags
 SHA=$(git rev-parse origin/main)
 echo "origin/main is ${SHA:0:10}: $(git log -1 --format=%s "$SHA")"
 
-PLAN=$(REPO="$REPO" UPSTREAM=pingdotgg/t3code EVENT=workflow_dispatch node fork/release-version.mjs)
+PLAN=$(REPO="$REPO" UPSTREAM=pingdotgg/t3code node fork/release-version.mjs)
 echo "$PLAN" | head -1
 if grep -qx 'skip=true' <<<"$PLAN"; then
   echo "Nothing new on main since the last release: no release."
@@ -39,6 +39,7 @@ if grep -qx 'skip=true' <<<"$PLAN"; then
 fi
 [ "$DRY_RUN" = 0 ] || exit 0
 
+gh workflow enable "$WORKFLOW" --repo "$REPO"
 STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 gh workflow run "$WORKFLOW" --repo "$REPO" --ref main
 RUN=""
