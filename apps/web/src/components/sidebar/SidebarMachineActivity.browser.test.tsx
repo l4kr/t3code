@@ -397,21 +397,23 @@ it("shows who is using each real device apart from the simulator limit", async (
   });
 });
 
-it("keeps both capacities visible on an idle host and disables the lower bound", async () => {
+it("keeps both capacities visible on an idle host and turns simulators off at 0", async () => {
   setup([], {
     ...baseActivity,
     devices: [],
     queue: { simulatorLimit: 1, active: [], waiting: [] },
   });
+  mocks.configure.mockResolvedValue({ _tag: "Success" });
   await using screen = await render(<SidebarMachineActivity />);
   await screen.getByRole("button", { name: /Mac/ }).click();
   await expect.element(page.getByText("Exclusive game")).toBeVisible();
   await expect
-    .element(page.getByRole("button", { name: "Decrease simulator limit" }))
-    .toBeDisabled();
-  await expect
     .element(page.getByRole("button", { name: "Increase simulator limit" }))
     .toBeEnabled();
+  await page.getByRole("button", { name: "Decrease simulator limit" }).click();
+  await vi.waitFor(() =>
+    expect(mocks.configure).toHaveBeenCalledWith({ environmentId, input: { simulatorLimit: 0 } }),
+  );
 });
 
 describe("opening a running simulator from the activity view", () => {
