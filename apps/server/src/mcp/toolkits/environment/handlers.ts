@@ -343,7 +343,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
           if (!linked)
             return yield* new OrchestratorMcpFailure({
               code: "thread_credential_required",
-              message: "A game slot needs a T3 Code thread.",
+              message: "A game slot needs an l4code thread.",
             });
           const queue = yield* MachineQueue.MachineQueue;
           return yield* queue

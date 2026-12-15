@@ -1375,7 +1375,7 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
       const watch = yield* watchBackgroundTurn(runtime);
       yield* runtime.startTurn(withLineage(thread));
       yield* watch.attached;
-      // The child's nested T3 MCP results live under the root thread and outlive its turn.
+      // The child's nested l4code MCP results live under the root thread and outlive its turn.
       const childResult = { message: "Child note" };
       yield* mcpSessions.recordToolResult(threadId, "send_to_user", childResult, {
         sentMessage: childResult.message,
@@ -2132,13 +2132,13 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
       assert.equal(ended?.status, "failed");
       assert.equal(
         ended?.status === "failed" ? ended.failure.message : undefined,
-        "OpenCode is waiting on a request T3 Code couldn't answer.",
+        "OpenCode is waiting on a request l4code couldn't answer.",
       );
       assert.equal(response._tag, sample.outcome);
     }),
   );
 
-  it.effect("declines a form T3 cannot show with the reason, instead of leaving it open", () =>
+  it.effect("declines a form l4code cannot show with the reason, instead of leaving it open", () =>
     Effect.gen(function* () {
       const { runtime, thread } = yield* resumed([
         out("session.prompt", { sessionID: SESSION, text: "<any>" }),
@@ -3586,7 +3586,7 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
     }),
   );
 
-  it.effect("re-registers T3 MCP each turn and drops its instructions when adding fails", () =>
+  it.effect("re-registers l4code MCP each turn and drops its instructions when adding fails", () =>
     Effect.gen(function* () {
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       yield* mcpSessions.set({
@@ -3743,7 +3743,7 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
           reply("mcp.remove", { status: 500, body: { message: "busy" } }),
           ...addUserMcp("docs"),
           ...prompt,
-          // An external server keeps its MCP servers while T3's event stream reconnects.
+          // An external server keeps its MCP servers while l4code's event stream reconnects.
           ...reconnected({}, "succeeded"),
           removeUserMcp("docs_wiki"),
           reply("mcp.remove", null),
@@ -3778,7 +3778,7 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
     }),
   );
 
-  // regression: #16142 OpenCode 2 threads were missing T3 Code's MCP tools
+  // regression: #16142 OpenCode 2 threads were missing l4code's MCP tools
   it.effect("names each thread's MCP server within OpenCode's limits, one name per thread", () =>
     Effect.gen(function* () {
       const project = "thread:project:ce04e4e2-6c29-4ff0-a1d7-b089dd63e258";
@@ -5061,7 +5061,7 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
           sessionID: SESSION,
           item: { type: "user", payload: { text, files: [] }, delivery: "steer" },
         });
-      // T3's own prompt can be admitted after a failed submit ended its turn.
+      // l4code's own prompt can be admitted after a failed submit ended its turn.
       const late = `msg_t3_turn_${SESSION}:attempt:late`;
       const { runtime, thread } = yield* resumed([
         prompt(late, "mine"),

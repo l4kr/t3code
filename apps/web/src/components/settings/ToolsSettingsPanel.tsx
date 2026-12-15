@@ -72,7 +72,7 @@ const SUBGRID_ROW =
 
 /**
  * Settings → Tools: the environment's own MCP servers, which every agent there gets, the sign-ins
- * T3 holds for them, and the servers agents load from their own configs, ready to add.
+ * l4code holds for them, and the servers agents load from their own configs, ready to add.
  */
 export function ToolsSettingsPanel() {
   const gt = useGT();
@@ -621,9 +621,9 @@ function McpGatewayServerRow({
             <AlertDialogTitle>{gt`Remove ${{ server: server.name }}?`}</AlertDialogTitle>
             <AlertDialogDescription>
               {server.signIn === "signed-in" ? (
-                <T>Agents stop getting it from T3 Code, and T3 Code signs out of it.</T>
+                <T>Agents stop getting it from l4code, and l4code signs out of it.</T>
               ) : (
-                <T>Agents stop getting it from T3 Code.</T>
+                <T>Agents stop getting it from l4code.</T>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -689,17 +689,17 @@ function mcpServerNoteCopy(
     case "signed-in-turned-off":
       return {
         label: gt({ context: "MCP server status" })`Turned off`,
-        detail: gt`Turned off in settings. T3 Code still holds its sign-in.`,
+        detail: gt`Turned off in settings. l4code still holds its sign-in.`,
       };
     case "signed-in-local":
       return {
         label: gt({ context: "MCP server runs locally as a command" })`Local`,
-        detail: gt`Runs on this machine. T3 Code still holds its sign-in.`,
+        detail: gt`Runs on this machine. l4code still holds its sign-in.`,
       };
     case "signed-in-insecure":
       return {
         label: gt({ context: "MCP server uses unencrypted HTTP" })`Plain HTTP`,
-        detail: gt`Plain HTTP to another machine; T3 Code won't send it a sign-in. T3 Code still holds its sign-in.`,
+        detail: gt`Plain HTTP to another machine; l4code won't send it a sign-in. l4code still holds its sign-in.`,
       };
     case "unreachable":
       return {
@@ -724,7 +724,7 @@ function mcpServerNoteCopy(
     case "insecure":
       return {
         label: gt({ context: "MCP server uses unencrypted HTTP" })`Plain HTTP`,
-        detail: gt`Plain HTTP to another machine; T3 Code won't send it a sign-in.`,
+        detail: gt`Plain HTTP to another machine; l4code won't send it a sign-in.`,
       };
     case "turned-off":
       return {
@@ -794,7 +794,7 @@ function AgentMcpServerRows({
 }: {
   readonly environmentId: EnvironmentId;
   readonly configs: Readonly<Record<string, McpServerConfig>>;
-  /** The agents' own servers T3's agent sessions skip, by name. */
+  /** The agents' own servers l4code's agent sessions skip, by name. */
   readonly serversOff: ReadonlyArray<string>;
   readonly projectOverrides: ServerSettings["projectSettingsOverrides"];
   readonly canSwitch: boolean;
@@ -825,7 +825,7 @@ function AgentMcpServerRows({
       <Button
         size="sm"
         variant="outline"
-        aria-label={gt`Turn ${{ server: name }} back on for agents in T3 Code`}
+        aria-label={gt`Turn ${{ server: name }} back on for agents in l4code`}
         disabled={!canSwitch}
         onClick={() =>
           void writeAgentMcpServerOff(
@@ -847,7 +847,7 @@ function AgentMcpServerRows({
       title={gt`Found in your agents`}
       description={
         <T>
-          Servers from your agents' own configs. Adding one copies it to T3 Code without changing
+          Servers from your agents' own configs. Adding one copies it to l4code without changing
           their files.
         </T>
       }
@@ -899,7 +899,7 @@ function AgentMcpServerRows({
     ),
     configs,
   );
-  // A server turned off from a notice may come from a file T3 doesn't read, such as a plugin's.
+  // A server turned off from a notice may come from a file l4code doesn't read, such as a plugin's.
   const found = new Set(query.data.servers.map((server) => server.name));
   const unlisted =
     shown === "all" ? serversOff.filter((name) => isOff(name) && !found.has(name)) : [];
@@ -1027,10 +1027,10 @@ function AgentMcpServerRows({
                     render={
                       <span className="inline-flex cursor-default items-center gap-1 text-xs leading-5 text-muted-foreground" />
                     }
-                    label={gt`Already in T3 Code.`}
+                    label={gt`Already in l4code.`}
                   >
                     <CheckIcon aria-hidden className="size-3.5 shrink-0" />
-                    <T context="agent MCP server already added to T3 Code">Added</T>
+                    <T context="agent MCP server already added to l4code">Added</T>
                   </SharedTooltipTrigger>
                 ) : unsupported ? (
                   <SharedTooltipTrigger
@@ -1040,7 +1040,7 @@ function AgentMcpServerRows({
                         className="inline-flex cursor-default items-center gap-1.5 rounded-xs text-xs leading-5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       />
                     }
-                    label={gt`Uses SSE, which T3 Code doesn't support.`}
+                    label={gt`Uses SSE, which l4code doesn't support.`}
                   >
                     <span aria-hidden className="size-2 shrink-0 rounded-full bg-warning" />
                     <T context="agent MCP server uses unsupported transport">Unsupported</T>
@@ -1050,11 +1050,11 @@ function AgentMcpServerRows({
                     <Button
                       size="sm"
                       variant="outline"
-                      aria-label={gt`Add ${{ server: server.name }} to T3 Code`}
+                      aria-label={gt`Add ${{ server: server.name }} to l4code`}
                       disabled={!canAdd}
                       onClick={() => onImport(server, suggestMcpServerName(server.name, names))}
                     >
-                      <T context="verb, adds an agent's MCP server to T3 Code">Add</T>
+                      <T context="verb, adds an agent's MCP server to l4code">Add</T>
                     </Button>
                   </EditControl>
                 )}

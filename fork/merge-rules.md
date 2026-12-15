@@ -17,6 +17,9 @@ Rules:
   needs the account or the relay, leave that feature out and keep the rest of upstream's change. If
   the fork removed a whole file upstream still edits, keep it removed and add it to
   fork/fork-owned.txt.
+- The fork's product name is l4code. Where a conflict is only about the name, keep the fork's
+  wording, then run `node fork/rebrand.mjs --i18n --stage` to rename upstream's new "T3 Code" text
+  before you commit.
 - Keep the diff from upstream as small as the intent allows. No comments, no refactors, no
   formatting changes outside the lines you must touch.
 - Do not edit .github/, AGENTS.md, CLAUDE.md, or anything under fork/ other than fork-owned.txt.

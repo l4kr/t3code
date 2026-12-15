@@ -1,14 +1,14 @@
-# Running T3 Code in the background
+# Running l4code in the background
 
 ## Desktop app
 
-Turn on **Settings → Maintenance → Run in background** in the desktop app. T3 Code then starts when you sign in, without opening a window, and keeps its server running after you close the window, so your phone and other computers stay connected. Open it again from the tray icon (Windows and most Linux desktops), the Dock (macOS), or by launching the app. Quit from the tray menu or the app menu to stop it.
+Turn on **Settings → Maintenance → Run in background** in the desktop app. l4code then starts when you sign in, without opening a window, and keeps its server running after you close the window, so your phone and other computers stay connected. Open it again from the tray icon (Windows and most Linux desktops), the Dock (macOS), or by launching the app. Quit from the tray menu or the app menu to stop it.
 
-It runs only while you are signed in. For a machine that should serve T3 Code from boot, with nobody signed in, use the background service below instead.
+It runs only while you are signed in. For a machine that should serve l4code from boot, with nobody signed in, use the background service below instead.
 
 ## Background service
 
-Run T3 Code as a background user service on Linux, macOS, or Windows so your host stays reachable without keeping a terminal open. It doesn't share a T3 home with the desktop app: while it runs, the desktop app needs **Local environment** off or a separate `T3CODE_HOME`.
+Run l4code as a background user service on Linux, macOS, or Windows so your host stays reachable without keeping a terminal open. It doesn't share an l4code home with the desktop app: while it runs, the desktop app needs **Local environment** off or a separate `T3CODE_HOME`.
 
 ### Manage the service
 
@@ -34,7 +34,7 @@ New services bind to localhost only. Run `t3 up --lan` (sets `T3CODE_LAN=true` i
 
 ## Configure the service environment
 
-Add `KEY=VALUE` entries to `service.env` in your T3 home directory (`~/.t3/service.env` by default). Values are literal (quote spaces or `#`; no shell expansion) and survive installs and updates.
+Add `KEY=VALUE` entries to `service.env` in your l4code home directory (`~/.t3/service.env` by default). Values are literal (quote spaces or `#`; no shell expansion) and survive installs and updates.
 
 ```dotenv
 T3CODE_PORT=3773
@@ -46,7 +46,7 @@ T3CODE_HOST=127.0.0.1
 
 ## Platform support
 
-- **Linux**: Requires systemd user services with lingering enabled so T3 Code starts at boot and survives logout.
+- **Linux**: Requires systemd user services with lingering enabled so l4code starts at boot and survives logout.
 - **macOS**: Starts at login, stops at logout. Keep the Mac logged in and awake for unattended access. If agents can't read Desktop/Documents/Downloads, grant Full Disk Access to the `t3` path in `~/Library/LaunchAgents/com.t3tools.t3code.service.plist`.
 - **Windows**: Runs windowless via Task Scheduler (`t3code-<domain>-<user>`) while signed in and auto-restarts on exit. Lock the screen instead of signing out for unattended access.
 
@@ -62,7 +62,7 @@ It previews system changes, asks for confirmation and `sudo`, and optionally pro
 
 When the host is in trouble, the sidebar (or a pill at the bottom of the thread
 list on mobile) says so: **Low on memory** (this can happen before
-memory runs out), **Almost out of disk space** (where T3 Code keeps its data and
+memory runs out), **Almost out of disk space** (where l4code keeps its data and
 worktrees), or **Machine overloaded** (work waiting for a CPU or for the disk).
 A machine that is merely busy shows nothing. With several machines in trouble,
 one notice covers them all. On Linux the warning names the agents using the most
@@ -74,7 +74,7 @@ You can hide the notice until the problem clears, for an hour, or until tomorrow
 lasts only on that device, and a different problem always shows. A notice hidden
 until the problem clears also shows again if the problem comes back later, or if
 no device was connected to that machine for a while. The thread warning icons
-stay. A machine running an older T3
+stay. A machine running an older l4code
 Code can't tell when a problem clears, so there only the timed choices are
 offered and a swipe hides the pill for an hour.
 
@@ -82,17 +82,17 @@ offered and a swipe hides the pill for an hour.
 
 Run `t3 service status` on the host to see the log path and health checks:
 
-| Status                                 | Fix                                                                                                                                             |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `linger-disabled`                      | Run `sudo loginctl enable-linger "$(id -un)"` (or `ssh -t your-server '...'`), then retry setup as your normal user. Never run T3 Code as root. |
-| `linger-unavailable`                   | Check `loginctl show-user "$(id -un)" --property=Linger` and verify `systemd-logind`.                                                           |
-| `user-manager-unavailable`             | Run `systemctl --user status` in a login session to verify systemd user support.                                                                |
-| `service-disabled` / `service-stopped` | Check the log and `systemctl --user status t3code.service`, then run `t3 service install`.                                                      |
-| `restart-pending`                      | Run `t3 service restart` to switch to the newly installed version.                                                                              |
+| Status                                 | Fix                                                                                                                                            |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `linger-disabled`                      | Run `sudo loginctl enable-linger "$(id -un)"` (or `ssh -t your-server '...'`), then retry setup as your normal user. Never run l4code as root. |
+| `linger-unavailable`                   | Check `loginctl show-user "$(id -un)" --property=Linger` and verify `systemd-logind`.                                                          |
+| `user-manager-unavailable`             | Run `systemctl --user status` in a login session to verify systemd user support.                                                               |
+| `service-disabled` / `service-stopped` | Check the log and `systemctl --user status t3code.service`, then run `t3 service install`.                                                     |
+| `restart-pending`                      | Run `t3 service restart` to switch to the newly installed version.                                                                             |
 
 ## Reclaim database space
 
-T3 Code automatically prunes old internal history while keeping conversations. Older databases that still hold freed space show a **Reclaim** button in **Settings → Maintenance** when at least 1 GiB is reclaimable (pauses the server/agents during repair).
+l4code automatically prunes old internal history while keeping conversations. Older databases that still hold freed space show a **Reclaim** button in **Settings → Maintenance** when at least 1 GiB is reclaimable (pauses the server/agents during repair).
 
 For manually started servers (or CLI use), stop any hand-started server or desktop app and run:
 

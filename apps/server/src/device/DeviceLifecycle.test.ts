@@ -38,7 +38,7 @@ const makeMac = Effect.fn("makeMac")(function* (
   options: {
     readonly booted?: ReadonlyArray<DeviceId>;
     readonly owned?: ReadonlyArray<OwnedDevice>;
-    /** The hub has not started since T3 Code did. */
+    /** The hub has not started since l4code did. */
     readonly hubStopped?: boolean;
   } = {},
 ) {
@@ -345,7 +345,7 @@ describe("device_close with shutdown is honest", () => {
 });
 
 describe("devices run only while something needs them", () => {
-  it.effect("powers off what T3 booted for an agent once the thread has idled", () =>
+  it.effect("powers off what l4code booted for an agent once the thread has idled", () =>
     Effect.gen(function* () {
       const mac = yield* makeMac();
       yield* open(mac.service, agentThread, PHONE, "agent");
@@ -395,7 +395,7 @@ describe("devices run only while something needs them", () => {
     }).pipe(Effect.provide(settings)),
   );
 
-  it.effect("keeps a device T3 booted while another thread still uses it", () =>
+  it.effect("keeps a device l4code booted while another thread still uses it", () =>
     Effect.gen(function* () {
       const mac = yield* makeMac();
       yield* open(mac.service, agentThread, PHONE, "agent");
@@ -422,7 +422,7 @@ describe("devices run only while something needs them", () => {
     }).pipe(Effect.provide(settings)),
   );
 
-  it.effect("closing the panel powers off what T3 booted after a short grace", () =>
+  it.effect("closing the panel powers off what l4code booted after a short grace", () =>
     Effect.gen(function* () {
       const mac = yield* makeMac();
       yield* open(mac.service, agentThread, PHONE, "user");
@@ -519,7 +519,7 @@ describe("simulators run only while something uses them, whoever booted them", (
     }).pipe(Effect.provide(settings)),
   );
 
-  it.effect("keeps what T3 booted while a test drives it after its panel closed", () =>
+  it.effect("keeps what l4code booted while a test drives it after its panel closed", () =>
     Effect.gen(function* () {
       const mac = yield* makeMac();
       yield* open(mac.service, agentThread, PHONE, "agent");
@@ -561,7 +561,7 @@ describe("simulators run only while something uses them, whoever booted them", (
     }).pipe(Effect.provide(settings)),
   );
 
-  it.effect("leaves other people's simulators alone while another T3 Code's hub runs there", () =>
+  it.effect("leaves other people's simulators alone while another l4code's hub runs there", () =>
     Effect.gen(function* () {
       const mac = yield* makeMac({ booted: [PHONE] });
       mac.startHostProcess(`${DEVICE_HUB} 55972`);
@@ -575,7 +575,7 @@ describe("simulators run only while something uses them, whoever booted them", (
   );
 });
 
-describe("simulators T3 creates go with the thread's data", () => {
+describe("simulators l4code creates go with the thread's data", () => {
   it.effect(
     "deletes a simulator created for a thread once its data expires, never the user's",
     () =>
@@ -655,7 +655,7 @@ describe("releasing never takes a device back from someone using it", () => {
   );
 
   it.effect.each(["closed", "cancelled", "cancelled-unverified"] as const)(
-    "leaves alone a simulator someone else restarted after T3 booted it (%s open)",
+    "leaves alone a simulator someone else restarted after l4code booted it (%s open)",
     (mode) =>
       Effect.gen(function* () {
         const mac = yield* makeMac();

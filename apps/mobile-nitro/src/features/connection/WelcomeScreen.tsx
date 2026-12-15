@@ -55,7 +55,7 @@ export function WelcomeScreen(props: { readonly onPair: () => void }) {
             numberOfLines={0}
             textAlign="center"
           >
-            {m(msg`Welcome to ${{ product: "T3 Code" }}`)}
+            {m(msg`Welcome to ${{ product: "l4code" }}`)}
           </Text>
           <Pressable
             onPress={props.onPair}

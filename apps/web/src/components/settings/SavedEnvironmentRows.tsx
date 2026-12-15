@@ -353,7 +353,7 @@ export function SavedBackendListRow({
         <OutdatedServerUpdateAction
           environmentId={environmentId}
           serverLabel={gt({
-            context: "names a T3 server inside sentences such as {serverLabel} updated",
+            context: "names an l4code server inside sentences such as {serverLabel} updated",
           })`${{ label: environment.label }} server`}
           targetVersion={APP_VERSION}
           switchedOn={environment.entry.enabled}
@@ -364,7 +364,7 @@ export function SavedBackendListRow({
         <ServerUpdateAction
           environmentId={environmentId}
           serverLabel={gt({
-            context: "names a T3 server inside sentences such as {serverLabel} updated",
+            context: "names an l4code server inside sentences such as {serverLabel} updated",
           })`${{ label: environment.label }} server`}
           selfUpdate={resolveServerSelfUpdateCapability(environment.serverConfig)}
           installation={environment.serverConfig?.environment.capabilities.serverInstallation}

@@ -102,7 +102,7 @@ export function NotificationsScreen() {
     }
     void alertOpenSettings(
       mNow(msg("Disable notifications")),
-      mNow(msg`Open system Settings to disable notifications for ${{ product: "T3 Code" }}.`),
+      mNow(msg`Open system Settings to disable notifications for ${{ product: "l4code" }}.`),
     );
   };
 

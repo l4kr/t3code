@@ -22,7 +22,7 @@ export class SkillsRescanNoServerError extends Schema.TaggedError<SkillsRescanNo
   {},
 ) {
   override get message(): string {
-    return "T3 Code is not running on this machine.";
+    return "l4code is not running on this machine.";
   }
 }
 
@@ -31,7 +31,7 @@ export class SkillsRescanRequestError extends Schema.TaggedError<SkillsRescanReq
   { origin: Schema.String, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return `T3 Code at ${this.origin} did not rescan skills.`;
+    return `l4code at ${this.origin} did not rescan skills.`;
   }
 }
 
@@ -74,7 +74,7 @@ const rescanSkillsOnLiveServer = Effect.fn("skills.rescanOnLiveServer")(function
 
 const skillsRescanCommand = Command.make("rescan", { ...projectLocationFlags }).pipe(
   Command.withDescription(
-    "Rescan skills in the running T3 Code, so added or changed skills show up now.",
+    "Rescan skills in the running l4code, so added or changed skills show up now.",
   ),
   Command.withHandler((flags) =>
     rescanSkillsOnLiveServer(flags).pipe(
@@ -86,6 +86,6 @@ const skillsRescanCommand = Command.make("rescan", { ...projectLocationFlags }).
 );
 
 export const skillsCommand = Command.make("skills").pipe(
-  Command.withDescription("Manage the skills the running T3 Code offers."),
+  Command.withDescription("Manage the skills the running l4code offers."),
   Command.withSubcommands([skillsRescanCommand]),
 );

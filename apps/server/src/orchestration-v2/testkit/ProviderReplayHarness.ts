@@ -334,7 +334,7 @@ export function layerWithRegistry<Error>(
           ProjectionStore.ProjectionStoreV2,
           Effect.map(ProjectionStore.ProjectionStoreV2, wrapProjectionStore),
         ).pipe(Layer.provide(ProjectionStore.layer));
-  // Replays were recorded without T3's MCP server, so no provider session is handed one.
+  // Replays were recorded without l4code's MCP server, so no provider session is handed one.
   const layerMcpProviderSessions = Layer.effect(
     McpProviderSessions.McpProviderSessions,
     Effect.map(McpProviderSessions.McpProviderSessions, (sessions) => ({

@@ -89,7 +89,7 @@ const holdFromScript = Effect.fn("test.holdFromScript")(function* (home: string)
   };
 });
 
-it.live("a script outside T3 Code takes turns on the game slot with agents", () =>
+it.live("a script outside l4code takes turns on the game slot with agents", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const home = yield* fs.makeTempDirectoryScoped();

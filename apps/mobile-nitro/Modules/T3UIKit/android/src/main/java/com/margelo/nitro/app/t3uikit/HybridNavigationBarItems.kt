@@ -350,7 +350,7 @@ private constructor(
       tag = CUSTOM_TITLE_TAG
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      contentDescription = "T3 Code"
+      contentDescription = "l4code"
     }
     val wordmarkId = context.resources.getIdentifier("ic_t3_wordmark", "drawable", context.packageName)
     if (wordmarkId != 0) {
@@ -362,7 +362,7 @@ private constructor(
       row.addView(mark, LinearLayout.LayoutParams(dp(context, 25f), dp(context, 15f)))
     }
     val codeLabel = TextView(context).apply {
-      text = "Code"
+      text = "code"
       setTextColor(palette.headerMuted)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
       typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)

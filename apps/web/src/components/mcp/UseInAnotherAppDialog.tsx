@@ -52,7 +52,7 @@ import { closeUseInAnotherApp } from "./useInAnotherAppDialogStore";
 export function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentId | null }) {
   const { environment, label } = useAccessEnvironment(requested);
   const gt = useGT();
-  const title = `${gt`Use T3 Code in another app (MCP)`} · ${label ?? "T3 Code"}`;
+  const title = `${gt`Use l4code in another app (MCP)`} · ${label ?? "l4code"}`;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : closeUseInAnotherApp())}>
       <WizardPopup>
@@ -247,7 +247,7 @@ function GateScreen({
     case "disconnected":
       return <GateMessage title={gt`Connect to ${{ environment: name }} first.`} />;
     case "update":
-      return <GateMessage title={gt`Update T3 Code on ${{ environment: name }}`} />;
+      return <GateMessage title={gt`Update l4code on ${{ environment: name }}`} />;
     case "no-public-address":
       return <GateMessage title={gt`${{ environment: name }} has no public https address`} />;
     case "open":

@@ -65,7 +65,7 @@ type InstallationError =
   | CodexInstallation.CodexInstallationError
   | VendorCliInstallation.VendorCliInstallationError;
 
-/** One instance's installer: T3's managed download, or the vendor's own script. */
+/** One instance's installer: l4code's managed download, or the vendor's own script. */
 interface InstallRoute {
   readonly start: Effect.Effect<ProviderInstallState, InstallationError>;
   readonly cancel: (operationId: string) => Effect.Effect<ProviderInstallState, InstallationError>;
@@ -221,7 +221,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
         instanceId,
         operation,
         detail:
-          "This instance uses a custom executable. Clear its binary path to manage installation in T3 Code.",
+          "This instance uses a custom executable. Clear its binary path to manage installation in l4code.",
       });
     // The vendor scripts install into these folders, so their verify step must look there too.
     const env = yield* withVendorCliInstallPath(
@@ -235,7 +235,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
       if (refuseCustomExecutable && binaryPath && binaryPath !== "codex") {
         return yield* customExecutable();
       }
-      // Managed setup keeps T3's private download; any other Codex uses OpenAI's script.
+      // Managed setup keeps l4code's private download; any other Codex uses OpenAI's script.
       return config.setupMode === "managed"
         ? { driver, route: managedRoute(codexInstallation) }
         : { driver, route: vendorRoute("codex", env) };
@@ -360,7 +360,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
         instanceId: input.instanceId,
         operation: "remove-install",
         detail:
-          "T3 Code did not install this CLI, so it cannot remove it. Use the vendor's uninstall steps.",
+          "l4code did not install this CLI, so it cannot remove it. Use the vendor's uninstall steps.",
       });
     }
     const entries = yield* readEntries(input.instanceId, "remove-install");

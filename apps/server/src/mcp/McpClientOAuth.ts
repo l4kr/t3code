@@ -1,4 +1,4 @@
-// T3 Code signs agents' MCP servers in itself and keeps the tokens in its secret store.
+// l4code signs agents' MCP servers in itself and keeps the tokens in its secret store.
 // Only the MCP gateway reads them, to add them to the upstream request; they never reach
 // provider config, logs, transcripts or tool output.
 import type { ResolvedMcpServer } from "@t3tools/contracts";
@@ -25,7 +25,7 @@ export class McpClientOAuthError extends Schema.TaggedError<McpClientOAuthError>
   {
     server: Schema.String,
     detail: Schema.String,
-    /** T3 refused where the server sends its sign-in; no other client may sign it in either. */
+    /** l4code refused where the server sends its sign-in; no other client may sign it in either. */
     untrusted: Schema.optional(Schema.Boolean),
     /** The authorization server refused the grant or client; retrying won't help. */
     rejected: Schema.optional(Schema.Boolean),
@@ -98,7 +98,7 @@ const OAUTH_ERROR_CODES: ReadonlySet<string> = new Set([
   "temporarily_unavailable",
 ]);
 const DISCOVERY_TTL_MS = 10 * 60_000;
-/** Metadata and token responses are small JSON; a larger body is not one T3 will hold. */
+/** Metadata and token responses are small JSON; a larger body is not one l4code will hold. */
 const MAX_RESPONSE_BYTES = 256 * 1024;
 /**
  * Token errors that mean the grant itself is gone. A refused client (`invalid_client`,
@@ -254,13 +254,13 @@ export class McpClientOAuth extends Context.Service<
     readonly status: (
       server: ResolvedMcpServer,
     ) => Effect.Effect<"signedIn" | "signedOut" | "noSignIn" | "unreachable" | undefined>;
-    /** A fresh access token; undefined when T3 holds no usable sign-in for the server's URL. */
+    /** A fresh access token; undefined when l4code holds no usable sign-in for the server's URL. */
     readonly accessToken: (
       server: ResolvedMcpServer,
       refused?: string,
     ) => Effect.Effect<string | undefined>;
     readonly holdsToken: (server: ResolvedMcpServer) => Effect.Effect<boolean>;
-    /** Forgets T3's sign-in to the server, and any sign-in still waiting for its address. */
+    /** Forgets l4code's sign-in to the server, and any sign-in still waiting for its address. */
     readonly signOut: (server: ResolvedMcpServer) => Effect.Effect<void, McpClientOAuthError>;
   }
 >()("t3/mcp/McpClientOAuth") {}
@@ -468,7 +468,7 @@ const make = Effect.gen(function* () {
     redirectUri: string,
   ) {
     const body = yield* encodeRegistration({
-      client_name: "T3 Code",
+      client_name: "l4code",
       redirect_uris: [redirectUri],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
@@ -479,7 +479,7 @@ const make = Effect.gen(function* () {
     ).pipe(Effect.mapError(() => fail(server, `Couldn't reach ${server.name}'s sign-in server.`)));
     const clientId = stringOf(response.body?.client_id);
     if (clientId === undefined) {
-      return yield* fail(server, `${server.name} didn't register T3 Code as a client.`);
+      return yield* fail(server, `${server.name} didn't register l4code as a client.`);
     }
     return { clientId, issuedClientSecret: stringOf(response.body?.client_secret) };
   });
@@ -769,7 +769,7 @@ const make = Effect.gen(function* () {
     return (yield* freshToken(server, refused))?.accessToken;
   });
 
-  /** Whether T3 holds a sign-in for this server at its current URL; reads only the store. */
+  /** Whether l4code holds a sign-in for this server at its current URL; reads only the store. */
   const holdsToken = Effect.fn("McpClientOAuth.holdsToken")(function* (server: ResolvedMcpServer) {
     const stored = yield* readStored(server);
     if (Option.isNone(stored)) return false;

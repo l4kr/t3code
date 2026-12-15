@@ -38,8 +38,9 @@ merge() {
     if [ -f "$target" ]; then git add -- "$target"; fi
   done
 
-  local fork_owned both_added conflicts message body=""
+  local fork_owned branded both_added conflicts rebranded="" message body=""
   fork_owned="$(bash "$here/resolve-fork-owned.sh")"
+  branded="$(bash "$here/resolve-rebrand.sh")"
   both_added="$(bash "$here/resolve-additive-conflicts.sh")"
   conflicts="$(git diff --name-only --diff-filter=U)"
 
@@ -54,6 +55,7 @@ merge() {
     { echo "### $1"; echo; echo "$2" | bullets; echo; } >> "$summary"
   }
   section "Kept the fork's side of fork-owned files:" "$fork_owned"
+  section "Kept the fork's branding where upstream edited the same lines:" "$branded"
   section "Kept both sides where each only added lines:" "$both_added"
 
   if [ -n "$conflicts" ]; then
@@ -61,13 +63,15 @@ merge() {
     {
       echo "### Upstream merge needs a hand"
       echo
-      echo "These files conflict with fork changes. Resolve them following fork/merge-rules.md, then \`git commit --no-edit\`:"
+      echo "These files conflict with fork changes. Resolve them following fork/merge-rules.md, run \`node fork/rebrand.mjs --i18n --stage\`, then \`git commit --no-edit\`:"
       echo
       echo "$conflicts" | bullets
     } | tee -a "$summary"
     exit 1
   fi
 
+  rebranded="$(node "$here/rebrand.mjs" --i18n --stage)"
+  section "Rebranded upstream's new text:" "$rebranded"
   if [ -n "$body" ]; then
     git commit -q --no-edit -m "$message" -m "$body"
   else
@@ -79,6 +83,17 @@ merge() {
 
 verify() {
   git fetch -q --no-tags "$url" +refs/heads/main:refs/remotes/upstream/main
+  local pending
+  if ! pending="$(node "$here/rebrand.mjs" --check)"; then
+    {
+      echo "### Release verification failed"
+      echo
+      echo "Run \`node fork/rebrand.mjs --i18n --stage\` and commit. These files still carry upstream's name:"
+      echo
+      echo "$pending" | bullets
+    } | tee -a "$summary"
+    exit 1
+  fi
   local cmd="${FORK_VERIFY:-bash $here/verify.sh}"
   if bash -c "$cmd" > "$tmp/verify.log" 2>&1; then
     tail -n 20 "$tmp/verify.log"

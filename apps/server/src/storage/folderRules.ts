@@ -87,8 +87,8 @@ export function makeProtections(keys: PathKeys, paths: ProtectedPaths): Protecte
     holds(item, target) || keys.inside(target, item);
   const checks: ReadonlyArray<readonly [ReadonlyArray<string>, typeof holds, string]> = [
     [paths.keepRules, touches, "Kept by a folder rule"],
-    [[paths.t3State], touches, "T3 Code's data"],
-    [[paths.t3Base], holds, "Holds T3 Code's data"],
+    [[paths.t3State], touches, "l4code's data"],
+    [[paths.t3Base], holds, "Holds l4code's data"],
     [paths.activeWorktrees, touches, "Worktree of an active thread"],
     [paths.threadWorktrees, holds, "Thread worktree, removed by worktree cleanup"],
     [paths.projectRoots, holds, "Holds a project"],
@@ -131,7 +131,7 @@ export function folderRuleBlockedReason(
   if (rule.action === "trim") return null;
   const holds = (target: string) => keys.same(rule.path, target) || keys.inside(rule.path, target);
   if (holds(facts.home)) return "Rules can't clean the home folder or a folder holding it";
-  if (holds(facts.t3Base)) return "This folder holds T3 Code's data";
+  if (holds(facts.t3Base)) return "This folder holds l4code's data";
   if (facts.projectRoots.some(holds)) return "This folder holds a project";
   if (rule.action === "expire" && rule.days === null) return "Set how many days to keep items";
   if (rule.action === "cap" && rule.maxBytes === null) return "Set a size cap";

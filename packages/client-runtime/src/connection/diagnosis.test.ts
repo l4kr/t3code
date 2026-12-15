@@ -67,7 +67,7 @@ describe("presentConnectionDiagnosis", () => {
         ),
       ),
     );
-    expect(missing?.headline).toBe("T3 Code on Mac mini did not receive this device's sign-in");
+    expect(missing?.headline).toBe("l4code on Mac mini did not receive this device's sign-in");
     expect(missing?.steps.join(" ")).toContain("Authorization header");
     expect(missing?.steps.join(" ")).toContain("pair this device again");
 
@@ -83,9 +83,7 @@ describe("presentConnectionDiagnosis", () => {
         ),
       ),
     );
-    expect(proofRejected?.headline).toBe(
-      "T3 Code on Mac mini rejected this device's sign-in proof",
-    );
+    expect(proofRejected?.headline).toBe("l4code on Mac mini rejected this device's sign-in proof");
     expect(proofRejected?.steps.join(" ")).not.toContain("expired or was revoked");
     expect(proofRejected?.steps.join(" ")).toContain("pair this device again");
 
@@ -101,7 +99,7 @@ describe("presentConnectionDiagnosis", () => {
       ),
     );
     expect(forbidden?.headline).toBe("This device does not have permission to access Mac mini");
-    expect(forbidden?.steps.join(" ")).not.toContain("Make sure T3 Code is running");
+    expect(forbidden?.steps.join(" ")).not.toContain("Make sure l4code is running");
     expect(forbidden?.steps.join(" ")).toContain("permissions");
 
     const legacy = diagnose(
@@ -115,7 +113,7 @@ describe("presentConnectionDiagnosis", () => {
         ),
       ),
     );
-    expect(legacy?.headline).toBe("T3 Code on Mac mini did not accept this device");
+    expect(legacy?.headline).toBe("l4code on Mac mini did not accept this device");
     expect(legacy?.steps.join(" ")).toContain("expired or was revoked");
   });
 });

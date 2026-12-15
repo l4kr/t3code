@@ -71,7 +71,7 @@ export type EasDeviceHostConfig = typeof EasDeviceHostConfig.Type;
 
 /**
  * Alpha: devices leased from a Simlock gateway (https://incubator.callstack.com/simlock).
- * T3 never installs Simlock; the gateway and its workers are the user's own.
+ * l4code never installs Simlock; the gateway and its workers are the user's own.
  */
 export const SimlockDeviceHostConfig = Schema.Struct({
   kind: Schema.Literal("simlock"),
@@ -569,7 +569,7 @@ export class DeviceInUseError extends Schema.TaggedError<DeviceInUseError>()("De
 }) {
   override get message(): string {
     const count = this.threadIds.length;
-    return `Device ${this.deviceId} is open in ${count} other thread${count === 1 ? "" : "s"}, so it stays on. Close it here without shutdown; T3 Code turns it off once no thread needs it.`;
+    return `Device ${this.deviceId} is open in ${count} other thread${count === 1 ? "" : "s"}, so it stays on. Close it here without shutdown; l4code turns it off once no thread needs it.`;
   }
 }
 
@@ -617,7 +617,7 @@ export class DeviceOperationError extends Schema.TaggedError<DeviceOperationErro
       settings_failed: "Could not read or save device settings.",
       hub_rejected: "The device hub could not complete the request.",
       package_manager_missing:
-        "Device support needs npm, which is not on the T3 server's PATH. Install npm (it comes with Node.js from nodejs.org), restart T3 Code, then retry.",
+        "Device support needs npm, which is not on the l4code server's PATH. Install npm (it comes with Node.js from nodejs.org), restart l4code, then retry.",
     }[this.reason];
     return `Device ${this.operation} failed: ${explanation}`;
   }
@@ -698,7 +698,7 @@ export const DeviceToolOpenInput = Schema.Struct({
       ),
     }).annotate({
       description:
-        "New device for this thread instead of `deviceId`; T3 deletes it with the thread.",
+        "New device for this thread instead of `deviceId`; l4code deletes it with the thread.",
     }),
   ),
 });

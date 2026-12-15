@@ -8,20 +8,20 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
 /**
- * A device T3 Code started or made. Only these are T3's to power off or delete;
+ * A device l4code started or made. Only these are l4code's to power off or delete;
  * a device someone else booted or created is theirs, even while a thread uses it.
  */
 export const OwnedDevice = Schema.Struct({
   hostId: DeviceHostId,
   deviceId: DeviceId,
   platform: DevicePlatform,
-  /** T3 booted it; cleared once it is seen off. */
+  /** l4code booted it; cleared once it is seen off. */
   bootedFor: Schema.optional(ThreadId),
   bootedAt: Schema.optional(Schema.String),
-  /** The boot T3 started, such as its launchd_sim's pid; a different one is someone else's. */
+  /** The boot l4code started, such as its launchd_sim's pid; a different one is someone else's. */
   bootInstance: Schema.optional(Schema.String),
   bootInstanceUnverified: Schema.optional(Schema.Boolean),
-  /** T3 created it for this thread, which owns its data. */
+  /** l4code created it for this thread, which owns its data. */
   createdFor: Schema.optional(ThreadId),
   createdAt: Schema.optional(Schema.String),
   /** Other threads that opened a created device; its data goes only once theirs expires too. */
@@ -75,7 +75,7 @@ export const fileOwnershipStore = Effect.fn("DeviceOwnership.file")(function* (s
           Effect.orElseSucceed(() => true),
           Effect.flatMap((exists) =>
             exists
-              ? Effect.logWarning("Could not read the devices T3 Code owns", { cause })
+              ? Effect.logWarning("Could not read the devices l4code owns", { cause })
               : Effect.void,
           ),
           Effect.as([]),
@@ -88,7 +88,7 @@ export const fileOwnershipStore = Effect.fn("DeviceOwnership.file")(function* (s
           provide(writeFileStringAtomically({ filePath: file, contents })),
         ),
         Effect.catch((cause) =>
-          Effect.logWarning("Could not save the devices T3 Code owns", { cause }),
+          Effect.logWarning("Could not save the devices l4code owns", { cause }),
         ),
       ),
   } satisfies DeviceOwnershipStore;

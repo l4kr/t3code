@@ -35,18 +35,21 @@ setup() {
     lines "name: ci" > .github/workflows/ci.yml
     mkdir -p src/account
     lines "signIn()" > src/account/clerk.ts
+    lines 'title("T3 Code home")' 'body()' > src/brand.ts
     git add -A && git commit -qm "upstream base"
   )
   git clone -q "$case_dir/upstream" "$case_dir/fork"
   (
     cd "$case_dir/fork"
     mkdir -p fork/upstream-workflows
-    cp "$fork_dir"/sync.sh "$fork_dir"/resolve-fork-owned.sh "$fork_dir"/resolve-additive-conflicts.sh fork/
+    cp "$fork_dir"/sync.sh "$fork_dir"/resolve-fork-owned.sh "$fork_dir"/resolve-additive-conflicts.sh \
+      "$fork_dir"/resolve-rebrand.sh "$fork_dir"/rebrand.mjs fork/
     lines "# test" src/telemetry.ts src/account/ > fork/fork-owned.txt
     git rm -q -r src/account
     git mv .github/workflows/ci.yml fork/upstream-workflows/ci.yml
     lines "noop(1)" "noop(2)" keep-a keep-b keep-c keep-d keep-e keep-f "tail" > src/telemetry.ts
     lines one two three FORK five six seven eight > src/app.ts
+    lines 'title("l4code home")' 'body()' > src/brand.ts
     echo "# fork" > FORK.md
     git add -A && git commit -qm "fork changes"
   )
@@ -153,5 +156,40 @@ merge="$(git -C "$case_dir/fork" rev-parse HEAD)"
 SYNC_STEP=verify sync env FORK_VERIFY='echo broken-build; false'
 if [ $? -ne 0 ] && [ "$(claude_calls)" = 0 ] && [ "$(git -C "$case_dir/fork" rev-parse HEAD)" = "$merge" ] \
   && grep -q broken-build "$case_dir/out" && grep -qi 'verification' "$case_dir/summary"; then ok "$name"; else fail "$name"; fi
+
+name="upstream edits a line the fork rebranded: upstream's edit lands under the fork's name, no Claude call"
+setup rebrand-conflict
+upstream sh -c 'printf "%s\n" "title(\"T3 Code home\", { bold })" "body()" > src/brand.ts'
+sync env
+status=$?
+b="$case_dir/fork/src/brand.ts"
+if [ "$status" -eq 0 ] && is_merge && [ "$(claude_calls)" = 0 ] && grep -qxF 'title("l4code home", { bold })' "$b" \
+  && git -C "$case_dir/fork" log -1 --format=%b | grep -q 'src/brand.ts'; then ok "$name"; else fail "$name"; fi
+
+name="upstream adds text with its name: merged under the fork's name"
+setup rebrand-new
+upstream sh -c 'printf "%s\n" "notify(\"T3 Code is ready\")" > src/ready.ts'
+sync env
+status=$?
+if [ "$status" -eq 0 ] && is_merge && [ "$(git -C "$case_dir/fork" show HEAD:src/ready.ts)" = 'notify("l4code is ready")' ] \
+  && [ -z "$(git -C "$case_dir/fork" status --porcelain)" ]; then ok "$name"; else fail "$name"; fi
+
+name="a conflict resolved by hand: the printed steps commit upstream's new text under the fork's name"
+setup rebrand-by-hand
+upstream sh -c 'printf "%s\n" one two three UPSTREAM five six seven eight > src/app.ts && printf "%s\n" "notify(\"T3 Code is ready\")" > src/ready.ts'
+sync env
+(
+  cd "$case_dir/fork"
+  git checkout -q --theirs -- src/app.ts && git add -- src/app.ts
+  node fork/rebrand.mjs --i18n --stage > /dev/null && git commit -q --no-edit
+) >> "$case_dir/out" 2>&1
+if is_merge && [ "$(git -C "$case_dir/fork" show HEAD:src/ready.ts)" = 'notify("l4code is ready")' ] \
+  && grep -qF 'rebrand.mjs --i18n --stage' "$case_dir/summary"; then ok "$name"; else fail "$name"; fi
+
+name="a file still carries upstream's name: verification stops before building"
+setup rebrand-pending
+(cd "$case_dir/fork" && lines 'notify("T3 Code is ready")' > src/ready.ts && git add -A && git commit -qm "unbranded")
+SYNC_STEP=verify sync env FORK_VERIFY='echo built'
+if [ $? -ne 0 ] && ! grep -q built "$case_dir/out" && grep -q 'src/ready.ts' "$case_dir/summary"; then ok "$name"; else fail "$name"; fi
 
 [ "$failures" -eq 0 ]

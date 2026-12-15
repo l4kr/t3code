@@ -46,7 +46,7 @@ describe("machineShare", () => {
 });
 
 describe("machineLoad", () => {
-  it("adds the simulators and emulators to T3 Code's own work", () => {
+  it("adds the simulators and emulators to l4code's own work", () => {
     expect(machineLoad(activity)).toEqual({
       cpuShare: 50,
       memoryBytes: 5 * 1024 ** 3,

@@ -23,7 +23,7 @@ describe("resolveFeedbackSubject", () => {
     expect(paths.filter((path) => resolveFeedbackSubject(path, []) !== path)).toEqual([]);
   });
 
-  it("resolves an unlisted T3 tool under single- or double-underscore prefixes", () => {
+  it("resolves an unlisted l4code tool under single- or double-underscore prefixes", () => {
     const tools = ["t3_feedback", "tool_search", "tool_call"];
     for (const [name, subject] of [
       ["mcp_t3-code_tool_search", "tool_search"],

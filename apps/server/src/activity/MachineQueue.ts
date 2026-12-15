@@ -43,7 +43,7 @@ const Result = Schema.Struct({
 type Result = typeof Result.Type;
 type Store = (command: QueueCommand) => Effect.Effect<Result, MachineActivityError>;
 const decodeResult = Schema.decodeEffect(Schema.fromJsonString(Result));
-// Stays under the agents' 65-minute T3 MCP tool timeout, so a queued call simply waits its turn.
+// Stays under the agents' 65-minute l4code MCP tool timeout, so a queued call simply waits its turn.
 export const QUEUE_WAIT_MS = 55 * 60_000;
 const ownerKey = (...parts: string[]) => JSON.stringify(parts);
 

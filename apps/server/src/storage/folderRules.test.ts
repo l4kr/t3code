@@ -175,7 +175,7 @@ describe("folder rule validation", () => {
     ["expire", "/home", "home"],
     ["expire", "/home/me/code", "project"],
     ["cap", "/home/me/code/app", "project"],
-    ["expire", "/home/me/.t3", "T3 Code"],
+    ["expire", "/home/me/.t3", "l4code"],
     ["trim", "/", "filesystem root"],
   ] as const)("blocks %s on %s", ([action, path, fragment]) =>
     withPaths(({ keys }) => {

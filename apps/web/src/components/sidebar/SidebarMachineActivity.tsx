@@ -206,7 +206,7 @@ function MachineActivityDetails({
       setError(
         target
           ? gt`Start a thread on this machine to open its devices.`
-          : gt`T3 Code cannot open this device.`,
+          : gt`l4code cannot open this device.`,
       );
       return;
     }

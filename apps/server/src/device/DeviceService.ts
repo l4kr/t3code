@@ -110,7 +110,7 @@ const formFactor = (name: string) =>
     : /watch|\btv\b|vision/i.test(name)
       ? "other"
       : "phone";
-/** How long a device T3 started stays on with nothing open on it, so a reopen does not reboot it. */
+/** How long a device l4code started stays on with nothing open on it, so a reopen does not reboot it. */
 export const UNCLAIMED_DEVICE_GRACE = Duration.minutes(2);
 /** How long a simulator someone else booted may sit unused, so a build between two steps keeps it. */
 export const IDLE_SIMULATOR_GRACE = Duration.minutes(5);
@@ -293,7 +293,7 @@ export class DeviceService extends Context.Service<
       readonly platform: DevicePlatform;
       readonly hostId?: DeviceHostId | undefined;
     }) => Effect.Effect<DeviceSummary | undefined>;
-    /** Creates a simulator that belongs to the thread; T3 deletes it with the thread's data. */
+    /** Creates a simulator that belongs to the thread; l4code deletes it with the thread's data. */
     readonly create: (input: {
       readonly threadId: ThreadId;
       readonly hostId?: DeviceHostId | undefined;
@@ -302,7 +302,7 @@ export class DeviceService extends Context.Service<
       readonly runtime?: string | undefined;
     }) => Effect.Effect<DeviceSummary, DeviceError>;
     /**
-     * Ends sessions nothing needs any more, powers off the devices T3 started once
+     * Ends sessions nothing needs any more, powers off the devices l4code started once
      * nothing has them open, and deletes the ones it created whose thread's data expired.
      */
     readonly releaseUnused: (use: DeviceUseLookup) => Effect.Effect<void>;
@@ -455,7 +455,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     (yield* ownership.load).map((record) => [deviceKey(record.hostId, record.deviceId), record]),
   );
   const ownershipLock = yield* Semaphore.make(1);
-  /** When each device T3 owns was last seen with nothing open on it. */
+  /** When each device l4code owns was last seen with nothing open on it. */
   const unclaimedSince = new Map<string, number>();
   /** When each running simulator, by boot, was last seen with nothing using it. */
   const idleSimulatorSince = new Map<string, number>();
@@ -1521,7 +1521,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     return yield* new DevicePlatformUnavailableError({
       hostId: target.hostId,
       platform: device?.platform ?? "ios",
-      reason: "A physical device cannot be shut down from T3 Code.",
+      reason: "A physical device cannot be shut down from l4code.",
     });
   });
 
@@ -1595,7 +1595,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               return yield* new DevicePlatformUnavailableError({
                 hostId: device.hostId,
                 platform: device.platform,
-                reason: "A physical device cannot be shut down from T3 Code.",
+                reason: "A physical device cannot be shut down from l4code.",
               });
             targets.push({
               hostId: device.hostId,
@@ -1710,7 +1710,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       const id = DeviceId.make(
         yield* ready.devices.create({
           platform: input.platform,
-          name: `${input.model} (T3 Code)`,
+          name: `${input.model} (l4code)`,
           model: input.model,
           runtime: input.runtime,
         }),
@@ -1764,8 +1764,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         )
       : Effect.undefined;
 
-  // Simulators a build, test or script booted outside T3 go off too once nothing uses them.
-  // What T3 booted follows its own records instead, and another T3's hub may be showing any.
+  // Simulators a build, test or script booted outside l4code go off too once nothing uses them.
+  // What l4code booted follows its own records instead, and another l4code's hub may be showing any.
   const releaseIdleSimulators = Effect.fn("DeviceService.releaseIdleSimulators")(function* (
     uses: ReadonlyMap<DeviceHostId, SimulatorUse>,
     now: number,
@@ -1993,7 +1993,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
                         })
                       : current.bootInstance;
                   if (instance !== current.bootInstance) {
-                    yield* Effect.logInfo("A device T3 Code booted was restarted by someone else", {
+                    yield* Effect.logInfo("A device l4code booted was restarted by someone else", {
                       hostId,
                       deviceId: record.deviceId,
                     });
@@ -2037,7 +2037,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             )
             .pipe(
               Effect.catch((cause) =>
-                Effect.logWarning("Could not release a device T3 Code started", {
+                Effect.logWarning("Could not release a device l4code started", {
                   hostId,
                   deviceId: record.deviceId,
                   cause,

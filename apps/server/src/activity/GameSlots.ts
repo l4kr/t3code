@@ -90,7 +90,7 @@ export interface GameSlotDeps {
 }
 
 const WAIT_NEXT =
-  "T3 Code holds this thread's place in line and wakes it when the slot is free. End your turn now; do not poll, sleep or take another lock.";
+  "l4code holds this thread's place in line and wakes it when the slot is free. End your turn now; do not poll, sleep or take another lock.";
 const wakeText = (target: EnvironmentId | null) =>
   `The game slot${target === null ? "" : ` on environment ${target}`} is free and reserved for this thread. Call t3_game_slot acquire${target === null ? "" : ` with environmentId ${target}`} to take it before you launch or send input. Unless this thread takes it soon, it goes to the next in line.`;
 

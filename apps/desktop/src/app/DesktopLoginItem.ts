@@ -25,7 +25,7 @@ export class DesktopLoginItemError extends Schema.TaggedError<DesktopLoginItemEr
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not change whether T3 Code opens at login.";
+    return "Could not change whether l4code opens at login.";
   }
 }
 

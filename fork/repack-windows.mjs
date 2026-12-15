@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { readAsar, readAsarFile, replaceAsarFile, writeAsar } from "./asar.mjs";
+import { replaceAsarIcons, stripAuthenticode, WINDOWS_ICON } from "./brand-icons.mjs";
 import { assertDesktopDist, swapDesktopDist } from "./desktop-dist.mjs";
 import { assertServerDist, swapServerDist } from "./server-dist.mjs";
 
@@ -65,6 +66,7 @@ const entry = readAsarFile(asar, appPackage.main).toString("utf8");
 if (!entry.includes(PATCH_MARKER)) {
   replaceAsarFile(asar, appPackage.main, Buffer.from(PATCH_LINE + entry, "utf8"));
 }
+replaceAsarIcons(asar, { "icon.ico": NodeFS.readFileSync(WINDOWS_ICON) });
 writeAsar(asarPath, asar);
 const patched = readAsarFile(readAsar(asarPath), appPackage.main).toString("utf8");
 if (!patched.startsWith(PATCH_LINE)) throw new Error("Entry patch did not stick");
@@ -102,12 +104,7 @@ NodeFS.writeFileSync(
   NodePath.join(buildResources, "installer.nsh"),
   fetchUpstream("apps/desktop/resources/installer.nsh"),
 );
-const iconPath = fetchUpstream("scripts/lib/brand-assets.ts").match(
-  /productionWindowsIconIco:\s*"([^"]+)"/,
-)?.[1];
-if (!iconPath)
-  throw new Error("Upstream moved productionWindowsIconIco; update fork/repack-windows.mjs");
-NodeFS.writeFileSync(NodePath.join(buildResources, "icon.ico"), fetchUpstream(iconPath, true));
+NodeFS.copyFileSync(WINDOWS_ICON, NodePath.join(buildResources, "icon.ico"));
 
 NodeFS.writeFileSync(
   NodePath.join(projectDir, "package.json"),
@@ -149,7 +146,14 @@ const builderVersion =
   desktopPackage.dependencies?.["electron-builder"];
 run(
   "npm",
-  ["install", "--no-save", "--no-audit", "--no-fund", `electron-builder@${builderVersion}`],
+  [
+    "install",
+    "--no-save",
+    "--no-audit",
+    "--no-fund",
+    `electron-builder@${builderVersion}`,
+    "rcedit@4.0.1",
+  ],
   {
     cwd: projectDir,
     shell: true,
@@ -173,6 +177,14 @@ NodeFS.writeFileSync(patchPath, fetchUpstream(patchFile));
 run("patch", ["-p1", "-l", "--forward", "--batch", "-i", patchPath], {
   cwd: NodePath.join(projectDir, "node_modules", "app-builder-lib"),
 });
+
+const productExePath = NodePath.join(appDir, productExe);
+stripAuthenticode(productExePath);
+run(NodePath.join(projectDir, "node_modules", "rcedit", "bin", "rcedit-x64.exe"), [
+  productExePath,
+  "--set-icon",
+  WINDOWS_ICON,
+]);
 
 run(
   process.execPath,

@@ -15,7 +15,7 @@ class DesktopRunInBackgroundLoadError extends Schema.TaggedError<DesktopRunInBac
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return m(msg("Failed to load whether T3 Code runs in the background."));
+    return m(msg("Failed to load whether l4code runs in the background."));
   }
 }
 

@@ -864,7 +864,7 @@ describe("OpenCodeAdapterV2", () => {
       const root = "ses_legacy_root";
       const child = "ses_legacy_child";
       const taskDeny = { permission: "task", pattern: "*", action: "deny" as const };
-      // Written by a T3 without the marker while the thread was supervised; then T3 restarted.
+      // Written by an l4code without the marker while the thread was supervised; then l4code restarted.
       const nativePermissions = new Map<string, ReturnType<typeof openCodePermissionRules>>([
         [child, [...openCodePermissionRules(supervised), taskDeny]],
       ]);
@@ -1055,7 +1055,7 @@ describe("OpenCodeAdapterV2", () => {
     }).pipe(Effect.provide(layerSession)),
   );
 
-  it.effect("adds the user's MCP servers only to an OpenCode server T3 started", () =>
+  it.effect("adds the user's MCP servers only to an OpenCode server l4code started", () =>
     Effect.gen(function* () {
       const register = Effect.fn("register")(function* (suffix: string, owned: boolean) {
         const added: string[] = [];

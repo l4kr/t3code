@@ -266,7 +266,7 @@ function main() {
       `T3_BUNDLE_ID_PREFIX=${prefix}`,
       `T3_SHARE_BUNDLE_SUFFIX=${suffixes.share}`,
       `T3_WIDGET_BUNDLE_SUFFIX=${suffixes.widget}`,
-      `APP_DISPLAY_NAME=${process.env.T3_DISPLAY_NAME ?? "T3 Code"}`,
+      `APP_DISPLAY_NAME=${process.env.T3_DISPLAY_NAME ?? "l4code"}`,
       `MARKETING_VERSION=${version}`,
       `CURRENT_PROJECT_VERSION=${build}`,
     ],

@@ -150,6 +150,17 @@ here must appear there. In detail:
   trailing `/`, so upstream's edits and new files there stay out on their own, and
   `fork/guard.mjs` fails a release on any Clerk dependency or mount, or a Clerk or relay host in the
   built bundle.
+- **l4code branding**: the product is called l4code, with an L4 mark drawn on the T3 mark's grid in
+  every icon, wordmark and logo. `fork/rebrand.mjs` renames user-visible "T3 Code" and "T3" outside
+  `fork/`, `.github/`, the marketing site and legal files, and keeps names that point at upstream's
+  installed apps or that existing installs look for (`T3 Code.app`, `T3 Code (Beta)`, `Written by T3
+  Code` markers), the identity Codex serves models by, and the workflow global `T3`. It moves
+  translations to the new message keys with `--i18n`, and stages what it changed with `--stage`. The
+  `t3` command, `~/.t3`, `T3CODE_*`, MCP tool names and bundle IDs are unchanged. During a sync,
+  `fork/resolve-rebrand.sh` settles conflicts that are only about the name, the rebrand runs on the
+  merged tree before the commit, and `verify` stops a release while any file still carries
+  upstream's name. The released desktop apps are upstream's repacked builds, so the repack scripts
+  swap in the fork's icons.
 
 ## Releases
 

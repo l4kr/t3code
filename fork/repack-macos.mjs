@@ -4,6 +4,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { buildMacIcons, replaceAsarIcons } from "./brand-icons.mjs";
 import { readAsar, readAsarFile, replaceAsarFile, writeAsar } from "./asar.mjs";
 import { assertDesktopDist, swapDesktopDist } from "./desktop-dist.mjs";
 import { assertServerDist, swapServerDist } from "./server-dist.mjs";
@@ -62,6 +63,9 @@ packageJson.version = appVersion;
 replaceAsarFile(asar, "package.json", Buffer.from(JSON.stringify(packageJson, null, 2), "utf8"));
 swapServerDist(asar, serverDistSource, NodePath.join(workDir, "server-dist"));
 swapDesktopDist(asar, desktopDistSource, NodePath.join(workDir, "desktop-dist"));
+const brandIcons = buildMacIcons(NodePath.join(workDir, "icons"));
+replaceAsarIcons(asar, brandIcons);
+NodeFS.writeFileSync(NodePath.join(resources, "icon.icns"), brandIcons["icon.icns"]);
 const headerHash = writeAsar(asarPath, asar);
 plistBuddy(infoPlist, `Set :ElectronAsarIntegrity:Resources/app.asar:hash ${headerHash}`);
 if (plistBuddy(infoPlist, "Print :ElectronAsarIntegrity:Resources/app.asar:hash") !== headerHash)

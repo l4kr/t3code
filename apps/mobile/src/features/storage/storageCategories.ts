@@ -22,7 +22,7 @@ export const STORAGE_CATEGORY_LABEL = {
   "worktree-settled": msg({ context: "storage map category" })`Settled worktree`,
   scratch: msg({ context: "storage map category" })`Scratch`,
   project: msg({ context: "storage map category" })`Project`,
-  t3: msg({ context: "storage map category" })`T3 Code data`,
+  t3: msg({ context: "storage map category" })`l4code data`,
   cache: msg({ context: "storage map category" })`Cache`,
   "build-output": msg({ context: "storage map category" })`Build output`,
   directory: msg({ context: "storage map category" })`Folder`,

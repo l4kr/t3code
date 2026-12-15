@@ -162,7 +162,7 @@ export const gameSlotTool = Tool.make("t3_game_slot", {
     GameSlots.GameSlots,
   ],
   description:
-    "Exclusive full-screen game slot. acquire before launch or input. On waiting, end your turn; T3 Code wakes you. Keep it across thinking. Stop the game and release when done or to leave the line.",
+    "Exclusive full-screen game slot. acquire before launch or input. On waiting, end your turn; l4code wakes you. Keep it across thinking. Stop the game and release when done or to leave the line.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     action: Schema.Literals(["acquire", "release", "renew"]),

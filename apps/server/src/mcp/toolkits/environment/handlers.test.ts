@@ -152,7 +152,7 @@ it.effect("parks the caller's thread in the desktop's line and tells it to end i
   ),
 );
 
-it.effect("asks a linked machine once, then leaves the wait and the release to T3 Code", () => {
+it.effect("asks a linked machine once, then leaves the wait and the release to l4code", () => {
   const target = EnvironmentId.make("game-pc");
   const calls: unknown[] = [];
   const handed: unknown[] = [];

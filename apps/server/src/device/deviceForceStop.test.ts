@@ -153,7 +153,7 @@ describe("telling whether anything uses a simulator", () => {
     ),
   ];
 
-  it("counts builds and tests driving a simulator, never T3's own tools or the Simulator app", () => {
+  it("counts builds and tests driving a simulator, never l4code's own tools or the Simulator app", () => {
     const use = simulatorUse(machine);
     expect(use.booted).toEqual(
       new Map([
@@ -171,7 +171,7 @@ describe("telling whether anything uses a simulator", () => {
     expect(use.driven).toEqual(new Set([UDID]));
   });
 
-  it("notices another T3 Code's device hub, which may be showing any of them", () => {
+  it("notices another l4code's device hub, which may be showing any of them", () => {
     expect(simulatorUse([...machine, row(80, 1, HUB.replace("55972", "60000"))]).sharedHost).toBe(
       true,
     );

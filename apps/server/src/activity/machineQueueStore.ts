@@ -154,7 +154,7 @@ db.close();
 process.stdout.write(JSON.stringify(result));
 `;
 
-// Lets a process outside T3 Code, such as a scheduled game run, hold the game slot agents queue
+// Lets a process outside l4code, such as a scheduled game run, hold the game slot agents queue
 // for. It holds while its stdin stays open, or while `--pid` lives, and releases when it ends.
 // It exits once its ticket is gone, so `release <name>` from elsewhere stops it.
 export const gameSlotScript = `"use strict";

@@ -34,4 +34,4 @@ Configure defaults in **Settings → Diffs & pull requests**:
 - **Diff colors**: Standard or colorblind-friendly palettes.
 - **Hide whitespace changes**: Ignore whitespace-only edits.
 - **Default diff file state**: Expanded or collapsed by default.
-- **Open pull requests in T3 Code**: Open PR and local commit links inside T3 Code instead of an external browser (`Cmd/Ctrl+Click` always opens in your external browser).
+- **Open pull requests in l4code**: Open PR and local commit links inside l4code instead of an external browser (`Cmd/Ctrl+Click` always opens in your external browser).

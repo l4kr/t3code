@@ -99,7 +99,7 @@ export interface McpClientSession {
   readonly sessionId: AuthSessionId;
   readonly label: string;
   readonly access: AuthMcpClientAccess;
-  /** Another T3 Code environment's link, whose work here stays within it. */
+  /** Another l4code environment's link, whose work here stays within it. */
   readonly peerLink: boolean;
   /** When a peer link's session ends unless it is used again; the linking side keeps this. */
   readonly linkExpiresAt?: DateTime.Utc;
@@ -109,7 +109,7 @@ export interface McpClientSession {
 export const clientSessionLabel = (client: AuthClientMetadata | undefined): string =>
   client?.label ??
   ([client?.browser, client?.os].filter((part) => part !== undefined).join(" on ") ||
-    "T3 Code client");
+    "l4code client");
 
 export interface AuthenticatedSession {
   readonly sessionId: AuthSessionId;
@@ -1545,7 +1545,7 @@ export const make = Effect.gen(function* () {
     (name) =>
       secretStore.remove(name).pipe(
         Effect.catch((cause) =>
-          Effect.logWarning("Could not remove a T3 account secret.", {
+          Effect.logWarning("Could not remove an l4code account secret.", {
             name,
             cause: String(cause),
           }),

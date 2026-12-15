@@ -48,7 +48,7 @@ export function RunInBackgroundSettingsRow() {
     <SettingsRow
       {...searchableSetting("run-in-background")}
       description={resolve(
-        msg("Start T3 Code when you sign in and keep it running after you close the window."),
+        msg("Start l4code when you sign in and keep it running after you close the window."),
       )}
       control={
         <Switch

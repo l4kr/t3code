@@ -49,7 +49,7 @@ export function deviceProcessTree(
 }
 
 const DEVICE_HUB = /\/expo-device-hub\/dist\/server\/cli\.mjs(?:\s|$)/;
-// T3's own tools drive simulators only for a Device panel, whose claim already counts.
+// l4code's own tools drive simulators only for a Device panel, whose claim already counts.
 const T3_DEVICE_TOOL = /\/expo-device-hub\/dist\/server\/cli\.mjs(?:\s|$)|\/agent-device\/dist\//;
 const SIMULATOR_APP = /\/Simulator\.app\/Contents\/MacOS\/Simulator(?:\s|$)/;
 const TEST_HOST = /(?:^|\/)(?:xcodebuild|xctest)(?:\s|$)/;
@@ -61,7 +61,7 @@ export interface SimulatorUse {
   readonly booted: ReadonlyMap<string, number>;
   /** Simulators a build, test or other tool is driving. */
   readonly driven: ReadonlySet<string>;
-  /** Another T3 Code's device hub runs here and may be showing any simulator. */
+  /** Another l4code's device hub runs here and may be showing any simulator. */
   readonly sharedHost: boolean;
 }
 
