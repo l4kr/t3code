@@ -5,7 +5,7 @@ import { Chip } from "../../components/ui/Chip";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import type { EnvironmentId } from "@t3tools/contracts";
-import type { ThreadListView } from "../threads/threadListV2";
+import type { ThreadListView } from "../threads/threadList";
 import { ThreadListSectionPills } from "./ThreadListSectionPills";
 import {
   type HomeListFilterMenuEnvironment,

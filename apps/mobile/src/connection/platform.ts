@@ -1,8 +1,8 @@
 import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
 import { ConnectionBlockedError, Wakeups } from "@t3tools/client-runtime/connection";
 import * as Clock from "effect/Clock";
+import { translatableDetail } from "@t3tools/client-runtime/errors";
 import { msg } from "gt-react-native";
-import { m } from "../i18n/messages";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -83,7 +83,7 @@ const layerCapabilities = Layer.effectContext(
             Effect.fail(
               new ConnectionBlockedError({
                 reason: "unsupported",
-                detail: m(
+                ...translatableDetail(
                   msg`${{ feature: "SSH" }} environments are only available in the desktop app.`,
                 ),
               }),
@@ -93,7 +93,7 @@ const layerCapabilities = Layer.effectContext(
             Effect.fail(
               new ConnectionBlockedError({
                 reason: "unsupported",
-                detail: m(
+                ...translatableDetail(
                   msg`${{ feature: "SSH" }} environments are only available in the desktop app.`,
                 ),
               }),

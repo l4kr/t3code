@@ -31,11 +31,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 it.each(["thread", "draft"] as const)(
   "a long prompt grows the %s composer to the full chat height and leaves room for a terminal",
   async (kind) => {

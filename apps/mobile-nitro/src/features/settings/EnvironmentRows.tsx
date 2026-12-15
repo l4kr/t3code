@@ -385,11 +385,13 @@ export function ConnectionEnvironmentRow(props: {
             name="pin"
             size={15}
             color={entry.pinned === true ? theme.foreground : theme.iconMuted}
-            opacity={entry.pinned === true ? 1 : 0.45}
           />
         </Pressable>
         {props.opensDetails ? (
-          <View layout={{ width: 1, height: 24 }} style={{ background: theme.borderSubtle }} />
+          <View
+            layout={{ width: 1, height: 24 }}
+            style={{ background: theme.iconMuted, opacity: 0.6 }}
+          />
         ) : null}
         <Switch
           value={status.enabled}

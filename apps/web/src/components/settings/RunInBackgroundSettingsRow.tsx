@@ -8,7 +8,6 @@ import {
   refreshDesktopRunInBackgroundState,
 } from "~/state/desktopRunInBackground";
 import { useEnvironmentQuery } from "~/state/query";
-import { m } from "../../i18n/messages";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SettingsRow } from "./settingsLayout";
@@ -33,11 +32,11 @@ export function RunInBackgroundSettingsRow() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: m(msg("Could not update background setting")),
+            title: resolve(msg("Could not update background setting")),
             description:
               error instanceof Error
-                ? (thrownErrorMessage(error, m) ?? error.message)
-                : m(msg("Something went wrong.")),
+                ? (thrownErrorMessage(error, resolve) ?? error.message)
+                : resolve(msg("Something went wrong.")),
           }),
         );
       })

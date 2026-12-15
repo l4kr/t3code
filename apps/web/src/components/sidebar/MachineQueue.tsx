@@ -8,7 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useRouter } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { Gamepad2, ListOrdered, Minus, Plus, Smartphone, SmartphoneCharging } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
@@ -175,6 +175,7 @@ export function MachineQueue({
   readonly stopAll: ReactNode;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const canEdit = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const game = queue.active.some((entry) => entry.kind === "game");
   const simulators = simulatorCount(activity);
@@ -193,7 +194,7 @@ export function MachineQueue({
       environmentId,
       input: { simulatorLimit: queue.simulatorLimit + delta },
     });
-    if (result._tag === "Failure") setError(formatEnvironmentQueryError(result.cause));
+    if (result._tag === "Failure") setError(formatEnvironmentQueryError(result.cause, m));
     else refresh();
     setSaving(false);
   };

@@ -48,6 +48,7 @@ apps/mobile/clerk-theme.json
 apps/mobile/scripts/sourcemap-upload.mts
 apps/mobile/scripts/upload-sourcemaps.mts
 apps/mobile/src/components/ui/WelcomeIntro.tsx
+apps/mobile/src/features/cloud/AccountView.tsx
 apps/mobile/src/features/cloud/CloudAuthProvider.test.ts
 apps/mobile/src/features/cloud/CloudAuthProvider.tsx
 apps/mobile/src/features/cloud/ConnectOnboardingRouteScreen.tsx
@@ -73,6 +74,8 @@ apps/mobile/src/features/connection/connectDeviceApproval.test.ts
 apps/mobile/src/features/connection/connectDeviceApproval.ts
 apps/mobile/src/features/connection/environmentSections.test.ts
 apps/mobile/src/features/connection/environmentSections.ts
+apps/mobile/src/features/layout/account-presentation.android.tsx
+apps/mobile/src/features/layout/account-presentation.tsx
 apps/mobile/src/features/observability/ConnectionTracesSwitch.tsx
 apps/mobile/src/features/observability/diagnosticsSetting.ts
 apps/mobile/src/features/observability/tracing.ts

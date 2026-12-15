@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   closePanel: vi.fn(),
   panelOpen: true,
   extraSurfaces: [] as unknown[],
+  closeStoppedDevice: vi.fn(),
 }));
 const phone = {
   hostId: "local",
@@ -99,6 +100,7 @@ vi.mock("~/rightPanelStore", () => ({
       openDevice: mocks.openDevice,
       closeSurface: mocks.closeSurface,
       close: mocks.closePanel,
+      closeStoppedDevice: mocks.closeStoppedDevice,
     }),
     subscribe: () => () => undefined,
   },

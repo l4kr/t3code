@@ -6,7 +6,7 @@ import { msg } from "gt-react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 
-import { m } from "../i18n/messages";
+import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
 
 type DesktopRunInBackgroundBridge = DesktopBridge["runInBackground"];
 
@@ -15,7 +15,11 @@ class DesktopRunInBackgroundLoadError extends Schema.TaggedError<DesktopRunInBac
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return m(msg("Failed to load whether l4code runs in the background."));
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Failed to load whether l4code runs in the background.")];
   }
 }
 

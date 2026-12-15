@@ -26,6 +26,6 @@ Configure defaults in **Settings → Browser**:
 
 Agents can open tabs, navigate, click, type, inspect accessibility snapshots, and take screenshots using l4code's `preview_*` tools.
 
-- Toggle **Settings → Browser → Agent browser access** (per environment or project override; takes effect when the next agent session starts).
+- Toggle **Settings → Browser → Agent browser access** (per environment or project override; takes effect when the next agent session starts). When it is off, l4code also stops turning on [Claude in Chrome](./providers-claude.md#claude-in-chrome) automatically. Your own Claude in Chrome settings, such as `--chrome`, still apply.
 - **Agent tabs**: A tab an agent opens joins the thread's right panel without opening it. Open the panel to watch.
 - **Take control**: Click **Take control** before interacting with an agent's tab, and release control when you want the agent to resume.

@@ -7,7 +7,7 @@ import { createContext, createElement, useContext, useState, type PropsWithChild
 import type { ThreadListFilters } from "../../persistence/mobile-preferences";
 import { saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
-import type { ThreadListView } from "../threads/threadListV2";
+import type { ThreadListView } from "../threads/threadList";
 import type { HomeProjectSortOrder } from "./homeThreadList";
 
 export interface HomeListOptions {

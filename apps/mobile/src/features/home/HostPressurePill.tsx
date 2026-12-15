@@ -5,6 +5,7 @@ import {
   canHideHostPressureUntilClear,
   type HostPressureHide,
   hideHostPressure,
+  macOSMemoryMessage,
   shownHostPressureKinds,
 } from "@t3tools/client-runtime/host-pressure-dismissals";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
@@ -19,7 +20,7 @@ import {
 } from "@t3tools/contracts";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 
@@ -50,7 +51,6 @@ type Strained = {
 };
 
 /**
- * Only severe pressure earns a warning: a machine that is merely busy is working as intended.
  * One pill however many machines are strained. It expands in place to explain and offer hide
  * options; swiping it away hides it until the problem clears.
  */
@@ -272,6 +272,7 @@ function SingleMachineDetails(props: {
   readonly onOpenStorage: OpenStorage;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { pressure } = props.entry;
   return (
     <>
@@ -283,7 +284,9 @@ function SingleMachineDetails(props: {
             </AppText>
           ) : null}
           <AppText textRole="footnote" className="text-foreground-muted">
-            {kindExplanation(gt, kind, pressure)}
+            {kind === "memory" && pressure?.macOSMemory
+              ? m(macOSMemoryMessage(pressure.macOSMemory, formatBytes))
+              : kindExplanation(gt, kind, pressure)}
           </AppText>
           {kind === "disk" ? (
             <StorageMapLink onPress={() => props.onOpenStorage(props.entry.environmentId)} />
@@ -302,6 +305,7 @@ function MachinesDetails(props: {
   readonly onOpenStorage: OpenStorage;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const kinds = HOST_PRESSURE_KINDS.filter((kind) =>
     props.strained.some((entry) => entry.kinds.includes(kind)),
   );
@@ -333,6 +337,11 @@ function MachinesDetails(props: {
           </View>
           {entry.kinds.includes("disk") ? (
             <StorageMapLink onPress={() => props.onOpenStorage(entry.environmentId)} />
+          ) : null}
+          {entry.kinds.includes("memory") && entry.pressure.macOSMemory ? (
+            <AppText textRole="footnote" className="text-foreground-muted">
+              {m(macOSMemoryMessage(entry.pressure.macOSMemory, formatBytes))}
+            </AppText>
           ) : null}
           <AgentRows entry={entry} onOpenThread={props.onOpenThread} />
         </View>

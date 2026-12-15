@@ -11,6 +11,7 @@ import {
 describe("decodePreferences", () => {
   it("defaults a missing or unreadable file", () => {
     expect(DEFAULT_PREFERENCES.streamingHapticsEnabled).toBe(false);
+    expect(DEFAULT_PREFERENCES.resizeImageAttachments).toBe(true);
     expect(decodePreferences(undefined)).toEqual(DEFAULT_PREFERENCES);
     expect(decodePreferences(JSON.stringify({})).streamingHapticsEnabled).toBe(false);
     expect(decodePreferences(JSON.stringify({})).showVoiceInputInComposer).toBe(true);
@@ -125,10 +126,12 @@ describe("decodePreferences", () => {
       ],
       workingShelfEnabled: false,
       boringSidebarEnabled: true,
+      labsWarningAccepted: true,
       useLastProjectForNewThreads: false,
       lastThreadProject: { environmentId: "env-1", projectId: "proj-1" },
       navigationTabOrder: ["threads", "issues", "pullRequests", "usage"],
       hiddenNavigationTabs: ["usage"],
+      threadSwipes: { full: "pin", secondary: "copy-thread" },
       threadRowLayout: {
         top: ["projectIcon", "title:truncate", "time"],
         middle: [],
@@ -136,8 +139,10 @@ describe("decodePreferences", () => {
         hidden: ["projectName", "environment:wide", "pullRequest", "issues", "subagents"],
         keep: [],
       },
+      threadRowLayoutSetAt: "2026-11-30T10:00:00.000Z",
       threadListWorkingShelfExpanded: true,
       threadListCollapsedProjectFolders: ["repo:github.com/t3/code"],
+      threadListToggledGroups: ["group-1", "settled:group-2"],
       threadListSnoozedShelfExpanded: true,
       threadListSettledShelfExpanded: false,
       workflowQuestionKind: "approval",
@@ -150,9 +155,14 @@ describe("decodePreferences", () => {
         },
       ],
       microphones: [{ kind: "bluetooth", uid: "bt-1", name: "AirPods Pro" }, { kind: "builtIn" }],
+      dictationEnabled: false,
+      rawAudioEnabled: true,
       liveActivitiesEnabled: false,
+      notificationsOnlyWhenNeeded: true,
       streamingHapticsEnabled: true,
       showVoiceInputInComposer: false,
+      resizeImageAttachments: false,
+      openThreadsAtLastUserMessage: true,
       usageLimitsShowUsed: true,
       pinnedSkills: [{ name: "ship", background: true }, { name: "merge" }],
     } as const;

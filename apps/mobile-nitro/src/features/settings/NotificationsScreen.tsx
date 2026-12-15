@@ -7,7 +7,11 @@ import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { t3Platform } from "../../platform/native.ts";
 import { directPushEnvironmentIdsAtom } from "../notifications/directPush.ts";
-import { preferencesAtom, preferencesLoadedAtom } from "../../state/preferences.ts";
+import {
+  preferencesAtom,
+  preferencesLoadedAtom,
+  savePreferences,
+} from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { showAlert } from "../../ui/uikit.ts";
@@ -15,6 +19,7 @@ import {
   type NotificationPermission,
   pushRegistrationAtom,
   readNotificationPermission,
+  refreshPushRegistration,
   requestNotificationPermission,
   setLiveActivitiesEnabled,
 } from "../notifications/pushRegistration.ts";
@@ -38,6 +43,7 @@ export function NotificationsScreen() {
   const [permission, setPermission] = useState<NotificationPermission | "checking">("checking");
   const [requesting, setRequesting] = useState(false);
   const [liveActivityUpdating, setLiveActivityUpdating] = useState(false);
+  const [savingOnlyWhenNeeded, setSavingOnlyWhenNeeded] = useState(false);
   const liveActivityWriteInFlight = useRef(false);
 
   useEffect(() => {
@@ -106,6 +112,25 @@ export function NotificationsScreen() {
     );
   };
 
+  const onOnlyWhenNeededChange = async (notificationsOnlyWhenNeeded: boolean) => {
+    setSavingOnlyWhenNeeded(true);
+    try {
+      await savePreferences({ notificationsOnlyWhenNeeded }).catch(() => undefined);
+      if (!(await refreshPushRegistration())) {
+        void showAlert(
+          mNow(msg("Couldn't update notifications")),
+          mNow(
+            msg(
+              "Your choice is saved, but this device could not reach your environments. It will apply the next time you open the app.",
+            ),
+          ),
+        );
+      }
+    } finally {
+      setSavingOnlyWhenNeeded(false);
+    }
+  };
+
   const onLiveActivitiesChange = async (enabled: boolean) => {
     if (liveActivityWriteInFlight.current) return;
     liveActivityWriteInFlight.current = true;
@@ -157,6 +182,13 @@ export function NotificationsScreen() {
           }
           disabled={!available || requesting}
           onChange={onNotificationsChange}
+        />
+        <ToggleRow
+          title={m(msg("Only when a thread needs you"))}
+          description={m(msg("Approvals, questions and failures. Finished turns stay quiet."))}
+          value={preferencesLoaded ? preferences.notificationsOnlyWhenNeeded : null}
+          disabled={!available || savingOnlyWhenNeeded}
+          onChange={(value) => void onOnlyWhenNeededChange(value)}
         />
         <ToggleRow
           title={m(msg("Live Activity Updates"))}

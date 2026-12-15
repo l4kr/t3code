@@ -64,6 +64,7 @@ describe("thread details items", () => {
       "machineLoad",
       "skills",
       "environment",
+      "workspace",
       "openIn",
       "scripts",
       "merges",
@@ -86,8 +87,8 @@ describe("thread details items", () => {
         "tasks",
       ),
     ).toEqual([]);
-    expect(moveThreadDetailsBlock(order, "environment", "openIn").slice(0, 2)).toEqual([
-      "openIn",
+    expect(moveThreadDetailsBlock(order, "environment", "workspace").slice(0, 2)).toEqual([
+      "workspace",
       "environment",
     ]);
   });

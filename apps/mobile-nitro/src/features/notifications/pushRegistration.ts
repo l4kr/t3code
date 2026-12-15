@@ -7,7 +7,7 @@ import { loadOrCreateDeviceId } from "../../connection/backgroundActivity.ts";
 import { m } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { t3Platform } from "../../platform/native.ts";
-import { readPreferences, savePreferences } from "../../state/preferences.ts";
+import { loadPreferences, readPreferences, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import {
@@ -37,6 +37,7 @@ const PUSH_TOKEN_WAIT_MS = 15_000;
 let lastPushToken: string | null = null;
 let liveActivitiesOverride: boolean | undefined;
 let liveActivityTokenListenerInstalled = false;
+let registrationQueue: Promise<unknown> = Promise.resolve();
 
 function setState(next: PushRegistrationState): void {
   const current = appAtomRegistry.get(pushRegistrationAtom);
@@ -69,6 +70,7 @@ async function buildRegistration(liveActivitiesEnabled: boolean) {
   const build = t3Platform().getAppBuild();
   const permission = await t3Platform().getNotificationPermission();
   const pushToken = permission === "granted" ? await readPushToken() : null;
+  const notifyOnCompletion = readPreferences().notificationsOnlyWhenNeeded !== true;
   const parsedMajor = Number.parseInt(build.systemVersion.split(".")[0] ?? "", 10);
   const payload: DirectPushRegistration = {
     deviceId: loadOrCreateDeviceId(),
@@ -85,7 +87,7 @@ async function buildRegistration(liveActivitiesEnabled: boolean) {
       notificationsEnabled: permission === "granted",
       notifyOnApproval: true,
       notifyOnInput: true,
-      notifyOnCompletion: true,
+      notifyOnCompletion,
       notifyOnFailure: true,
     },
   };
@@ -94,16 +96,28 @@ async function buildRegistration(liveActivitiesEnabled: boolean) {
 
 let directPushStarted = false;
 
-async function registerWithDirectPushEnvironments(force = false): Promise<void> {
-  if (Platform.OS !== "ios" || !hasDirectPush()) return;
+async function registerWithDirectPushEnvironments(force = false): Promise<boolean> {
+  if (Platform.OS !== "ios" || !hasDirectPush()) return false;
+  loadPreferences();
   const { payload, pushToken } = await buildRegistration(isLiveActivitiesEnabled());
-  if (!(await registerDeviceWithEnvironments(payload, { force }))) return;
+  if (!(await registerDeviceWithEnvironments(payload, { force }))) return false;
   setState({ status: "registered", withPushToken: Boolean(pushToken) });
   const platform = t3Platform();
   for (const activityId of platform.getActiveAgentLiveActivityIds()) {
     const token = platform.getAgentLiveActivityPushToken(activityId);
     if (token) await registerLiveActivityWithEnvironments(payload.deviceId, token);
   }
+  return true;
+}
+
+function registerInOrder(force = false): Promise<boolean> {
+  const next = registrationQueue.then(() => registerWithDirectPushEnvironments(force));
+  registrationQueue = next.catch(() => undefined);
+  return next;
+}
+
+export function refreshPushRegistration(): Promise<boolean> {
+  return registerInOrder().catch(() => false);
 }
 
 /** Registers this device with every connected server that sends notifications itself. */
@@ -111,8 +125,7 @@ export function startDirectPushRegistration(): void {
   if (directPushStarted || Platform.OS !== "ios") return;
   directPushStarted = true;
   ensureLiveActivityTokenListener();
-  const register = (force: boolean) =>
-    void registerWithDirectPushEnvironments(force).catch(() => undefined);
+  const register = (force: boolean) => void registerInOrder(force).catch(() => undefined);
   appAtomRegistry.subscribe(directPushEnvironmentIdsAtom, () => register(false));
   onAppStateChange((state) => {
     if (state === "active") register(true);
@@ -196,7 +209,7 @@ async function applyLiveActivityRegistrationPreference(enabled: boolean): Promis
       await t3Platform().endAllAgentLiveActivities();
     } catch {}
   }
-  await registerWithDirectPushEnvironments().catch(() => undefined);
+  await registerInOrder().catch(() => undefined);
 }
 
 /** Saves the Live Activity preference and tells every environment that pushes to this device. */
@@ -227,7 +240,7 @@ export async function readNotificationPermission(): Promise<NotificationPermissi
 export async function requestNotificationPermission(): Promise<NotificationPermission> {
   const permission = toPermission(await t3Platform().requestNotificationPermission());
   if (permission === "granted") {
-    await registerWithDirectPushEnvironments(true).catch(() => undefined);
+    await registerInOrder(true).catch(() => undefined);
   }
   return permission;
 }

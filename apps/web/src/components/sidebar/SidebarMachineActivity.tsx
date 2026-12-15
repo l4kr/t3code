@@ -9,7 +9,7 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import { processSummary } from "@t3tools/client-runtime/state/machineActivity";
 import { useRouter } from "@tanstack/react-router";
 import { ChevronRightIcon, CpuIcon, MemoryStickIcon, Smartphone } from "lucide-react";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useShelfDockStore } from "~/shelfDockStore";
@@ -162,6 +162,7 @@ function MachineActivityDetails({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const routeTarget = useThreadRouteTarget();
   const router = useRouter();
@@ -185,7 +186,7 @@ function MachineActivityDetails({
       const listed = await listDevices({ environmentId, input: {} });
       if (listed._tag === "Failure") {
         setOpening(null);
-        setError(formatEnvironmentQueryError(listed.cause));
+        setError(formatEnvironmentQueryError(listed.cause, m));
         return;
       }
       devices = listed.value;
@@ -238,7 +239,7 @@ function MachineActivityDetails({
     });
     setOpening(null);
     if (opened._tag === "Failure") {
-      setError(formatEnvironmentQueryError(opened.cause));
+      setError(formatEnvironmentQueryError(opened.cause, m));
       return;
     }
     onClose();
@@ -262,7 +263,7 @@ function MachineActivityDetails({
       ),
     );
     const failure = results.find((result) => result._tag === "Failure");
-    if (failure?._tag === "Failure") setError(formatEnvironmentQueryError(failure.cause));
+    if (failure?._tag === "Failure") setError(formatEnvironmentQueryError(failure.cause, m));
   };
 
   const listedDevices = activity.queue ? [] : activity.devices;

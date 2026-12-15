@@ -7,6 +7,13 @@ import { useViewControllerSize } from "../../navigation/createSheetStackNavigato
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
+import { useTheme } from "../../ui/theme.ts";
+
+// Backgrounds match the edges of the welcome artwork.
+const palettes = {
+  dark: { background: "#000000", foreground: "#ffffff", muted: "#aaa9b2", underline: "#626168" },
+  light: { background: "#ffffff", foreground: "#000000", muted: "#6c6b74", underline: "#b4b3ba" },
+} as const;
 
 const buttonLayout = {
   minHeight: 54,
@@ -23,13 +30,15 @@ const buttonLayout = {
 
 export function WelcomeScreen(props: { readonly onPair: () => void }) {
   const m = useMessages();
+  const { appearance } = useTheme();
+  const colors = palettes[appearance];
   const { width, height } = useViewControllerSize(useRootContext());
   const insets = useSafeArea("top", "bottom", "left", "right");
   const availableHeight = Math.max(0, height - insets.top - insets.bottom);
   const artWidth = Math.min(600, Math.max(0, width - insets.left - insets.right));
   return (
     <ScrollView
-      style={{ background: "#000000" }}
+      style={{ background: colors.background }}
       contentInsetAdjustmentBehavior="never"
       showsVerticalScrollIndicator={false}
     >
@@ -45,13 +54,14 @@ export function WelcomeScreen(props: { readonly onPair: () => void }) {
         }}
       >
         <WelcomeIntro
+          scheme={appearance}
           width={Math.min(artWidth, (Math.max(140, availableHeight - 322) * 640) / 380)}
         >
           <Text
             fontSize={32}
             lineHeight={39}
             fontWeight="bold"
-            color="#ffffff"
+            color={colors.foreground}
             numberOfLines={0}
             textAlign="center"
           >
@@ -63,19 +73,19 @@ export function WelcomeScreen(props: { readonly onPair: () => void }) {
               marginTop: 36,
               ...buttonLayout,
             }}
-            style={{ background: "#ffffff", cornerRadius: 18 }}
+            style={{ background: colors.foreground, cornerRadius: 18 }}
           >
             <Text
               fontSize={17}
               fontWeight="bold"
-              color="#000000"
+              color={colors.background}
               numberOfLines={0}
               textAlign="center"
               layout={{ flexShrink: 1 }}
             >
               {m(msg("Add Environment"))}
             </Text>
-            <Icon name="arrow.right" size={17} color="#000000" />
+            <Icon name="arrow.right" size={17} color={colors.background} />
           </Pressable>
         </WelcomeIntro>
       </ScrollViewContent>

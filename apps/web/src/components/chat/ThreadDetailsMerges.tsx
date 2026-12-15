@@ -9,7 +9,7 @@ import type {
   VcsProjectReleaseCommit,
   VcsProjectReleaseStatusResult,
 } from "@t3tools/contracts";
-import { msg, part, plural, T, useGT, Var } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { ChevronDownIcon, PackageCheckIcon, RefreshCwIcon, TagIcon } from "lucide-react";
 import { Schema } from "effect";
 import { useState, type ReactNode } from "react";
@@ -17,7 +17,6 @@ import { useState, type ReactNode } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import { useClientSettings } from "../../hooks/useSettings";
-import { m } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -230,6 +229,7 @@ export function ThreadDetailsMerges({
   cwd: string;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const query = useEnvironmentQuery(
     vcsEnvironment.projectReleases({ environmentId, input: { cwd } }),

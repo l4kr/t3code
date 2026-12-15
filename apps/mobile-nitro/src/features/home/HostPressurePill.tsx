@@ -5,6 +5,7 @@ import {
   canHideHostPressureUntilClear,
   type HostPressureHide,
   hideHostPressure,
+  macOSMemoryMessage,
   shownHostPressureKinds,
 } from "@t3tools/client-runtime/host-pressure-dismissals";
 import { isAtomCommandInterrupted, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -367,7 +368,9 @@ function SingleMachineDetails(props: {
             </Text>
           ) : null}
           <Text fontSize={13} lineHeight={18} color={theme.muted}>
-            {kindExplanation(m, kind, pressure)}
+            {kind === "memory" && pressure?.macOSMemory
+              ? m(macOSMemoryMessage(pressure.macOSMemory, formatBytes))
+              : kindExplanation(m, kind, pressure)}
           </Text>
           {kind === "disk" ? (
             <StorageLink onPress={() => props.onOpenStorage(props.entry.environmentId)} />
@@ -418,6 +421,11 @@ function MachinesDetails(props: {
           </View>
           {entry.kinds.includes("disk") ? (
             <StorageLink onPress={() => props.onOpenStorage(entry.environmentId)} />
+          ) : null}
+          {entry.kinds.includes("memory") && entry.pressure.macOSMemory ? (
+            <Text fontSize={13} lineHeight={18} color={theme.muted}>
+              {m(macOSMemoryMessage(entry.pressure.macOSMemory, formatBytes))}
+            </Text>
           ) : null}
           <AgentRows entry={entry} onOpenThread={props.onOpenThread} />
         </View>

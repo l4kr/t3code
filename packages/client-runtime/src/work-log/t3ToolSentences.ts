@@ -1991,4 +1991,38 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
         )}`,
     },
   ],
+  [
+    "Write\nWriting\nWrote\nT3 feedback",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Writing l4code feedback",
+            completed: "Wrote l4code feedback",
+            failed: "Failed to write l4code feedback",
+            declined: "Declined to write l4code feedback",
+            stopped: "Stopped writing l4code feedback",
+            other: "Writing l4code feedback",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Search\nSearching\nSearched\nT3 tools",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Searching l4code tools",
+            completed: "Searched l4code tools",
+            failed: "Failed to search l4code tools",
+            declined: "Declined to search l4code tools",
+            stopped: "Stopped searching l4code tools",
+            other: "Searching l4code tools",
+          },
+        )}`,
+    },
+  ],
 ]);

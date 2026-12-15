@@ -3,7 +3,7 @@ import { ScrollView } from "react-native";
 
 import { Chip } from "../../components/ui/Chip";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import type { ThreadListView } from "../threads/threadListV2";
+import type { ThreadListView } from "../threads/threadList";
 import { threadListSections, type ThreadListViewCounts } from "./home-list-filter-menu";
 
 export interface ThreadListSectionPillsProps {

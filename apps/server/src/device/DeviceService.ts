@@ -306,6 +306,7 @@ export class DeviceService extends Context.Service<
      * nothing has them open, and deletes the ones it created whose thread's data expired.
      */
     readonly releaseUnused: (use: DeviceUseLookup) => Effect.Effect<void>;
+    readonly stopLocalHelpers: Effect.Effect<void>;
     readonly shutdown: (input: DeviceShutdownInput) => Effect.Effect<void, DeviceError>;
     readonly detail: (input: DeviceDetailInput) => Effect.Effect<DeviceDetail, DeviceError>;
     readonly action: (input: DeviceActionInput) => Effect.Effect<DeviceDetail, DeviceError>;
@@ -2581,6 +2582,9 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       close,
       create,
       releaseUnused,
+      stopLocalHelpers: lifecycleLock.withPermit(
+        hosts.get(LOCAL_DEVICE_HOST_ID)?.stop ?? Effect.void,
+      ),
       shutdown,
       detail,
       action,
