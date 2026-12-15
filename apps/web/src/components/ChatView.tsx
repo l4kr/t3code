@@ -4392,20 +4392,24 @@ export default function ChatView(props: ChatViewProps) {
                               />
                             ) : null}
                             {composerShoulderTabsHost &&
-                            shouldUsePlanSidebarSheet &&
                             !isDraftHeroState &&
                             !embedded &&
-                            activeThreadRef &&
-                            composerTabSurfaces.length > 0
+                            activeThreadRef
                               ? createPortal(
                                   <ComposerPanelTabs
-                                    surfaces={composerTabSurfaces}
-                                    activeSurfaceId={rightPanelState.activeSurfaceId}
                                     environmentId={activeThreadRef.environmentId}
+                                    threadId={activeThreadRef.threadId}
+                                    surfaces={composerTabSurfaces}
+                                    listSurfaces={shouldUsePlanSidebarSheet}
+                                    activeSurfaceId={rightPanelState.activeSurfaceId}
+                                    shownSurfaceId={
+                                      rightPanelOpen ? rightPanelState.activeSurfaceId : null
+                                    }
+                                    offerServers={isServerThread && browserAvailable}
                                     previewSessions={activePreviewState.sessions}
                                     desktopByTabId={activePreviewState.desktopByTabId}
                                     terminalLabelsById={activeTerminalLabelsById}
-                                    hidden={rightPanelOpen}
+                                    hidden={shouldUsePlanSidebarSheet && rightPanelOpen}
                                     onOpen={activateRightPanelSurfaceStable}
                                   />,
                                   composerShoulderTabsHost,
