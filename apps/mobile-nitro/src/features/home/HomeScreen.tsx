@@ -15,7 +15,6 @@ import {
   type ProjectFolderDot,
   type ThreadListV2ProjectFolders,
   type ThreadListV2ThreadListItem,
-  type ThreadListView,
 } from "@t3tools/client-runtime/state/thread-list";
 import { computeThreadMoveAvailability } from "@t3tools/client-runtime/state/thread-order";
 import {
@@ -84,11 +83,9 @@ import type { StackNavigationProp } from "nitro-ui-navigation";
 import {
   createListDataSource,
   List,
-  type ListDataSource,
   type ListDataSourceConfig,
   type ListItem,
   type ListRenderers,
-  type ViewRef,
   View,
 } from "nitro-ui-renderer";
 
@@ -160,8 +157,6 @@ import {
   ListEmptyCard,
   ProjectFolderHeader,
   ProjectFolderMoreRow,
-  SHELF_MIN_HEIGHT,
-  ShelfHeader,
   ShowMoreRow,
 } from "./ThreadListParts.tsx";
 import {
@@ -182,11 +177,17 @@ import {
   THREAD_LIST_SECTION_DOCK_HEIGHT,
   ThreadListSectionDock,
 } from "./ThreadListSectionDock.tsx";
-import { threadListSectionEmptyTitle, threadListSectionTabs } from "./threadListSections.ts";
+import {
+  type ThreadListSection,
+  threadListSectionEmptyTitle,
+  threadListSectionTabs,
+} from "./threadListSections.ts";
+import {
+  THREAD_LIST_SECTION_POPOVER_HEADER_HEIGHT,
+  ThreadListSectionPopover,
+} from "./ThreadListSectionPopover.tsx";
 import { claimThreadUndoNoticeClearance } from "./threadUndoNotice.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
-
-type ShelfKind = "working" | "snoozed" | "settled";
 
 const SELECTION_DISMISS_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "back",
@@ -197,7 +198,6 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 // Card and slim rows are different view trees; separate cell types let UIKit reuse a cell that
 // already holds the right one, so React updates it instead of rebuilding it mid-scroll.
 type Rows = {
-  shelfGap: null;
   chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
   thread: ThreadRowData;
   threadFolder: ThreadRowData;
@@ -225,14 +225,6 @@ type Rows = {
     readonly onPress: () => void;
     readonly sidebarPane: boolean;
   };
-  shelf: {
-    readonly kind: ShelfKind;
-    readonly count: number;
-    readonly split?: { readonly working: number; readonly waiting: number };
-    readonly expanded: boolean;
-    readonly onToggle: () => void;
-    readonly sidebarPane: boolean;
-  };
   showMore: {
     readonly hiddenCount: number;
     readonly onPress: () => void;
@@ -241,14 +233,7 @@ type Rows = {
   empty: { readonly title: string; readonly detail: string | null };
 };
 
-const SHELF_PREFERENCE = {
-  working: "threadListWorkingShelfExpanded",
-  snoozed: "threadListSnoozedShelfExpanded",
-  settled: "threadListSettledShelfExpanded",
-} as const;
-
 const chatRenderers: ListRenderers<Rows> = {
-  shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
   chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
   thread: ({ item }) => <ThreadListRow {...item.data} />,
   threadFolder: ({ item }) => <ThreadListRow {...item.data} />,
@@ -268,16 +253,6 @@ const chatRenderers: ListRenderers<Rows> = {
     return <ProjectFolderHeader {...headerProps} />;
   },
   projectFolderMore: ({ item }) => <ProjectFolderMoreRow {...item.data} />,
-  shelf: ({ item }) => (
-    <ShelfHeader
-      kind={item.data.kind}
-      count={item.data.count}
-      {...(item.data.split === undefined ? {} : { split: item.data.split })}
-      expanded={item.data.expanded}
-      onToggle={item.data.onToggle}
-      sidebarPane={item.data.sidebarPane}
-    />
-  ),
   showMore: ({ item }) => (
     <ShowMoreRow
       hiddenCount={item.data.hiddenCount}
@@ -288,78 +263,10 @@ const chatRenderers: ListRenderers<Rows> = {
   empty: ({ item }) => <ListEmptyCard title={item.data.title} detail={item.data.detail} />,
 };
 
-// Keep every thread in its own native cell so inserts above the viewport preserve the
-// visible thread. Only lists that could fit need to measure their remaining space.
-function measureChatRows(
-  rows: ListDataSource<Rows>,
-  viewport: number,
-  setGap: (height: number) => void,
-) {
-  const views = new Map<string, ViewRef>();
-  let frame: number | undefined;
-  function measure() {
-    frame = undefined;
-    let remaining = viewport;
-    for (let i = 0; i < rows.itemCount; i++) {
-      const item = rows.getItem(i);
-      if (item.type === "shelfGap") continue;
-      const height = views.get(item.key)?.getFrame().height;
-      if (!height) {
-        remaining = 0;
-        break;
-      }
-      remaining -= height;
-    }
-    setGap(Math.max(0, Math.floor(remaining)));
-  }
-  function schedule() {
-    frame ??= requestAnimationFrame(measure);
-  }
-  function measured<K extends keyof Rows>(type: K) {
-    return ({ item, index }: { item: ListItem<Rows, K>; index: number }) => (
-      <View
-        ref={(view) => {
-          if (view === null) {
-            views.delete(item.key);
-          } else {
-            views.set(item.key, view);
-            schedule();
-          }
-        }}
-      >
-        {chatRenderers[type]({ item, index })}
-      </View>
-    );
-  }
-  const renderers: ListRenderers<Rows> = {
-    ...chatRenderers,
-    chips: measured("chips"),
-    thread: measured("thread"),
-    threadFolder: measured("threadFolder"),
-    threadSlim: measured("threadSlim"),
-    pending: measured("pending"),
-    projectFolder: measured("projectFolder"),
-    projectFolderMore: measured("projectFolderMore"),
-    shelf: measured("shelf"),
-    showMore: measured("showMore"),
-  };
-  function subscribe() {
-    const unsubscribe = rows.subscribe(schedule);
-    schedule();
-    return () => {
-      unsubscribe();
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      frame = undefined;
-    };
-  }
-  return { renderers, subscribe };
-}
-
 const sameThreadRow = (left: { data: ThreadRowData }, right: { data: ThreadRowData }) =>
   threadRowsEqual(left.data, right.data);
 
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
-  shelfGap: () => true,
   chips: (left, right) => left.key === right.key,
   thread: sameThreadRow,
   threadFolder: sameThreadRow,
@@ -375,6 +282,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.scope.key === right.data.scope.key &&
     left.data.scope.title === right.data.scope.title &&
     left.data.scope.representative === right.data.scope.representative &&
+    left.data.scope.pinned === right.data.scope.pinned &&
     sameProjects(left.data.scope.projects, right.data.scope.projects) &&
     left.data.collapsed === right.data.collapsed &&
     left.data.hiddenCount === right.data.hiddenCount &&
@@ -383,12 +291,6 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.sidebarPane === right.data.sidebarPane,
   projectFolderMore: (left, right) =>
     left.data.hiddenCount === right.data.hiddenCount &&
-    left.data.sidebarPane === right.data.sidebarPane,
-  shelf: (left, right) =>
-    left.data.count === right.data.count &&
-    left.data.split?.working === right.data.split?.working &&
-    left.data.split?.waiting === right.data.split?.waiting &&
-    left.data.expanded === right.data.expanded &&
     left.data.sidebarPane === right.data.sidebarPane,
   showMore: (left, right) =>
     left.data.hiddenCount === right.data.hiddenCount &&
@@ -769,10 +671,10 @@ function ChatsContent() {
     environmentLabelById: searchEnvironmentLabelById,
   });
 
-  const [view, setView] = useState<ThreadListView>("inbox");
+  const [openSection, setOpenSection] = useState<ThreadListSection | null>(null);
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
   const [selection, setSelection] = useState<ThreadSelectionState>(IDLE_THREAD_SELECTION);
-  const settledResetKey = `${environmentFilter}:${projectFilter}:${view}:${searchQuery}`;
+  const settledResetKey = `${environmentFilter}:${projectFilter}:${openSection}:${searchQuery}`;
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
   const resetSelection = lastSettledResetKey !== settledResetKey;
   if (resetSelection) {
@@ -859,11 +761,6 @@ function ChatsContent() {
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
   ]);
-  const {
-    threadListWorkingShelfExpanded: workingShelfExpanded,
-    threadListSnoozedShelfExpanded: snoozedShelfExpanded,
-    threadListSettledShelfExpanded: settledShelfExpanded,
-  } = preferences;
   const layout = useMemo(
     () =>
       buildThreadListV2Items({
@@ -882,17 +779,15 @@ function ChatsContent() {
         settledLimit: settledVisibleCount,
         now: layoutTime,
         workingShelfEnabled,
-        workingShelfExpanded,
+        workingShelfExpanded: false,
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
-        snoozedShelfExpanded,
-        settledShelfExpanded,
+        snoozedShelfExpanded: false,
+        settledShelfExpanded: false,
         selectedThreadKey,
-        view,
       }),
     [
-      view,
       pendingOrder,
       threads,
       environmentFilter,
@@ -907,13 +802,50 @@ function ChatsContent() {
       settledVisibleCount,
       layoutTime,
       workingShelfEnabled,
-      workingShelfExpanded,
       projectFolders,
       inbox,
-      snoozedShelfExpanded,
-      settledShelfExpanded,
     ],
   );
+  const sectionLayout = useMemo(
+    () =>
+      openSection === null
+        ? null
+        : buildThreadListV2Items({
+            pendingOrder,
+            threads,
+            environmentId: environmentFilter === "all" ? null : environmentFilter,
+            projectRefs,
+            searchQuery: "",
+            settlementEnvironmentIds,
+            snoozeEnvironmentIds,
+            settledLimit: settledVisibleCount,
+            now: layoutTime,
+            workingShelfEnabled,
+            workingShelfExpanded: false,
+            projectFolders: null,
+            inboxReturnAt: inbox.returnedAt,
+            isWorking: inbox.isWorking,
+            snoozedShelfExpanded: false,
+            settledShelfExpanded: false,
+            selectedThreadKey,
+            view: openSection,
+          }),
+    [
+      openSection,
+      pendingOrder,
+      threads,
+      environmentFilter,
+      projectRefs,
+      selectedThreadKey,
+      settlementEnvironmentIds,
+      snoozeEnvironmentIds,
+      settledVisibleCount,
+      layoutTime,
+      workingShelfEnabled,
+      inbox,
+    ],
+  );
+  const sectionHiddenSettledCount = sectionLayout?.hiddenSettledCount ?? 0;
   const pendingTasks = useMemo(() => {
     const scopedProjectKeys =
       projectRefs === null
@@ -932,37 +864,35 @@ function ChatsContent() {
   const items = useMemo(
     () =>
       buildThreadListV2ListItems({
-        items: layout.items,
-        pendingTasks: view === "inbox" ? pendingTasks : [],
+        items: layout.items.slice(
+          0,
+          layout.workingShelfHeaderIndex ??
+            layout.snoozedShelfHeaderIndex ??
+            layout.settledShelfHeaderIndex ??
+            layout.items.length,
+        ),
+        pendingTasks,
         projectFolders: layout.projectFolders,
-        workingCount: layout.workingCount,
-        workingActiveCount: layout.workingActiveCount,
-        workingWaitingCount: layout.workingWaitingCount,
-        workingShelfExpanded,
-        workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
-        snoozedCount: layout.snoozedCount,
-        snoozedShelfExpanded,
-        snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
-        settledCount: layout.settledCount,
-        settledShelfExpanded,
-        settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
         snoozeLabelNow,
         snoozeEnvironmentIds,
         moveAvailability,
         resolve: m,
       }),
-    [
-      layout,
-      pendingTasks,
-      view,
-      workingShelfExpanded,
-      snoozedShelfExpanded,
-      settledShelfExpanded,
-      snoozeLabelNow,
-      snoozeEnvironmentIds,
-      moveAvailability,
-      m,
-    ],
+    [layout, pendingTasks, snoozeLabelNow, snoozeEnvironmentIds, moveAvailability, m],
+  );
+  const sectionItems = useMemo(
+    () =>
+      sectionLayout === null
+        ? null
+        : buildThreadListV2ListItems({
+            items: sectionLayout.items,
+            pendingTasks: [],
+            snoozeLabelNow,
+            snoozeEnvironmentIds,
+            moveAvailability,
+            resolve: m,
+          }),
+    [sectionLayout, snoozeLabelNow, snoozeEnvironmentIds, moveAvailability, m],
   );
 
   const visibleThreads = useMemo(
@@ -1075,8 +1005,8 @@ function ChatsContent() {
   const hasVisibleThreads = visibleThreads.length > 0;
   const { sectionCounts } = layout;
   const sectionTabs = useMemo(
-    () => threadListSectionTabs(sectionCounts, view, m),
-    [sectionCounts, view, m],
+    () => threadListSectionTabs(sectionCounts, openSection, m),
+    [sectionCounts, openSection, m],
   );
   const { rowChips, rowChipsKey } = useMemo(() => {
     const groups: ReadonlyArray<FilterGroup | ChipButton> = hasVisibleThreads
@@ -1174,6 +1104,7 @@ function ChatsContent() {
         onToggleMultiSelect: toggleMultiSelect,
         sidebarPane: inSidebar,
         syncing: syncingEnvironmentIds.has(environmentId),
+        onGlass: false,
         delegatedTasks: delegatedTaskLinesByParent.get(
           threadKey({ environmentId, threadId: thread.id }),
         ),
@@ -1206,10 +1137,6 @@ function ChatsContent() {
       delegatedTaskLinesByParent,
     ],
   );
-  const toggleShelf = useCallback((kind: ShelfKind) => {
-    const key = SHELF_PREFERENCE[kind];
-    void savePreferences({ [key]: !readPreferences()[key] });
-  }, []);
   const toggleProjectFolder = useCallback((folderKey: string) => {
     const next = new Set(readPreferences().threadListCollapsedProjectFolders);
     if (!next.delete(folderKey)) next.add(folderKey);
@@ -1252,25 +1179,23 @@ function ChatsContent() {
               title: m(msg("No results")),
               detail: m(msg`No threads matching "${{ query: searchQuery }}".`),
             }
-          : view !== "inbox"
-            ? { title: threadListSectionEmptyTitle(view, m), detail: null }
-            : projectScope !== null
+          : projectScope !== null
+            ? {
+                title: m(msg`No threads in ${{ name: projectScope.title }}`),
+                detail: m(msg("Choose another project or create a new task.")),
+              }
+            : environmentFilter !== "all"
               ? {
-                  title: m(msg`No threads in ${{ name: projectScope.title }}`),
-                  detail: m(msg("Choose another project or create a new task.")),
+                  title:
+                    selectedEnvironmentLabel === null
+                      ? m(msg("No threads in this environment"))
+                      : m(msg`No threads in ${{ name: selectedEnvironmentLabel }}`),
+                  detail: m(msg("Choose another environment or create a new task.")),
                 }
-              : environmentFilter !== "all"
-                ? {
-                    title:
-                      selectedEnvironmentLabel === null
-                        ? m(msg("No threads in this environment"))
-                        : m(msg`No threads in ${{ name: selectedEnvironmentLabel }}`),
-                    detail: m(msg("Choose another environment or create a new task.")),
-                  }
-                : {
-                    title: m(msg("No threads yet")),
-                    detail: m(msg("Create a task to start a new coding session.")),
-                  };
+              : {
+                  title: m(msg("No threads yet")),
+                  detail: m(msg("Create a task to start a new coding session.")),
+                };
 
   const [rows] = useState(() => createListDataSource<Rows>({ isContentEqualByType: rowContent }));
   const [noticeClearance, setNoticeClearance] = useState(0);
@@ -1290,25 +1215,11 @@ function ChatsContent() {
     sectionDockClearance,
     Platform.OS === "android" ? insets.bottom + 88 : 16,
   );
-  const listHeight =
-    height - listBottomPadding - (Platform.OS === "ios" ? insets.top + insets.bottom : 0);
-  const [shelfGap, setShelfGap] = useState(0);
-  const canFit =
-    items.length * SHELF_MIN_HEIGHT < listHeight &&
-    (layout.workingCount > 0 || layout.snoozedCount > 0 || layout.settledCount > 0);
-  const spacing = useMemo(
-    () => (canFit && width > 0 ? measureChatRows(rows, listHeight, setShelfGap) : null),
-    [canFit, rows, listHeight, width],
-  );
-  useLayoutEffect(() => spacing?.subscribe(), [spacing]);
-  const gap = spacing === null ? 0 : shelfGap;
-  const renderers = spacing?.renderers ?? chatRenderers;
   const chatsList = useMemo(
     () => (
       <List
-        key={view}
         dataSource={rows}
-        renderers={renderers}
+        renderers={chatRenderers}
         estimatedItemSize={72}
         contentPadding={{
           left: insets.left,
@@ -1319,7 +1230,7 @@ function ChatsContent() {
         layout={{ flex: 1 }}
       />
     ),
-    [view, rows, renderers, insets.left, insets.right, listBottomPadding],
+    [rows, insets.left, insets.right, listBottomPadding],
   );
 
   const hasAnyThreads =
@@ -1335,6 +1246,30 @@ function ChatsContent() {
       ? insets.bottom + sectionDockOffset + THREAD_LIST_SECTION_DOCK_HEIGHT + 8
       : 0;
   useLayoutEffect(() => claimThreadUndoNoticeClearance(undoNoticeClearance), [undoNoticeClearance]);
+  const sectionOpenable = focused && showsSectionDock && hasAnyThreads;
+  if (openSection !== null && !sectionOpenable) setOpenSection(null);
+  const closeSection = useCallback(() => setOpenSection(null), []);
+  const popoverSection = sectionOpenable ? (sectionTabs.find((tab) => tab.open) ?? null) : null;
+  const sectionPopoverBottom =
+    insets.bottom + sectionDockOffset + THREAD_LIST_SECTION_DOCK_HEIGHT + 10;
+  const sectionPopoverWidth = Math.max(0, Math.min(560, width - insets.left - insets.right - 24));
+  const sectionPopoverRowsHeight = (sectionItems ?? []).reduce(
+    (total, entry) =>
+      total + (entry.type !== "v2-thread" ? 0 : entry.item.variant === "card" ? 84 : 46),
+    0,
+  );
+  const sectionPopoverHeight = Math.round(
+    Math.min(
+      Math.max(THREAD_LIST_SECTION_POPOVER_HEADER_HEIGHT + 96, height * 0.62),
+      Math.max(
+        THREAD_LIST_SECTION_POPOVER_HEADER_HEIGHT + 96,
+        THREAD_LIST_SECTION_POPOVER_HEADER_HEIGHT +
+          sectionPopoverRowsHeight +
+          (sectionHiddenSettledCount > 0 ? 52 : 0) +
+          12,
+      ),
+    ),
+  );
   const preferredFolderProjectRef = useMemo(() => {
     if (selectedThreadKey === null) return null;
     const thread = threads.find(
@@ -1344,7 +1279,7 @@ function ChatsContent() {
   }, [selectedThreadKey, threads]);
 
   const { title: emptyTitle, detail: emptyDetail } = listEmpty;
-  const hiddenSettledCount = layout.hiddenSettledCount;
+  const sectionsHoldThreads = searchQuery === "" && sectionTabs.length > 0;
 
   // Chats stays mounted under a thread. Submit rows only when Chats is visible. A layout effect
   // hands rows known at mount to the list in the commit that mounts it; the list applies them in
@@ -1434,49 +1369,15 @@ function ChatsContent() {
             onPress: () => toggleProjectFolderShowAll(entry.folderKey),
           },
         });
-      } else {
-        const kind: ShelfKind =
-          entry.type === "v2-working-shelf"
-            ? "working"
-            : entry.type === "v2-snoozed-shelf"
-              ? "snoozed"
-              : "settled";
-        listRows.push({
-          type: "shelf",
-          key: entry.key,
-          data: {
-            kind,
-            count: entry.count,
-            ...(entry.type === "v2-working-shelf"
-              ? { split: { working: entry.activeCount, waiting: entry.waitingCount } }
-              : {}),
-            expanded: entry.expanded,
-            onToggle: () => toggleShelf(kind),
-            sidebarPane: inSidebar,
-          },
-        });
       }
     }
-    if (listRows.length === 0 && !(view === "settled" && hiddenSettledCount > 0))
+    if (listRows.length === 0 && !sectionsHoldThreads)
       listRows.push({
         type: "empty",
         key: "empty",
         data: { title: emptyTitle, detail: emptyDetail },
       });
-    if ((settledShelfExpanded || view === "settled") && hiddenSettledCount > 0) {
-      listRows.push({
-        type: "showMore",
-        key: "show-more",
-        data: { hiddenCount: hiddenSettledCount, onPress: showMoreSettled, sidebarPane: inSidebar },
-      });
-    }
     const next: ListItem<Rows>[] = [...chips, ...listRows];
-    if (gap > 0) {
-      const firstShelf = next.findIndex((row) => row.type === "shelf");
-      if (firstShelf >= 0) {
-        next.splice(firstShelf, 0, { type: "shelfGap", key: "shelf-gap", height: gap, data: null });
-      }
-    }
     // Retained row versions still incur a native snapshot apply when the source publishes.
     const changed =
       rows.itemCount !== next.length ||
@@ -1504,7 +1405,6 @@ function ChatsContent() {
     environmentCount,
     rowChipsKey,
     rowChips,
-    gap,
     recalledQuery,
     items,
     contextFor,
@@ -1517,15 +1417,54 @@ function ChatsContent() {
     toggleProjectFolder,
     toggleProjectFolderShowAll,
     startNewThreadInProject,
-    toggleShelf,
     emptyTitle,
     emptyDetail,
-    settledShelfExpanded,
-    view,
-    hiddenSettledCount,
-    showMoreSettled,
+    sectionsHoldThreads,
     rows,
     inSidebar,
+  ]);
+
+  const [sectionRows] = useState(() =>
+    createListDataSource<Rows>({ isContentEqualByType: rowContent }),
+  );
+  useLayoutEffect(() => {
+    if (openSection === null || sectionItems === null) return;
+    const next: ListItem<Rows>[] = [];
+    for (const entry of sectionItems) {
+      if (entry.type !== "v2-thread") continue;
+      next.push({
+        type: entry.item.variant === "card" ? "thread" : "threadSlim",
+        key: entry.key,
+        data: { item: entry, context: { ...contextFor(entry), onGlass: true } },
+      });
+    }
+    if (next.length === 0 && sectionHiddenSettledCount === 0) {
+      next.push({
+        type: "empty",
+        key: "empty",
+        data: { title: threadListSectionEmptyTitle(openSection, m), detail: null },
+      });
+    }
+    if (sectionHiddenSettledCount > 0) {
+      next.push({
+        type: "showMore",
+        key: "show-more",
+        data: {
+          hiddenCount: sectionHiddenSettledCount,
+          onPress: showMoreSettled,
+          sidebarPane: false,
+        },
+      });
+    }
+    sectionRows.replaceData(next);
+  }, [
+    openSection,
+    sectionItems,
+    sectionHiddenSettledCount,
+    contextFor,
+    showMoreSettled,
+    sectionRows,
+    m,
   ]);
 
   // Cancel and the clear button empty the field in one step; apps/mobile remembers the search then.
@@ -1721,12 +1660,27 @@ function ChatsContent() {
             : {})}
         />
       )}
+      <ThreadListSectionPopover
+        section={popoverSection}
+        bottom={sectionPopoverBottom}
+        width={sectionPopoverWidth}
+        height={sectionPopoverHeight}
+        onDismiss={closeSection}
+      >
+        <List
+          dataSource={sectionRows}
+          renderers={chatRenderers}
+          estimatedItemSize={72}
+          contentPadding={{ left: 0, right: 0, top: 0, bottom: 12 }}
+          layout={{ flex: 1 }}
+        />
+      </ThreadListSectionPopover>
       {showsSectionDock && hasAnyThreads ? (
         <ThreadListSectionDock
           tabs={sectionTabs}
           bottom={insets.bottom + sectionDockOffset}
           maxWidth={Math.max(0, width - insets.left - insets.right - 32)}
-          onViewChange={setView}
+          onSectionChange={setOpenSection}
         />
       ) : null}
       {selectionMode ? (

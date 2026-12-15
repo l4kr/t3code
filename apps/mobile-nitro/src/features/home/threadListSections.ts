@@ -33,8 +33,10 @@ const SECTIONS = [
   },
 ] as const;
 
+export type ThreadListSection = Exclude<ThreadListView, "inbox">;
+
 export type ThreadListSectionTab = {
-  readonly view: Exclude<ThreadListView, "inbox">;
+  readonly view: ThreadListSection;
   readonly icon: string;
   readonly label: string;
   readonly count: number;
@@ -43,7 +45,7 @@ export type ThreadListSectionTab = {
 
 export function threadListSectionTabs(
   counts: ThreadListSectionCounts,
-  current: ThreadListView,
+  current: ThreadListSection | null,
   resolve: MessageResolver,
 ): ThreadListSectionTab[] {
   return SECTIONS.flatMap((section) => {
@@ -62,7 +64,7 @@ export function threadListSectionTabs(
 }
 
 export function threadListSectionEmptyTitle(
-  view: Exclude<ThreadListView, "inbox">,
+  view: ThreadListSection,
   resolve: MessageResolver,
 ): string {
   return resolve(SECTIONS.find((section) => section.view === view)!.empty);

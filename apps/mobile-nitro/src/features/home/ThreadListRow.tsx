@@ -50,11 +50,11 @@ import { type EnvironmentId, type EnvironmentMachineKind, type ThreadId } from "
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
 import { msg, type Msg } from "gt-i18n";
-import { memo } from "react";
+import { memo, useRef, useState } from "react";
 import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Platform } from "nitro-ui-core";
-import { Text, View } from "nitro-ui-renderer";
+import { Text, View, type ViewRef } from "nitro-ui-renderer";
 
 import { useSecondClock } from "../../lib/useSecondClock.ts";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
@@ -118,6 +118,8 @@ const SLIM_CONTAINER_LAYOUT = {
 // from the column edges with 12 pt of their own padding, and no dividers.
 const SIDEBAR_ROW_RADIUS = Platform.OS === "android" ? 20 : 12;
 const SIDEBAR_ROW_LAYOUT = { marginLeft: 8, marginRight: 8 } as const;
+const GLASS_ROW_STYLE = {} as const;
+const GLASS_SWIPE_BACKGROUND = "#00000000";
 const SIDEBAR_CARD_CONTAINER_LAYOUT = {
   ...CARD_CONTAINER_LAYOUT,
   paddingLeft: 12,
@@ -201,29 +203,28 @@ const SUB_ROW_FLUSH_LAYOUT = {
   alignItems: "center" as const,
   paddingLeft: 0,
 };
-const DELEGATED_TASKS_LAYOUT = { marginTop: 2 } as const;
+const DELEGATED_TASKS_INSET_LAYOUT = { marginTop: 8, gap: 4, paddingLeft: TITLE_INSET } as const;
+const DELEGATED_TASKS_FLUSH_LAYOUT = { marginTop: 8, gap: 4 } as const;
 const DELEGATED_TASKS_SLIM_LAYOUT = {
-  paddingLeft: 20,
+  gap: 4,
+  paddingLeft: 20 + TITLE_INSET,
   paddingRight: 20,
-  paddingBottom: 6,
+  paddingBottom: 8,
 } as const;
 const DELEGATED_TASK_LAYOUT = {
-  minHeight: 30,
+  minHeight: 36,
   flexDirection: "row" as const,
   alignItems: "center" as const,
   gap: 8,
+  paddingLeft: 10,
+  paddingRight: 8,
 };
-const DELEGATED_DOT_SLOT_INSET_LAYOUT = {
-  width: PROJECT_ICON_SIZE,
-  alignItems: "center" as const,
-};
-const DELEGATED_DOT_SLOT_FLUSH_LAYOUT = { width: 6 } as const;
 const DELEGATED_TASK_MACHINE_LAYOUT = {
   flexDirection: "row" as const,
   alignItems: "center" as const,
   gap: 4,
   flexShrink: 0,
-  maxWidth: 140,
+  maxWidth: 120,
 };
 const DELEGATED_DOT_LAYOUT = { width: 6, height: 6 } as const;
 const SEARCH_INSET_LAYOUT = { marginTop: 4, paddingLeft: TITLE_INSET } as const;
@@ -330,6 +331,84 @@ export interface DelegatedTaskLine {
   readonly machine: EnvironmentMachineKind | undefined;
 }
 
+function DelegatedTaskTile(props: {
+  readonly task: DelegatedTaskLine;
+  readonly tone: ThreadRowTone;
+  readonly theme: Theme;
+  readonly onOpen: (task: DelegatedTaskLine) => void;
+}) {
+  const { task, tone, theme } = props;
+  const tileRef = useRef<ViewRef | null>(null);
+  const [pressed, setPressed] = useState(false);
+  const press = (down: boolean) => {
+    setPressed(down);
+    const tile = tileRef.current;
+    if (tile === null) return;
+    tile
+      .animateSpring(0.3, 0.7, () => {
+        tile.setScale(down ? 0.97 : 1, down ? 0.97 : 1, 1);
+      })
+      .startAnimation();
+  };
+  return (
+    <Pressable
+      onPressStart={() => press(true)}
+      onPressCancel={() => press(false)}
+      onPress={() => {
+        press(false);
+        props.onOpen(task);
+      }}
+    >
+      <View
+        ref={tileRef}
+        layout={DELEGATED_TASK_LAYOUT}
+        style={{
+          background: pressed ? theme.subtleStrong : theme.subtle,
+          cornerRadius: 10,
+        }}
+      >
+        <View
+          layout={DELEGATED_DOT_LAYOUT}
+          style={{
+            background: task.working ? (tone.status ?? theme.working) : tone.tertiary,
+            cornerRadius: 3,
+          }}
+        />
+        <Text
+          fontSize={14}
+          color={tone.foreground}
+          numberOfLines={1}
+          iosRenderer="core-text"
+          layout={FLEX_ONE_LAYOUT}
+        >
+          {task.title}
+        </Text>
+        {task.environmentLabel === null ? null : (
+          <View layout={DELEGATED_TASK_MACHINE_LAYOUT}>
+            {task.machine === undefined ? null : (
+              <Icon
+                name={ENVIRONMENT_MACHINE_SYMBOLS[task.machine]}
+                size={12}
+                color={tone.tertiary}
+              />
+            )}
+            <Text
+              fontSize={13}
+              color={tone.tertiary}
+              numberOfLines={1}
+              iosRenderer="core-text"
+              layout={FLEX_SHRINK_ONE_LAYOUT}
+            >
+              {task.environmentLabel}
+            </Text>
+          </View>
+        )}
+        <Icon name="chevron.right" size={11} color={tone.tertiary} />
+      </View>
+    </Pressable>
+  );
+}
+
 function DelegatedTaskLines(props: {
   readonly tasks: ReadonlyArray<DelegatedTaskLine>;
   readonly slim: boolean;
@@ -338,56 +417,24 @@ function DelegatedTaskLines(props: {
   readonly theme: Theme;
   readonly onOpen: (task: DelegatedTaskLine) => void;
 }) {
-  const { tone, theme } = props;
   return (
-    <View layout={props.slim ? DELEGATED_TASKS_SLIM_LAYOUT : DELEGATED_TASKS_LAYOUT}>
+    <View
+      layout={
+        props.slim
+          ? DELEGATED_TASKS_SLIM_LAYOUT
+          : props.inset
+            ? DELEGATED_TASKS_INSET_LAYOUT
+            : DELEGATED_TASKS_FLUSH_LAYOUT
+      }
+    >
       {props.tasks.map((task) => (
-        <Pressable
+        <DelegatedTaskTile
           key={`${task.environmentId}:${task.threadId}`}
-          onPress={() => props.onOpen(task)}
-          layout={DELEGATED_TASK_LAYOUT}
-        >
-          <View
-            layout={props.inset ? DELEGATED_DOT_SLOT_INSET_LAYOUT : DELEGATED_DOT_SLOT_FLUSH_LAYOUT}
-          >
-            <View
-              layout={DELEGATED_DOT_LAYOUT}
-              style={{
-                background: task.working ? (tone.status ?? theme.working) : tone.tertiary,
-                cornerRadius: 3,
-              }}
-            />
-          </View>
-          <Text
-            fontSize={14}
-            color={tone.secondary}
-            numberOfLines={1}
-            iosRenderer="core-text"
-            layout={FLEX_SHRINK_ONE_LAYOUT}
-          >
-            {task.title}
-          </Text>
-          {task.environmentLabel === null ? null : (
-            <View layout={DELEGATED_TASK_MACHINE_LAYOUT}>
-              {task.machine === undefined ? null : (
-                <Icon
-                  name={ENVIRONMENT_MACHINE_SYMBOLS[task.machine]}
-                  size={12}
-                  color={tone.tertiary}
-                />
-              )}
-              <Text
-                fontSize={13}
-                color={tone.tertiary}
-                numberOfLines={1}
-                iosRenderer="core-text"
-                layout={FLEX_SHRINK_ONE_LAYOUT}
-              >
-                {task.environmentLabel}
-              </Text>
-            </View>
-          )}
-        </Pressable>
+          task={task}
+          tone={props.tone}
+          theme={props.theme}
+          onOpen={props.onOpen}
+        />
       ))}
     </View>
   );
@@ -425,6 +472,7 @@ export interface ThreadRowContext {
   /** The thread's environment is checking in, so the row can be out of date. */
   readonly syncing?: boolean;
   readonly delegatedTasks: ReadonlyArray<DelegatedTaskLine> | undefined;
+  readonly onGlass: boolean;
 }
 
 export function sameProjects(
@@ -1775,13 +1823,15 @@ function ThreadListRowView(props: ThreadRowData) {
       body
     );
 
-  const background = sidebarPane
-    ? rowSelected
-      ? rowStyles.sidebarSelectedBg
-      : rowStyles.sidebarBg
-    : rowSelected
-      ? rowStyles.selectedBg
-      : rowStyles.screenBg;
+  const background = context.onGlass
+    ? GLASS_ROW_STYLE
+    : sidebarPane
+      ? rowSelected
+        ? rowStyles.sidebarSelectedBg
+        : rowStyles.sidebarBg
+      : rowSelected
+        ? rowStyles.selectedBg
+        : rowStyles.screenBg;
   const rowContent = (
     <>
       {bodyWithSelection}
@@ -1832,7 +1882,13 @@ function ThreadListRowView(props: ThreadRowData) {
       compact={variant !== "card"}
       resetKey={`${thread.environmentId}:${thread.id}:${variant}:${snoozedRow}:${thread.settledAt}:${thread.unsettledAt}:${thread.snoozedUntil}:${thread.pinnedAt}:${canSwipe}`}
       background={
-        sidebarPane ? theme.drawer : context.selected ? theme.splitSelection : theme.screen
+        context.onGlass
+          ? GLASS_SWIPE_BACKGROUND
+          : sidebarPane
+            ? theme.drawer
+            : context.selected
+              ? theme.splitSelection
+              : theme.screen
       }
       {...(sidebarPane ? { layout: SIDEBAR_ROW_LAYOUT, style: rowStyles.sidebarSwipe } : {})}
       onAction={handleAction}
@@ -1904,11 +1960,15 @@ function threadRowMenu(input: {
     image: "archivebox",
   };
   const quickTail: RowMenuAction[] = [
-    {
-      id: "select",
-      title: m(msg({ context: "verb, enters multi-select mode for threads" })`Select`),
-      image: "checkmark.circle",
-    },
+    ...(context.onGlass
+      ? []
+      : [
+          {
+            id: "select",
+            title: m(msg({ context: "verb, enters multi-select mode for threads" })`Select`),
+            image: "checkmark.circle",
+          },
+        ]),
     {
       id: "rename",
       title: m(msg({ context: "verb, thread action" })`Rename`),

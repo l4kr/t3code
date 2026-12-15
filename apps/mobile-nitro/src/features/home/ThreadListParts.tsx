@@ -4,94 +4,25 @@ import {
   THREAD_LIST_SETTLED_PAGE_COUNT,
   type ProjectFolderDot,
 } from "@t3tools/client-runtime/state/thread-list";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { msg, plural, part } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 
-import { useMessages } from "../../i18n/messages.ts";
+import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
+import { openAppLink } from "../../navigation/rootNavigation.ts";
+import { projectEnvironment, projectGroupsAtom } from "../../state/projects.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
+import { ContextMenu, type MenuEntry } from "../../ui/ContextMenu.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme, type Theme } from "../../ui/theme.ts";
-
-const SHELF_LABELS = {
-  working: msg({ context: "thread list section" })`Working`,
-  snoozed: msg({ context: "thread list section" })`Snoozed`,
-  settled: msg({ context: "thread list section" })`Settled`,
-} as const;
+import { copyText } from "../../ui/uikit.ts";
 
 // apps/mobile's sidebar pane: an 8 pt list gutter plus 0.75 rem (10.5 pt) of row padding.
 const SIDEBAR_EDGE_INSET = 18.5;
-export const SHELF_MIN_HEIGHT = 32;
-
-/** apps/mobile's ThreadListV2ShelfHeader: a label, the shelf's count, and a disclosure chevron. */
-export function ShelfHeader(props: {
-  readonly kind: keyof typeof SHELF_LABELS;
-  readonly count: number;
-  readonly split?: { readonly working: number; readonly waiting: number };
-  readonly expanded: boolean;
-  readonly onToggle: () => void;
-  /** On the split view's drawer surface, where apps/mobile uses the drawer's own roles. */
-  readonly sidebarPane?: boolean;
-}) {
-  const theme = useTheme();
-  const m = useMessages();
-  const color = props.sidebarPane === true ? theme.drawerForegroundMuted : theme.muted;
-  const split =
-    props.split === undefined || props.split.working + props.split.waiting === 0
-      ? null
-      : props.split;
-  return (
-    <Pressable
-      onPress={props.onToggle}
-      layout={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-        minHeight: SHELF_MIN_HEIGHT,
-        paddingLeft: props.sidebarPane === true ? SIDEBAR_EDGE_INSET : 20,
-        paddingRight: props.sidebarPane === true ? SIDEBAR_EDGE_INSET : 20,
-      }}
-    >
-      <Text
-        fontSize={13}
-        fontWeight="medium"
-        color={color}
-        numberOfLines={1}
-        iosRenderer="core-text"
-        layout={{ flex: 1 }}
-      >
-        {m(SHELF_LABELS[props.kind])}
-      </Text>
-      {split === null ? (
-        <Text fontSize={13} color={color}>
-          {String(props.count)}
-        </Text>
-      ) : (
-        <>
-          {split.working > 0 ? (
-            <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Icon name="circle.dashed" size={12} color={theme.working} />
-              <Text fontSize={13} color={theme.working}>
-                {String(split.working)}
-              </Text>
-            </View>
-          ) : null}
-          {split.waiting > 0 ? (
-            <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Icon name="circle.dashed.inset.filled" size={12} color={color} />
-              <Text fontSize={13} color={color}>
-                {String(split.waiting)}
-              </Text>
-            </View>
-          ) : null}
-        </>
-      )}
-      <Icon name={props.expanded ? "chevron.down" : "chevron.right"} size={12} color={color} />
-    </Pressable>
-  );
-}
 
 const FOLDER_DOT_COLOR: Record<ProjectFolderDot, (theme: Theme) => string> = {
   attention: (theme) => theme.warningForeground,
@@ -99,6 +30,44 @@ const FOLDER_DOT_COLOR: Record<ProjectFolderDot, (theme: Theme) => string> = {
   unread: (theme) => theme.online,
   working: (theme) => theme.working,
 };
+
+function projectFolderMenu(
+  scope: HomeProjectScope,
+  canStartThread: boolean,
+  m: MessageResolver,
+): ReadonlyArray<MenuEntry> {
+  return [
+    ...(canStartThread
+      ? [{ id: "new-thread", title: m(msg("New thread")), systemImage: "square.and.pencil" }]
+      : []),
+    { id: "copy-path", title: m(msg("Copy path")), systemImage: "doc.on.doc" },
+    scope.pinned
+      ? { id: "unpin", title: m(msg("Unpin project")), systemImage: "pin.slash" }
+      : { id: "pin", title: m(msg("Pin project")), systemImage: "pin" },
+    { id: "settings", title: m(msg("Project settings")), systemImage: "gearshape" },
+  ];
+}
+
+function projectSettingsGroupKey(scope: HomeProjectScope) {
+  const { environmentId, id } = scope.representative;
+  const group = appAtomRegistry
+    .get(projectGroupsAtom)
+    .find((entry) =>
+      entry.members.some(
+        (member) => member.project.environmentId === environmentId && member.project.id === id,
+      ),
+    );
+  return group?.key ?? scope.key;
+}
+
+function setProjectFolderPinned(scope: HomeProjectScope, pinned: boolean) {
+  for (const project of scope.projects) {
+    void runAtomCommand(appAtomRegistry, projectEnvironment.update, {
+      environmentId: project.environmentId,
+      input: { projectId: project.id, pinned },
+    });
+  }
+}
 
 export function ProjectFolderHeader(props: {
   readonly scope: HomeProjectScope;
@@ -114,8 +83,22 @@ export function ProjectFolderHeader(props: {
   const sidebarPane = props.sidebarPane === true;
   const titleColor = sidebarPane ? theme.drawerForeground : theme.foreground;
   const mutedColor = sidebarPane ? theme.drawerForegroundMuted : theme.muted;
+  const m = useMessages();
+  const select = (id: string) => {
+    if (id === "new-thread") props.onNewThread?.();
+    if (id === "copy-path") copyText(project.workspaceRoot);
+    if (id === "pin" || id === "unpin") setProjectFolderPinned(props.scope, id === "pin");
+    if (id === "settings") {
+      openAppLink({
+        kind: "settings",
+        screen: { name: "Project", groupKey: projectSettingsGroupKey(props.scope) },
+      });
+    }
+  };
   return (
-    <View
+    <ContextMenu
+      items={() => projectFolderMenu(props.scope, props.onNewThread !== undefined, m)}
+      onSelect={select}
       layout={{
         flexDirection: "row",
         alignItems: "center",
@@ -184,7 +167,7 @@ export function ProjectFolderHeader(props: {
           color={mutedColor}
         />
       </Pressable>
-    </View>
+    </ContextMenu>
   );
 }
 

@@ -1,4 +1,3 @@
-import type { ThreadListView } from "@t3tools/client-runtime/state/thread-list";
 import { Text, View } from "nitro-ui-renderer";
 
 import { GlassSurface } from "../../ui/GlassSurface.tsx";
@@ -6,7 +5,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic } from "../../ui/uikit.ts";
-import type { ThreadListSectionTab } from "./threadListSections.ts";
+import type { ThreadListSection, ThreadListSectionTab } from "./threadListSections.ts";
 
 const TAB_HEIGHT = 40;
 const DOCK_PADDING = 4;
@@ -17,7 +16,7 @@ export function ThreadListSectionDock(props: {
   readonly tabs: ReadonlyArray<ThreadListSectionTab>;
   readonly bottom: number;
   readonly maxWidth: number;
-  readonly onViewChange: (view: ThreadListView) => void;
+  readonly onSectionChange: (section: ThreadListSection | null) => void;
 }) {
   const theme = useTheme();
   return (
@@ -31,6 +30,7 @@ export function ThreadListSectionDock(props: {
     >
       <GlassSurface
         cornerRadius={THREAD_LIST_SECTION_DOCK_HEIGHT / 2}
+        interactive
         layout={{
           flexDirection: "row",
           alignItems: "center",
@@ -44,7 +44,7 @@ export function ThreadListSectionDock(props: {
             key={tab.view}
             onPress={() => {
               impactHaptic();
-              props.onViewChange(tab.open ? "inbox" : tab.view);
+              props.onSectionChange(tab.open ? null : tab.view);
             }}
             layout={{
               height: TAB_HEIGHT,
