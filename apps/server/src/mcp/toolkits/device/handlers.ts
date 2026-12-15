@@ -390,15 +390,6 @@ const handlers = {
           ? routed
           : yield* pickDevice(state, { ...input, hostId });
       if (!create) yield* agentReady(picked.hostId);
-      if (
-        !create &&
-        input.deviceId === undefined &&
-        picked !== routed &&
-        !(yield* devices.realDeviceFree(picked, scope.thread.threadId))
-      )
-        return yield* new DeviceToolUnavailableError({
-          reason: `${picked.name} is in use by another thread, and no other ${picked.platform} device is free. Try again in a few minutes.`,
-        });
       const target =
         create || picked === routed
           ? picked
@@ -416,17 +407,10 @@ const handlers = {
           {
             workspaceRoot: yield* threadWorkspaceRoot(scope.thread.threadId),
             openedBy: "agent",
-            exclusive: target.physical && (input.deviceId === undefined || target !== picked),
           },
         )
         .pipe(
           Effect.catchTags({
-            DeviceInUseError: () =>
-              Effect.fail(
-                new DeviceToolUnavailableError({
-                  reason: `${target.name} was just taken by another thread. Call device_open again to get another device.`,
-                }),
-              ),
             DeviceQueuedError: (error) =>
               Effect.succeed({
                 status: "waiting" as const,

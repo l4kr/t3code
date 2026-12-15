@@ -196,9 +196,6 @@ describe("MachineActivity", () => {
           memoryBytes: (204800 + 819200) * 1024,
         },
       ]);
-      expect(snapshot.realDevices).toEqual([
-        { platform: "ios", id: "PHONE-UDID", name: "Test iPhone" },
-      ]);
     }),
   );
 

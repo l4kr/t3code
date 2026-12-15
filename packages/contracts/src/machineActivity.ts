@@ -67,7 +67,7 @@ const SimulatorLimit = NonNegativeInt.check(Schema.isLessThanOrEqualTo(MAX_SIMUL
 
 export const MachineQueueEntry = Schema.Struct({
   id: TrimmedNonEmptyString,
-  kind: Schema.Literals(["game", "simulator", "device"]),
+  kind: Schema.Literals(["game", "simulator"]),
   environmentId: TrimmedNonEmptyString,
   threadId: ThreadId,
   title: Schema.String,
@@ -81,20 +81,11 @@ export const MachineQueueSnapshot = Schema.Struct({
   simulatorLimit: SimulatorLimit,
   active: Schema.Array(MachineQueueEntry),
   waiting: Schema.Array(MachineQueueEntry),
-  devices: Schema.optionalKey(Schema.Array(MachineQueueEntry)),
 });
 export type MachineQueueSnapshot = typeof MachineQueueSnapshot.Type;
 
-export const MachineActivityRealDevice = Schema.Struct({
-  platform: DevicePlatform,
-  id: TrimmedNonEmptyString,
-  name: TrimmedNonEmptyString,
-});
-export type MachineActivityRealDevice = typeof MachineActivityRealDevice.Type;
-
 export const MachineActivity = Schema.Struct({
   queue: Schema.optionalKey(MachineQueueSnapshot),
-  realDevices: Schema.optionalKey(Schema.Array(MachineActivityRealDevice)),
   cpuCount: PositiveInt,
   memoryTotalBytes: NonNegativeInt,
   memoryAvailableBytes: Schema.optionalKey(NonNegativeInt),

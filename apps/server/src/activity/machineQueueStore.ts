@@ -11,7 +11,6 @@ export type QueueCommand =
       action: "acquire" | "join";
       id?: string;
       owner: string;
-      exclusive?: boolean;
       request: Omit<MachineQueueEntry, "id" | "since">;
       booted: readonly string[];
     };
@@ -28,12 +27,10 @@ export function transact(db: NodeSqlite.DatabaseSync, command: QueueCommand, now
   try {
     db.exec("CREATE TABLE IF NOT EXISTS queue (id INTEGER PRIMARY KEY, state TEXT NOT NULL)");
     const previous = db.prepare("SELECT state FROM queue WHERE id=1").get()?.state;
-    const state: { limit: number; tickets: Ticket[]; devices?: Ticket[] } =
+    const stored: { limit: number; tickets: Ticket[] } =
       typeof previous === "string" ? JSON.parse(previous) : { limit: 2, tickets: [] };
-    state.tickets = state.tickets.filter((t) => t.expires > now);
-    state.devices = (state.devices ?? []).filter((t) => t.expires > now);
+    const state = { limit: stored.limit, tickets: stored.tickets.filter((t) => t.expires > now) };
     const tickets = state.tickets;
-    const real = "request" in command && command.request.kind === "device";
     let current: Ticket | undefined;
     if (command.action === "limit") {
       if (!Number.isInteger(command.limit) || command.limit < 0 || command.limit > 16)
@@ -47,35 +44,13 @@ export function transact(db: NodeSqlite.DatabaseSync, command: QueueCommand, now
           (command.id !== undefined && t.entry.id !== command.id),
       );
     } else if (command.action === "release") {
-      const kept = (t: Ticket) =>
-        t.owner !== command.owner || (command.id !== undefined && t.entry.id !== command.id);
-      state.tickets = tickets.filter(kept);
-      state.devices = state.devices.filter(kept);
+      state.tickets = tickets.filter(
+        (t) => t.owner !== command.owner || (command.id !== undefined && t.entry.id !== command.id),
+      );
     } else if (command.action === "renew") {
-      current = [...tickets, ...state.devices].find(
+      current = tickets.find(
         (t) => t.owner === command.owner && t.entry.id === command.id && t.active,
       );
-    } else if (real) {
-      current = state.devices.find(
-        (t) => t.owner === command.owner && (command.id === undefined || command.id === t.entry.id),
-      );
-      const taken =
-        "exclusive" in command &&
-        command.exclusive === true &&
-        state.devices.some((t) => t.entry.deviceId === command.request.deviceId);
-      if (!current && command.id === undefined && !taken) {
-        current = {
-          owner: command.owner,
-          entry: {
-            ...command.request,
-            id: String(db.prepare("SELECT lower(hex(randomblob(16))) AS id").get()?.id),
-            since: now,
-          },
-          active: true,
-          expires: 0,
-        };
-        state.devices.push(current);
-      }
     } else if (command.action === "acquire" || command.action === "join") {
       current = tickets.find(
         (t) => t.owner === command.owner && (command.id === undefined || command.id === t.entry.id),
@@ -126,7 +101,6 @@ export function transact(db: NodeSqlite.DatabaseSync, command: QueueCommand, now
       simulatorLimit: state.limit,
       active: state.tickets.filter((t) => t.active).map((t) => t.entry),
       waiting: state.tickets.filter((t) => !t.active).map((t) => t.entry),
-      devices: state.devices.map((t) => t.entry),
     };
     db.exec("COMMIT");
     return {

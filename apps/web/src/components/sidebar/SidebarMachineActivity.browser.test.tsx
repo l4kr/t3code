@@ -319,7 +319,6 @@ it("wraps a busy machine inside a narrow sidebar and keeps its name readable", a
   setup([], {
     ...busyActivity,
     devices: sims,
-    realDevices: [{ platform: "android", id: "serial", name: "Google Pixel 8" }],
     queue: {
       simulatorLimit: 2,
       active: sims.map((sim) => ({ ...entry, id: sim.id, deviceId: sim.id })),
@@ -327,7 +326,6 @@ it("wraps a busy machine inside a narrow sidebar and keeps its name readable", a
         { ...entry, id: "w1" },
         { ...entry, id: "w2" },
       ],
-      devices: [{ ...entry, kind: "device", id: "d1", deviceId: "serial", label: "Pixel" }],
     },
   });
   mocks.label = "kirari-workstation";
@@ -346,55 +344,11 @@ it("wraps a busy machine inside a narrow sidebar and keeps its name readable", a
   const row = trigger.element();
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
   expect(trigger.getByText("kirari-workstation").element().clientWidth).toBeGreaterThanOrEqual(64);
-  await expect.element(trigger.getByLabelText("Real devices in use")).toHaveTextContent("1");
   await expect.element(trigger.getByLabelText("Simulators")).toHaveTextContent("2/2");
   await expect.element(trigger.getByLabelText("Waiting")).toHaveTextContent("2");
   await expect.element(trigger.getByRole("meter", { name: "CPU" })).toHaveTextContent("71%");
   await expect.element(trigger.getByRole("meter", { name: "Memory" })).toHaveTextContent("75%");
   await expect.element(trigger.getByRole("meter", { name: "Disk" })).toHaveTextContent("64%");
-});
-
-it("shows who is using each real device apart from the simulator limit", async () => {
-  setup([], {
-    ...baseActivity,
-    devices: [],
-    realDevices: [
-      { platform: "android", id: "serial", name: "Google Pixel 8" },
-      { platform: "ios", id: "spare", name: "Spare iPhone" },
-    ],
-    queue: {
-      simulatorLimit: 2,
-      active: [],
-      waiting: [],
-      devices: [
-        {
-          kind: "device",
-          id: "4",
-          deviceId: "serial",
-          label: "Google Pixel 8",
-          title: "Check push on hardware",
-          threadId: gantry,
-          environmentId,
-          since: 4,
-        },
-      ],
-    },
-  });
-  await using screen = await render(<SidebarMachineActivity />);
-  const trigger = screen.getByRole("button", { name: /Mac/ });
-  await expect.element(trigger.getByLabelText("Simulators")).not.toBeInTheDocument();
-  await expect.element(trigger.getByLabelText("Real devices in use")).toHaveTextContent("1");
-  await trigger.click();
-  const real = page.getByRole("list", { name: "Real devices" });
-  await expect.element(real).toBeVisible();
-  expect(real.element().textContent).toMatch(
-    /Check push on hardware.*Google Pixel 8.*Free.*Spare iPhone/,
-  );
-  await page.getByRole("button", { name: "Check push on hardware" }).click();
-  expect(mocks.navigate).toHaveBeenCalledWith({
-    to: "/$environmentId/$threadId",
-    params: { environmentId, threadId: gantry },
-  });
 });
 
 it("keeps both capacities visible on an idle host and turns simulators off at 0", async () => {

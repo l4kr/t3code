@@ -51,7 +51,7 @@ it.effect(
         version: "26.0",
         booted: false,
       };
-      const lease = yield* queue.acquireDevice({
+      const lease = yield* queue.acquireSimulator({
         threadId,
         device,
         ready: { hostId: device.hostId } as DeviceReadiness,
@@ -142,7 +142,7 @@ it.effect(
         devices: { list: Effect.succeed({ devices: [] }) },
       } as unknown as DeviceReadiness;
       const open = (thread: string, device: string) =>
-        queue.acquireDevice({
+        queue.acquireSimulator({
           threadId: ThreadId.make(thread),
           device: simulator(device),
           ready,
@@ -190,7 +190,7 @@ it.effect("keeps a waiting simulator's place while a slow device listing runs", 
       devices: { list: Effect.sleep("90 seconds").pipe(Effect.as({ devices: [] })) },
     } as unknown as DeviceReadiness;
     const open = (thread: string, device: string) =>
-      queue.acquireDevice({
+      queue.acquireSimulator({
         threadId: ThreadId.make(thread),
         device: {
           id: DeviceId.make(device),
@@ -259,7 +259,7 @@ it.effect("keeps a simulator opened through the queue and stops one booted aroun
       version: "26.0",
       booted: false,
     };
-    yield* queue.acquireDevice({
+    yield* queue.acquireSimulator({
       threadId,
       device,
       ready: { hostId: device.hostId } as DeviceReadiness,
@@ -294,7 +294,7 @@ it.effect("rereads the queue before each shutdown so a simulator taken meanwhile
       { id: "middle", ageMs: 5_000 },
       { id: "newest", ageMs: 1_000 },
     ];
-    const take = queue.acquireDevice({
+    const take = queue.acquireSimulator({
       threadId,
       device: {
         id: DeviceId.make("middle"),

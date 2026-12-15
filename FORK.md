@@ -110,10 +110,10 @@ here must appear there. In detail:
   else the same order through the queue. When the agent names a simulator, `preferRealDevice` swaps in
   a free real device of the same platform and form factor (guessed from the name), nearest host
   first, and the result says so; naming the simulator again while holding the real device gets
-  the simulator. A real device is free unless any session or any server's queue entry holds it.
-  Real-device use is recorded beside the queue in `machine-queue.sqlite` (`devices`, a field older
-  servers preserve) so every server shows who uses it, but it never counts toward the simulator
-  limit, waits, or blocks a game. Closing the tab of a real device the user opened ends its session.
+  the simulator. Routing prefers a real device no session on this server has open. Real devices
+  hold no reservation: they never enter `machine-queue.sqlite`, count toward the simulator limit,
+  wait, block a game, or refuse a thread because another one has them open. Closing the tab of a
+  real device the user opened ends its session.
 - **Simulator and emulator lifecycle.** Agents use `device_open` for each interactive session.
   They call `device_close` after debugging, taking screenshots or recording. Closing normally
   shuts down the simulator the agent booted. The idle sweep catches abandoned sessions

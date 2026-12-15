@@ -1,7 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   DeviceHostUnavailableError,
-  DeviceInUseError,
   DeviceQueuedError,
   DeviceId,
   DeviceOperationError,
@@ -264,7 +263,6 @@ const defaultDeviceOverrides: Partial<DeviceService.DeviceService["Service"]> = 
   sessionsForThread: (id) => Effect.succeed(id === threadId ? [openSession] : []),
   preferRealDevice: Effect.succeed,
   routeDevice: () => Effect.undefined,
-  realDeviceFree: () => Effect.succeed(true),
   agentClaims: () => Effect.succeed([]),
   locateSession: (input) =>
     Effect.succeed(
@@ -484,7 +482,6 @@ describe("device targeting across hosts", () => {
       sessionsForThread: () => Effect.succeed(sessions),
       preferRealDevice: Effect.succeed,
       routeDevice: () => Effect.undefined,
-      realDeviceFree: () => Effect.succeed(true),
       agentClaims: () => Effect.succeed([]),
       locateDevice: (input) =>
         Effect.succeed(
@@ -565,58 +562,36 @@ describe("device targeting across hosts", () => {
     );
   });
 
-  it.effect("tells an agent to wait when the only device is a phone another thread holds", () => {
+  it.effect("opens a phone for an agent even while another thread has it open", () => {
     const phone = { ...localPixel, id: "serial", name: "Pixel 8", booted: true, physical: true };
-    const onlyPhone = { ...multiHostState, devices: [device, phone] };
+    const busy = { ...session("local", "serial", "android"), threadId: ThreadId.make("other") };
+    const withPhone = { ...multiHostState, devices: [device, phone], sessions: [busy] };
+    const contexts: Array<object | undefined> = [];
+    const seen: Array<{ hostId: string; deviceId: string }> = [];
     return run(
-      [],
-      ({ call, opened }) =>
-        Effect.gen(function* () {
-          const result = yield* call("device_open", { platform: "android", hostId: "local" });
-          expect(result.isError).toBe(true);
-          expect(text(result)).toContain("Pixel 8 is in use by another thread");
-          expect(opened).toEqual([]);
-        }),
-      {
-        list: Effect.succeed(onlyPhone),
-        state: Effect.succeed(onlyPhone),
-        realDeviceFree: () => Effect.succeed(false),
-      },
-    );
-  });
-
-  it.effect("claims a routed phone alone and sends a thread that lost it back to routing", () => {
-    const phone = { ...localPixel, id: "serial", name: "Pixel 8", booted: true, physical: true };
-    const withPhone = { ...multiHostState, devices: [device, phone] };
-    const claims: Array<boolean | undefined> = [];
-    return run(
-      [],
+      [busy],
       ({ call }) =>
         Effect.gen(function* () {
-          const result = yield* call("device_open", { platform: "android" });
-          expect(claims).toEqual([true]);
-          expect(result.isError).toBe(true);
-          expect(text(result)).toContain("Pixel 8 was just taken by another thread");
-          yield* call("device_open", { hostId: "local", deviceId: "serial" });
-          expect(claims).toEqual([true, false]);
+          expect((yield* call("device_open", { platform: "android" })).isError).toBe(false);
+          expect(
+            (yield* call("device_open", { platform: "android", hostId: "local" })).isError,
+          ).toBe(false);
+          expect(seen).toEqual([
+            { hostId: "local", deviceId: "serial" },
+            { hostId: "local", deviceId: "serial" },
+          ]);
+          for (const context of contexts) expect(context).not.toHaveProperty("exclusive");
         }),
       {
         list: Effect.succeed(withPhone),
         state: Effect.succeed(withPhone),
-        routeDevice: () => Effect.succeed(phone),
+        routeDevice: (input) => (input.hostId ? Effect.undefined : Effect.succeed(phone)),
         locateDevice: () => Effect.succeedSome(phone),
         open: (input, context) =>
-          Effect.suspend(() => {
-            claims.push(context?.exclusive ?? false);
-            return context?.exclusive
-              ? Effect.fail(
-                  new DeviceInUseError({
-                    hostId: phone.hostId,
-                    deviceId: phone.id,
-                    threadIds: [ThreadId.make("other")],
-                  }),
-                )
-              : Effect.succeed(session(input.hostId ?? "local", input.deviceId, input.platform));
+          Effect.sync(() => {
+            contexts.push(context);
+            seen.push({ hostId: input.hostId ?? "local", deviceId: input.deviceId });
+            return session(input.hostId ?? "local", input.deviceId, input.platform);
           }),
       },
     );

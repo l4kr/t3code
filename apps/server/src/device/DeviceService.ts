@@ -288,7 +288,6 @@ export class DeviceService extends Context.Service<
       device: DeviceSummary,
       threadId: ThreadId,
     ) => Effect.Effect<DeviceSummary>;
-    readonly realDeviceFree: (device: DeviceSummary, threadId: ThreadId) => Effect.Effect<boolean>;
     readonly routeDevice: (input: {
       readonly platform: DevicePlatform;
       readonly hostId?: DeviceHostId | undefined;
@@ -420,7 +419,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   const machineQueue = Option.getOrUndefined(
     yield* Effect.serviceOption(MachineQueue.MachineQueue),
   );
-  const reservations = new Map<DeviceSession, MachineQueue.DeviceLease>();
+  const reservations = new Map<DeviceSession, MachineQueue.SimulatorLease>();
   const agentBoots = new WeakSet<DeviceSession>();
   const lastScreenshot = new WeakMap<DeviceSession, number>();
   const releaseReservations = (sessions: readonly DeviceSession[]) =>
@@ -1167,7 +1166,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   const open: DeviceService["Service"]["open"] = Effect.fn("DeviceService.open")(
     function* (input, context) {
       const openToken = Symbol();
-      let reservation: MachineQueue.DeviceLease | undefined;
+      let reservation: MachineQueue.SimulatorLease | undefined;
       let listed: DeviceSummary | undefined;
       return yield* Effect.gen(function* () {
         const host = yield* resolveHost(input.hostId);
@@ -1214,15 +1213,14 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             });
           }
         }
-        if (machineQueue && (device.booted || input.boot !== false)) {
+        if (machineQueue && !device.physical && (device.booted || input.boot !== false)) {
           const { kind } = yield* host.summary;
           if (kind === "local" || kind === "ssh") {
-            const acquire = machineQueue.acquireDevice({
+            const acquire = machineQueue.acquireSimulator({
               threadId: input.threadId,
               device,
               ready,
               booted: state.devices.filter((other) => other.hostId === host.id),
-              exclusive: context?.exclusive,
               ...(context?.openedBy === "agent" ? { waitMs: MachineQueue.QUEUE_WAIT_MS } : {}),
             });
             const queued = [device.id, input.deviceId].map((id) =>
@@ -1880,7 +1878,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       if (threadUse?._tag !== "ended") {
         if (session.openedBy !== "agent") continue;
         const opened = Date.parse(session.openedAt);
-        if (reservations.get(session)?.physical === false) {
+        if (reservations.has(session)) {
           if (threadUse?._tag !== "idle") {
             const since = now - Duration.toMillis(IDLE_SIMULATOR_GRACE);
             if (Math.max(opened, lastScreenshot.get(session) ?? opened) > since) continue;
@@ -2156,31 +2154,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     );
   const queueKey = (device: DeviceSummary) =>
     device.platform === "android" && !device.physical ? device.name : device.id;
-  const realDeviceFreeIn = Effect.fn("DeviceService.realDeviceFreeIn")(function* (
-    state: DeviceServiceState,
-    snapshot: ReturnType<typeof queueSnapshots>,
-    device: DeviceSummary,
-    threadId?: ThreadId,
-  ) {
-    if (
-      state.sessions.some(
-        (session) =>
-          session.hostId === device.hostId &&
-          session.deviceId === device.id &&
-          session.threadId !== threadId,
-      )
-    )
-      return false;
-    if (!machineQueue) return true;
-    const queue = yield* snapshot(device.hostId);
-    return (
-      queue !== undefined &&
-      !(queue.devices ?? []).some(
-        (entry) => entry.deviceId === device.id && entry.threadId !== threadId,
-      )
-    );
-  });
-  const freeRealDevice = Effect.fn("DeviceService.freeRealDevice")(function* (
+  const freeRealDevice = (
     state: DeviceServiceState,
     input: {
       readonly platform: DevicePlatform;
@@ -2188,11 +2162,11 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       readonly near?: DeviceHostId | undefined;
       readonly only?: DeviceHostId | undefined;
     },
-  ) {
+  ) => {
     const rank = (device: DeviceSummary) =>
       (device.hostId === input.near ? 0 : device.hostId === LOCAL_DEVICE_HOST_ID ? 1 : 2) * 10 +
       input.shapes.indexOf(formFactor(device.name));
-    const candidates = state.devices
+    return state.devices
       .filter(
         (device) =>
           device.physical &&
@@ -2202,12 +2176,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           queued(state, device.hostId) &&
           !opened(state, device),
       )
-      .toSorted((a, b) => rank(a) - rank(b));
-    const snapshot = queueSnapshots();
-    for (const device of candidates)
-      if (yield* realDeviceFreeIn(state, snapshot, device)) return device;
-    return undefined;
-  });
+      .toSorted((a, b) => rank(a) - rank(b))[0];
+  };
 
   const preferRealDevice: DeviceService["Service"]["preferRealDevice"] = Effect.fn(
     "DeviceService.preferRealDevice",
@@ -2221,7 +2191,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         session.platform === device.platform,
     );
     if (holdsOne) return device;
-    const real = yield* freeRealDevice(state, {
+    const real = freeRealDevice(state, {
       platform: device.platform,
       shapes: [formFactor(device.name)],
       near: device.hostId,
@@ -2241,20 +2211,12 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     return real;
   });
 
-  const realDeviceFree: DeviceService["Service"]["realDeviceFree"] = Effect.fn(
-    "DeviceService.realDeviceFree",
-  )(function* (device, threadId) {
-    const { state } = yield* SynchronizedRef.get(stateRef);
-    if (!device.physical || !queued(state, device.hostId)) return true;
-    return yield* realDeviceFreeIn(state, queueSnapshots(), device, threadId);
-  });
-
   const routeDevice: DeviceService["Service"]["routeDevice"] = Effect.fn(
     "DeviceService.routeDevice",
   )(function* ({ platform, hostId }) {
     const { state } = yield* SynchronizedRef.get(stateRef);
     const shapes = ["phone", "tablet"];
-    const real = yield* freeRealDevice(state, { platform, shapes, only: hostId });
+    const real = freeRealDevice(state, { platform, shapes, only: hostId });
     if (real) return real;
     const simulators = state.devices.filter(
       (device) =>
@@ -2597,7 +2559,6 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       currentReadiness,
       sessionsForThread,
       preferRealDevice,
-      realDeviceFree,
       routeDevice,
       agentClaims,
       releaseIdleClaim,
