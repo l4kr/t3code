@@ -296,6 +296,14 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
           booted: ids,
           ...(physical && exclusive ? { exclusive } : {}),
         }).pipe(Effect.mapError(failed));
+        if (!physical && result.position !== 0 && result.snapshot.simulatorLimit === 0) {
+          yield* leave;
+          return yield* new DeviceHostUnavailableError({
+            hostId,
+            reason:
+              "its simulator limit is 0. Raise it from the machine's activity row to use simulators.",
+          });
+        }
         if (result.id === null)
           return yield* new DeviceInUseError({
             hostId,

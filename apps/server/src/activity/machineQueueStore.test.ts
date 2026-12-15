@@ -145,8 +145,9 @@ describe("one line per machine", () => {
     queue.release("b");
     expect(queue.acquire("c", "phone").position).toBe(0);
     expect(queue.acquire("d", "user", boots).position).toBe(1);
-    expect(() => queue.run({ action: "limit", limit: 0 })).toThrow();
+    expect(() => queue.run({ action: "limit", limit: -1 })).toThrow();
     expect(queue.run({ action: "snapshot" }).snapshot.simulatorLimit).toBe(1);
+    expect(queue.run({ action: "limit", limit: 0 }).snapshot.simulatorLimit).toBe(0);
   });
 
   it("does not revive a cancelled game when its process scan finishes", () => {

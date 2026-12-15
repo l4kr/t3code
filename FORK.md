@@ -95,7 +95,7 @@ here must appear there. In detail:
   its turn: the server keeps the thread's place, even across a restart or for hours, reserves the
   slot when it is free and wakes the thread to take it. A thread that does not take it within a few
   minutes passes it on. A held slot lasts while its thread runs or awaits background work, and is
-  released a few minutes after the thread goes idle. Select the machine to see the order and set the simulator limit, initially two.
+  released a few minutes after the thread goes idle. Select the machine to see the order and set the simulator limit, initially two; zero keeps simulators off it.
   Lowering it lets current work finish. T3 servers using the same account share the queue in
   `~/.t3/machine-queue.sqlite`. Game agents acquire and release `t3_game_slot` on the target
   environment. Games launched outside this protocol can still take the screen. On a Mac, the

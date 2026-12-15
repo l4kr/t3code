@@ -226,7 +226,7 @@ export function MachineQueue({
               size="icon-micro"
               variant="ghost"
               aria-label={gt`Decrease simulator limit`}
-              disabled={!canEdit || saving || queue.simulatorLimit <= 1}
+              disabled={!canEdit || saving || queue.simulatorLimit <= 0}
               onClick={() => void changeLimit(-1)}
             >
               <Minus />

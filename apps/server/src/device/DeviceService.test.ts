@@ -1299,6 +1299,27 @@ describe("sharing a machine with games", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect(
+    "keeps every simulator off a machine whose limit is 0 while real phones still open",
+    () =>
+      Effect.gen(function* () {
+        const { service, queue, requests, devices } = yield* setup();
+        devices.push(...realDevices);
+        yield* service.list;
+        yield* queue.setSimulatorLimit(0);
+        expect(yield* service.routeDevice({ platform: "android" })).toMatchObject({
+          id: "serial",
+        });
+        yield* service.open({ ...input, deviceId: "serial" });
+        yield* service.open({ ...input, deviceId: "slate" });
+        expect(yield* service.routeDevice({ platform: "android" })).toBeUndefined();
+        const refused = yield* service.open(input, { openedBy: "agent" }).pipe(Effect.flip);
+        expect(refused.message).toContain("simulator limit is 0");
+        expect(requests.some((url) => url.includes("/boot"))).toBe(false);
+        expect((yield* queue.snapshot).waiting).toEqual([]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("routes past an emulator another server holds to one that can start now", () =>
     Effect.gen(function* () {
       const { service, queue, devices } = yield* setup();
