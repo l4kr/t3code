@@ -51,6 +51,10 @@
       "types": "./src/weekdayLabel.ts",
       "default": "./src/weekdayLabel.ts"
     },
+    "./thread-emoji": {
+      "types": "./src/threadEmoji.ts",
+      "default": "./src/threadEmoji.ts"
+    },
     "./thread-row-layout": {
       "types": "./src/threadRowLayout.ts",
       "default": "./src/threadRowLayout.ts"

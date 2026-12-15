@@ -1483,13 +1483,42 @@ describe("sidebar thread card layout", () => {
     await expect.element(screen.getByText(settled.title, { exact: true })).toBeVisible();
   });
 
-  it("boring dock opens one shelf at a time from a row of tabs, in one-line rows", async () => {
+  it("boring dock lists Working first and opens one shelf at a time from a row of tabs, in one-line rows", async () => {
     await using _viewport = await useDesktopViewport();
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
     const proj = project("t3code");
+    const working = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-boring-working"),
+      projectId: proj.id,
+      title: "Boring working thread",
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-boring"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-06-20T00:05:00.000Z",
+      },
+      latestRun: {
+        runId: RunId.make("run-boring"),
+        status: "running",
+        requestedAt: "2026-06-20T00:00:00.000Z",
+        startedAt: "2026-06-20T00:00:00.000Z",
+        completedAt: null,
+        assistantMessageId: null,
+      },
+      pendingBackgroundTasks: [],
+    });
+    const idle = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-boring-idle"),
+      projectId: proj.id,
+      title: "Fix the login redirect",
+    });
     const snoozed = makeThreadFixture({
       environmentId: proj.environmentId,
       id: ThreadId.make("thread-boring-snoozed"),
@@ -1509,7 +1538,7 @@ describe("sidebar thread card layout", () => {
       localStorage.removeItem(`t3code:sidebar:${shelf}-expanded`);
     }
     vi.mocked(useProjects).mockReturnValue([proj]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([snoozed, settled]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([working, idle, snoozed, settled]);
     vi.mocked(useServerConfigs).mockReturnValue(
       new Map([
         [
@@ -1542,18 +1571,37 @@ describe("sidebar thread card layout", () => {
         </div>
       </SidebarProvider>,
     );
-    const dock = page.elementLocator(host);
-    const snoozedTab = dock.getByRole("button", { name: /^Snoozed\s*1$/ });
-    const settledTab = dock.getByRole("button", { name: /^Settled\s*1$/ });
+    const dock = () => page.elementLocator(host);
+    const workingTab = page.getByRole("button", { name: /^Working\s*1$/ });
+    const snoozedTab = page.getByRole("button", { name: /^Snoozed\s*1$/ });
+    const settledTab = page.getByRole("button", { name: /^Settled\s*1$/ });
+    await expect.element(workingTab).toHaveAttribute("aria-expanded", "true");
+    await expect.element(dock().getByText(working.title, { exact: true })).toBeVisible();
+    expect(host.querySelector('[data-testid="sidebar-row-card"]')).toBeNull();
+    expect(document.querySelectorAll(`[data-thread-item$="${working.id}"]`)).toHaveLength(1);
+    expect(host.querySelector('[data-testid="sidebar-dock-project"]')?.textContent).toMatch(
+      new RegExp(`${proj.title}$`),
+    );
+    expect(
+      document.querySelector(
+        `[data-thread-item$="${working.id}"] :is([aria-label="Settle thread"], [aria-label="Snooze thread"])`,
+      ),
+    ).toBeNull();
+    expect(
+      document.querySelector(`[data-thread-item$="${idle.id}"] [data-testid="sidebar-row-folder"]`)
+        ?.textContent,
+    ).toMatch(/^🔑Fix the login redirect/u);
     await expect.element(snoozedTab).toHaveAttribute("aria-expanded", "false");
     expect(host.textContent).not.toContain(snoozed.title);
 
     await userEvent.click(snoozedTab);
-    await expect.element(dock.getByText(snoozed.title, { exact: true })).toBeVisible();
+    await expect.element(workingTab).toHaveAttribute("aria-expanded", "false");
+    expect(host.textContent).not.toContain(working.title);
+    await expect.element(dock().getByText(snoozed.title, { exact: true })).toBeVisible();
     expect(host.querySelector('[data-testid="sidebar-row-card"]')).toBeNull();
 
     await userEvent.click(settledTab);
-    await expect.element(dock.getByText(settled.title, { exact: true })).toBeVisible();
+    await expect.element(dock().getByText(settled.title, { exact: true })).toBeVisible();
     await expect.element(snoozedTab).toHaveAttribute("aria-expanded", "false");
     expect(host.textContent).not.toContain(snoozed.title);
 

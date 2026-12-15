@@ -208,3 +208,25 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     </li>
   );
 });
+
+export function SidebarDockProjectHeading(props: { group: SidebarProjectSnapshot }) {
+  const { group } = props;
+  return (
+    <li
+      data-testid="sidebar-dock-project"
+      className="mt-1.5 flex h-7 list-none items-center gap-2.5 px-(--sidebar-row-content-inset) first:mt-0"
+    >
+      <ProjectFavicon
+        project={group}
+        fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+        className="size-4 shrink-0"
+      />
+      <span
+        className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
+        dir={textDirection(group.displayName)}
+      >
+        {group.displayName}
+      </span>
+    </li>
+  );
+}
