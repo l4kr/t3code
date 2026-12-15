@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/state/storageMap";
 import {
   AuthFilesystemReadScope,
+  AuthSettingsWriteScope,
   DEFAULT_STORAGE_LOW_SPACE_PERCENT,
   type StorageEntry,
   type StorageVolume,
@@ -35,7 +36,7 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { relativeTime } from "../home/threadRowStatus.ts";
-import { Note, SettingsPage } from "../settings/controls.tsx";
+import { Note, SettingsPage, ToggleRow } from "../settings/controls.tsx";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import {
   STORAGE_CATEGORY_COLOR,
@@ -186,6 +187,13 @@ export function StorageScreen() {
   const mapAtom = canRead ? storageMapEnvironment.map({ environmentId, input: { path } }) : null;
   const map = useStorageQuery(mapAtom);
   const [rescanning, setRescanning] = useState(false);
+  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const trimWhenLow = settings?.storageCleanup.trimWhenLow ?? true;
+  const windowsHost =
+    useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment.platform.os ===
+    "windows";
+  const [savingTrim, setSavingTrim] = useState(false);
+  const [trimError, setTrimError] = useState<string | null>(null);
   const folder = storageFolder(map.data);
   const volume = map.data?.volume ?? null;
   const scanning = rescanning || map.data?.scanPhase === "scanning";
@@ -204,6 +212,18 @@ export function StorageScreen() {
     }).then(() => {
       setRescanning(false);
       if (mapAtom !== null) appAtomRegistry.refresh(mapAtom);
+    });
+  };
+
+  const saveTrimWhenLow = (value: boolean) => {
+    setSavingTrim(true);
+    setTrimError(null);
+    void runAtomCommand(appAtomRegistry, serverEnvironment.updateSettings, {
+      environmentId,
+      input: { patch: { storageCleanup: { trimWhenLow: value } } },
+    }).then((result) => {
+      setSavingTrim(false);
+      if (result._tag === "Failure") setTrimError(m(msg("Could not save storage settings")));
     });
   };
 
@@ -330,6 +350,17 @@ export function StorageScreen() {
             ))}
           </GroupedSection>
         ) : null}
+        {folder !== null && folder.atVolumeRoot && !windowsHost ? (
+          <GroupedSection>
+            <ToggleRow
+              title={m(msg("Trim idle build output when space is low"))}
+              value={trimWhenLow}
+              disabled={!canWrite || savingTrim}
+              onChange={saveTrimWhenLow}
+            />
+          </GroupedSection>
+        ) : null}
+        {trimError !== null ? <Note tone="danger">{trimError}</Note> : null}
         {folder !== null && folder.atVolumeRoot && otherVolumes.length > 0 ? (
           <GroupedSection title={m(msg("Other disks"))}>
             {otherVolumes.map((entry) => (

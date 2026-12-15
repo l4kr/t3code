@@ -50,6 +50,7 @@ describe("storage cleanup settings", () => {
       browserArtifactsAfterDays: null,
       logsAfterDays: null,
       folderRules: [],
+      trimWhenLow: true,
       lowSpacePercent: 10,
     });
   });

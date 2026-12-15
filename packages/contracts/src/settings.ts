@@ -1434,6 +1434,7 @@ export const StorageCleanupSettings = Schema.Struct({
   ),
   logsAfterDays: StorageRetentionDays.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   folderRules: Schema.Array(StorageFolderRule).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  trimWhenLow: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   lowSpacePercent: StorageLowSpacePercent.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_STORAGE_LOW_SPACE_PERCENT)),
   ),
@@ -2234,6 +2235,7 @@ export const ServerSettingsPatch = Schema.Struct({
       browserArtifactsAfterDays: Schema.optionalKey(StorageRetentionDays),
       logsAfterDays: Schema.optionalKey(StorageRetentionDays),
       folderRules: Schema.optionalKey(Schema.Array(StorageFolderRule)),
+      trimWhenLow: Schema.optionalKey(Schema.Boolean),
       lowSpacePercent: Schema.optionalKey(StorageLowSpacePercent),
     }),
   ),

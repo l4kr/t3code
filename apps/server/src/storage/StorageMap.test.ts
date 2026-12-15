@@ -177,6 +177,10 @@ const fixture = Effect.fn("test.storageMapFixture")(function* () {
       settings = { ...settings, storageCleanup: { ...settings.storageCleanup, folderRules } };
       return settings;
     },
+    setTrimWhenLow: (trimWhenLow: boolean) => {
+      settings = { ...settings, storageCleanup: { ...settings.storageCleanup, trimWhenLow } };
+      return settings;
+    },
     setThreads: (next: OrchestrationV2ThreadShell[]) => {
       threads = next;
     },
@@ -385,6 +389,111 @@ describe("storage map", () => {
           path.join("app", "node_modules"),
           path.join("tool", "target"),
         ]);
+      }),
+    ),
+  );
+
+  it.live("frees idle build output in projects and worktrees on its own once space is low", () =>
+    run(
+      Effect.gen(function* () {
+        const f = yield* fixture();
+        const { path } = f;
+        const app = path.join(f.home, "code", "app");
+        const busy = path.join(f.home, "code", "busy");
+        const settled = path.join(f.baseDir, "worktrees", "app", "settled");
+        const active = path.join(f.baseDir, "worktrees", "app", "active");
+        const vendored = path.join(f.home, "code", "vendored");
+        const lib = path.join(app, "packages", "lib");
+        const busyPackage = path.join(busy, "packages", "web");
+        const scratch = path.join(f.home, "code", "scratch");
+        const mono = path.join(f.home, "code", "mono");
+        const submodule = path.join(mono, "sub");
+        for (const folder of [
+          app,
+          busyPackage,
+          settled,
+          active,
+          vendored,
+          lib,
+          scratch,
+          submodule,
+        ]) {
+          yield* f.write(path.join(folder, "node_modules", "dep", "index.js"), 4096);
+          yield* f.write(path.join(folder, "src", "main.ts"), 10);
+          yield* f.age(path.join(folder, "node_modules"));
+        }
+        yield* f.git(vendored, ["init", "-q", "-b", "main"]);
+        yield* f.git(vendored, ["add", "-f", "."]);
+        yield* f.git(vendored, [
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@t",
+          "commit",
+          "-q",
+          "-m",
+          "a",
+        ]);
+        yield* f.age(path.join(vendored, "node_modules"));
+        yield* f.git(scratch, ["init", "-q"]);
+        yield* f.fs.writeFileString(path.join(submodule, ".gitignore"), "node_modules/\n");
+        yield* f.git(submodule, ["init", "-q"]);
+        f.setProjectRoots([app, busy, vendored, scratch, mono]);
+        f.setProcessCwds([path.join(busy, "src"), mono]);
+        f.setThreads([
+          thread({
+            id: ThreadId.make("thread-settled"),
+            worktreePath: settled,
+            settledAt: DateTime.makeUnsafe("2026-01-03T00:00:00.000Z"),
+          }),
+          thread({ id: ThreadId.make("thread-active"), worktreePath: active }),
+        ]);
+        const sweep = (settings: ServerSettings) =>
+          Effect.gen(function* () {
+            return yield* f.service.applyFolderRules({
+              settings,
+              now: yield* Clock.currentTimeMillis,
+              deletedThreadWorktrees: [],
+            });
+          });
+        const modules = (folder: string) => f.exists(path.join(folder, "node_modules"));
+
+        expect(yield* sweep(f.setRules([]))).toEqual([]);
+        expect(yield* modules(app)).toBe(true);
+
+        f.setSpace({ totalBytes: 100 * GiB, freeBytes: 2 * GiB, usedBytes: 98 * GiB });
+        expect(yield* sweep(f.setTrimWhenLow(false))).toEqual([]);
+        expect(yield* modules(app)).toBe(true);
+
+        const libRule = rule({
+          id: "lib",
+          path: lib,
+          action: "trim",
+          days: 3650,
+          onlyWhenLow: true,
+        });
+        f.setRules([libRule]);
+        const entries = (yield* sweep(f.setTrimWhenLow(true))).filter(
+          (entry) => entry.path !== lib,
+        );
+        if ((yield* HostProcess.Platform) === "win32") {
+          expect(entries).toEqual([]);
+          return;
+        }
+        expect(entries.map((entry) => [entry.outcome, entry.path]).sort()).toEqual([
+          ["removed", path.join(settled, "node_modules")],
+          ["removed", path.join(app, "node_modules")],
+        ]);
+        expect(entries[0]!.reason).toBe("Build output idle for 7 days and space is low");
+        expect(yield* modules(app)).toBe(false);
+        expect(yield* modules(settled)).toBe(false);
+        expect(yield* modules(busyPackage)).toBe(true);
+        expect(yield* modules(active)).toBe(true);
+        expect(yield* modules(vendored)).toBe(true);
+        expect(yield* modules(lib)).toBe(true);
+        expect(yield* modules(scratch)).toBe(true);
+        expect(yield* modules(submodule)).toBe(true);
+        expect(yield* f.exists(path.join(app, "src", "main.ts"))).toBe(true);
       }),
     ),
   );

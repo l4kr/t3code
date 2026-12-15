@@ -9,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/state/storageMap";
 import {
   AuthFilesystemReadScope,
+  AuthSettingsWriteScope,
   DEFAULT_STORAGE_LOW_SPACE_PERCENT,
   type EnvironmentId,
   type StorageEntry,
@@ -24,8 +25,10 @@ import { useResolveClassNames } from "uniwind";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
+import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { useNowMinuteMs } from "../../lib/clock";
@@ -70,7 +73,8 @@ function StoragePage({ environmentId, path }: StorageRouteParams) {
   const insets = useSafeAreaInsets();
   const summary = useStorageRuleSummary();
   const canRead = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
-  const machine = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment.label;
+  const environment = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment;
+  const machine = environment?.label;
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   const rules = settings?.storageCleanup.folderRules ?? [];
   const overview = useEnvironmentQuery(
@@ -80,7 +84,13 @@ function StoragePage({ environmentId, path }: StorageRouteParams) {
     canRead ? storageMapEnvironment.map({ environmentId, input: { path } }) : null,
   );
   const rescan = useAtomCommand(storageMapEnvironment.rescan, { reportFailure: false });
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    reportFailure: false,
+  });
+  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const [rescanning, setRescanning] = useState(false);
+  const [savingTrim, setSavingTrim] = useState(false);
+  const trimWhenLow = settings?.storageCleanup.trimWhenLow ?? true;
   const map = mapQuery.data;
   const folder = storageFolder(map);
   const scanning = map?.scanPhase === "scanning";
@@ -100,6 +110,16 @@ function StoragePage({ environmentId, path }: StorageRouteParams) {
 
   const open = (nextPath: string | null) =>
     navigation.dispatch(StackActions.push("SettingsStorage", { environmentId, path: nextPath }));
+
+  const saveTrimWhenLow = async (value: boolean) => {
+    setSavingTrim(true);
+    const result = await updateSettings({
+      environmentId,
+      input: { patch: { storageCleanup: { trimWhenLow: value } } },
+    });
+    setSavingTrim(false);
+    if (result._tag === "Failure") Dialog.alert(gt`Could not save storage settings`);
+  };
 
   const runRescan = async () => {
     setRescanning(true);
@@ -188,6 +208,16 @@ function StoragePage({ environmentId, path }: StorageRouteParams) {
                     onOpen={() => open(entry.path)}
                   />
                 ))}
+              </ListSection>
+            ) : null}
+            {folder.atVolumeRoot && environment?.platform.os !== "windows" ? (
+              <ListSection>
+                <ListToggleRow
+                  label={gt`Trim idle build output when space is low`}
+                  value={trimWhenLow}
+                  disabled={!canWrite || savingTrim}
+                  onValueChange={(value) => void saveTrimWhenLow(value)}
+                />
               </ListSection>
             ) : null}
             {otherVolumes.length > 0 ? (

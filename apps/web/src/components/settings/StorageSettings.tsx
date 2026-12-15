@@ -479,6 +479,8 @@ function CleanupSection() {
       settings.storageCleanup.browserArtifactsAfterDays !== null ||
       settings.storageCleanup.logsAfterDays !== null ||
       settings.storageCleanup.folderRules.some((rule) => rule.action !== "keep") ||
+      (settings.storageCleanup.trimWhenLow &&
+        environment.serverConfig?.environment.platform.os !== "windows") ||
       enabled(resolveWorktreeCleanup(settings, null)) ||
       Object.values(settings.projectSettingsOverrides).some(
         (override) =>

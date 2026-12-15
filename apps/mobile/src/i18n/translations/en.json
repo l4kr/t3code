@@ -3432,6 +3432,7 @@
   "e9c67d4feb92dee9": "Days idle",
   "0d131dbc0912e008": "Days old",
   "f013a9a8407b7f28": "Could not save storage settings",
+  "eb1bfb3e5417d0e6": "Trim idle build output when space is low",
   "75a91ff114b47703": "Max size",
   "94bed3c6703544fd": "Only when space is low",
   "be1e47d669ce8735": "Remove rule",

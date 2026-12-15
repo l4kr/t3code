@@ -45,6 +45,7 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
       serverConfig: {
         settings,
         environment: {
+          platform: { os: "linux", arch: "x64" },
           capabilities: {
             storageCleanup: true,
             storageCleanupRun: true,
@@ -114,6 +115,7 @@ function setup() {
       browserArtifactsAfterDays: null,
       logsAfterDays: null,
       folderRules: [],
+      trimWhenLow: true,
       lowSpacePercent: 10,
     },
     projectSettingsOverrides: {},

@@ -21498,6 +21498,8 @@
   "76e2fbdd0af19a6b": [["free"], " free"],
   "9898d70a14ff9df3": "Low space below (%)",
   "f013a9a8407b7f28": "Could not save storage settings",
+  "eb1bfb3e5417d0e6": "Trim idle build output when space is low",
+  "2b21c39d862ba748": "Trim idle build output when space is low",
   "009d54a3c33f470b": "Storage",
   "ecafe3c0f57a1847": "Storage breadcrumb",
   "4a60f0faf05b4ef1": "Machine",

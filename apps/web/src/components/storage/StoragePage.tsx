@@ -43,6 +43,7 @@ import { RefreshIcon } from "../ui/refresh-icon";
 import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
+import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
 import {
@@ -168,12 +169,15 @@ function LowSpaceField(props: {
 function RulesList(props: {
   readonly rules: ReadonlyArray<StorageFolderRule>;
   readonly lowSpacePercent: number;
+  readonly trimWhenLow: boolean | null;
   readonly canWrite: boolean;
   readonly saving: boolean;
   readonly onShow: (path: string) => void;
   readonly onRemove: (id: string) => void;
   readonly onLowSpace: (value: number) => void;
+  readonly onTrimWhenLow: (value: boolean) => void;
 }) {
+  const gt = useGT();
   return (
     <div className="flex flex-col gap-3">
       {props.rules.length === 0 ? (
@@ -210,12 +214,26 @@ function RulesList(props: {
           ))}
         </ul>
       )}
-      <div className="border-t pt-3">
+      <div className="flex flex-col gap-2 border-t pt-3">
         <LowSpaceField
           value={props.lowSpacePercent}
           disabled={!props.canWrite || props.saving}
           onCommit={props.onLowSpace}
         />
+        {props.trimWhenLow !== null && (
+          <label className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-muted-foreground">
+              <T>Trim idle build output when space is low</T>
+            </span>
+            <Switch
+              size="sm"
+              aria-label={gt`Trim idle build output when space is low`}
+              checked={props.trimWhenLow}
+              disabled={!props.canWrite || props.saving}
+              onCheckedChange={props.onTrimWhenLow}
+            />
+          </label>
+        )}
       </div>
     </div>
   );
@@ -235,6 +253,10 @@ function StorageMapView(props: {
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   const rules = settings?.storageCleanup.folderRules ?? [];
   const lowSpacePercent = settings?.storageCleanup.lowSpacePercent ?? 10;
+  const windowsHost =
+    useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment.platform.os ===
+    "windows";
+  const trimWhenLow = windowsHost ? null : (settings?.storageCleanup.trimWhenLow ?? true);
   const overview = useEnvironmentQuery(
     storageMapEnvironment.overview({ environmentId, input: {} }),
   );
@@ -280,6 +302,7 @@ function StorageMapView(props: {
   const writeRules = async (patch: {
     readonly folderRules?: ReadonlyArray<StorageFolderRule>;
     readonly lowSpacePercent?: number;
+    readonly trimWhenLow?: boolean;
   }) => {
     setSaving(true);
     const result = await updateSettings({
@@ -409,6 +432,7 @@ function StorageMapView(props: {
             <RulesList
               rules={rules}
               lowSpacePercent={lowSpacePercent}
+              trimWhenLow={trimWhenLow}
               canWrite={canWrite}
               saving={saving}
               onShow={(path) => {
@@ -417,6 +441,7 @@ function StorageMapView(props: {
               }}
               onRemove={(id) => void writeRules({ folderRules: removeStorageRule(rules, id) })}
               onLowSpace={(value) => void writeRules({ lowSpacePercent: value })}
+              onTrimWhenLow={(value) => void writeRules({ trimWhenLow: value })}
             />
           ) : selected !== null ? (
             <StorageDetails

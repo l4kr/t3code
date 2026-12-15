@@ -37,6 +37,7 @@ import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as Settings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { managedWorktreesDirectories } from "../worktreesDirectory.ts";
 import {
   DEFAULT_TRIM_DAYS,
   folderRuleBlockedReason,
@@ -790,21 +791,44 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
   const insideCheckout = (folder: string) =>
     enclosingCheckout(folder).pipe(Effect.map((repo) => repo !== null));
 
+  const trimOwnerReason = Effect.fn("StorageMap.trimOwnerReason")(function* (
+    target: string,
+    processes: ReadonlyArray<string>,
+    projectRoots: ReadonlyArray<string>,
+  ) {
+    const parent = path.dirname(target);
+    const repo = yield* enclosingCheckout(parent);
+    const project = projectRoots
+      .filter((root) => keys.same(root, parent) || keys.inside(root, parent))
+      .sort((left, right) => right.length - left.length)[0];
+    const owners = repo === null && project === undefined ? [parent] : [repo, project];
+    const inUse = owners.some(
+      (owner) =>
+        owner != null && processes.some((cwd) => keys.same(owner, cwd) || keys.inside(owner, cwd)),
+    );
+    if (inUse) return "A running program is using its project";
+    if (repo === null) return null;
+    const kept = yield* gitText(repo, [
+      "ls-files",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+      "-z",
+      "--",
+      path.relative(repo, target),
+    ]).pipe(Effect.orElseSucceed(() => null));
+    if (kept === null) return "Its git status couldn't be checked";
+    return kept === "" ? null : "Holds files git doesn't ignore";
+  });
+
   const evaluateRule = Effect.fn("StorageMap.evaluateRule")(function* (
     rule: StorageFolderRule,
-    context: {
-      readonly home: string;
-      readonly t3Base: string;
-      readonly t3State: string;
-      readonly projectRoots: ReadonlyArray<string>;
-      readonly activeWorktrees: ReadonlyArray<string>;
-      readonly threadWorktrees: ReadonlyArray<string>;
-      readonly keepRules: ReadonlyArray<string>;
-      readonly settings: ServerSettings;
-      readonly ownersKnown: boolean;
-    },
+    settings: ServerSettings,
+    excludeRuleId: string | null,
     now: number,
+    governed: ReadonlyArray<string> = [],
   ) {
+    const context = yield* ruleContext(settings, excludeRuleId);
     const blocked = (reason: string) => ({ blockedReason: reason, plan: null, folder: rule.path });
     if (isNetworkPath(rule.path) || isWslSharePath(rule.path))
       return blocked("Rules can't clean network folders");
@@ -833,22 +857,10 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
         plan: { removals: [], skipped: [], wouldRun: true },
         folder: real,
       };
-    const processes = yield* probe.processCwds;
-    if (processes === null) return blocked("Couldn't check which folders programs are using");
     if (!context.ownersKnown)
       return blocked("Couldn't check which folders threads and projects use");
     if (rule.action !== "trim" && (yield* insideCheckout(real)))
       return blocked("This folder is inside a git checkout");
-    const protections = makeProtections(keys, {
-      home: context.home,
-      t3Base: context.t3Base,
-      t3State: context.t3State,
-      projectRoots: context.projectRoots,
-      activeWorktrees: context.activeWorktrees,
-      threadWorktrees: context.threadWorktrees,
-      keepRules: context.keepRules,
-      processCwds: processes,
-    });
     const volume = yield* probe.locate(real);
     const space = volume === null ? null : yield* probe.space(volume.mountPath);
     const spaceLow =
@@ -867,6 +879,21 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
       Effect.orElseSucceed(() => null),
     );
     if (scanned === null) return blocked("The folder could not be measured");
+    const owners = yield* ruleContext(settings, excludeRuleId);
+    if (!owners.ownersKnown)
+      return blocked("Couldn't check which folders threads and projects use");
+    const processes = yield* probe.processCwds;
+    if (processes === null) return blocked("Couldn't check which folders programs are using");
+    const protections = makeProtections(keys, {
+      home: owners.home,
+      t3Base: owners.t3Base,
+      t3State: owners.t3State,
+      projectRoots: owners.projectRoots,
+      activeWorktrees: owners.activeWorktrees,
+      threadWorktrees: owners.threadWorktrees,
+      keepRules: owners.keepRules,
+      processCwds: processes,
+    });
     let items: FolderRuleItem[];
     if (trim) {
       const cutoff = now - (rule.days ?? DEFAULT_TRIM_DAYS) * 86_400_000;
@@ -903,8 +930,17 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
     }
     const checked = new Map<string, string | null>();
     const repoReasons = new Map<string, string | null>();
+    const ownRule = (item: FolderRuleItem) =>
+      governed.some(
+        (folder) =>
+          keys.same(folder, item.path) ||
+          keys.inside(folder, item.path) ||
+          keys.inside(item.path, folder),
+      )
+        ? "Has its own rule"
+        : null;
     const protectedReason: ProtectedReason = (item) =>
-      protections(item) ?? checked.get(item.path) ?? null;
+      protections(item) ?? ownRule(item) ?? checked.get(item.path) ?? null;
     let plan: FolderRulePlan;
     while (true) {
       plan = planFolderRule({
@@ -918,7 +954,11 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
       const unchecked = plan.removals.filter((removal) => !checked.has(removal.path));
       if (unchecked.length === 0) break;
       for (const removal of unchecked)
-        checked.set(removal.path, yield* contentsReason(removal.path, scanned, repoReasons));
+        checked.set(
+          removal.path,
+          (yield* contentsReason(removal.path, scanned, repoReasons)) ??
+            (trim ? yield* trimOwnerReason(removal.path, processes, owners.projectRoots) : null),
+        );
     }
     return { blockedReason: null, plan, folder: real, scanned };
   });
@@ -928,8 +968,7 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
   ) {
     const settings = yield* readSettings;
     const now = yield* Clock.currentTimeMillis;
-    const context = yield* ruleContext(settings, input.rule.id);
-    const evaluation = yield* evaluateRule(input.rule, context, now);
+    const evaluation = yield* evaluateRule(input.rule, settings, input.rule.id, now);
     const removals = evaluation.plan?.removals ?? [];
     return {
       bytes: Math.round(removals.reduce((sum, removal) => sum + removal.bytes, 0)),
@@ -984,24 +1023,70 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
       Effect.orElseSucceed(() => false),
     );
 
+  const automaticTrimRules = Effect.fn("StorageMap.automaticTrimRules")(function* (
+    settings: ServerSettings,
+    explicit: ReadonlyArray<StorageFolderRule>,
+  ) {
+    if (isWindows || !settings.storageCleanup.trimWhenLow) return { rules: [], covered: [] };
+    const covered = yield* Effect.forEach(explicit, (rule) => canonical(rule.path));
+    const candidates = yield* Effect.forEach(
+      [
+        ...(yield* listProjectRoots),
+        ...managedWorktreesDirectories(settings, config.worktreesDir, path, homeDirectory),
+      ],
+      canonical,
+    );
+    const onLowVolume = Effect.fnUntraced(function* (root: string) {
+      const volume = yield* probe.locate(root);
+      const space = volume === null ? null : yield* probe.space(volume.mountPath);
+      return space !== null && isSpaceLow(space, settings.storageCleanup.lowSpacePercent);
+    });
+    let roots: string[] = [];
+    for (const root of candidates) {
+      const holds = (outer: string) => keys.same(outer, root) || keys.inside(outer, root);
+      if (covered.some(holds) || roots.some(holds) || !(yield* onLowVolume(root))) continue;
+      roots = [...roots.filter((other) => !keys.inside(root, other)), root];
+    }
+    return {
+      rules: roots.map((root): StorageFolderRule => ({
+        id: `automatic-trim:${root}`,
+        path: root,
+        action: "trim",
+        days: null,
+        maxBytes: null,
+        onlyWhenLow: true,
+      })),
+      covered,
+    };
+  });
+
   const applyFolderRules = Effect.fn("StorageMap.applyFolderRules")(function* (input: {
     readonly settings: ServerSettings;
     readonly now: number;
     readonly deletedThreadWorktrees: ReadonlyArray<string> | null;
   }) {
     deletedThreadWorktrees = input.deletedThreadWorktrees;
-    const rules = input.settings.storageCleanup.folderRules.filter(
+    const explicit = input.settings.storageCleanup.folderRules.filter(
       (rule) => rule.action !== "keep",
     );
+    const automaticTrim = yield* automaticTrimRules(input.settings, explicit);
+    const automatic = new Set(automaticTrim.rules);
+    const rules = [...explicit, ...automatic];
     if (rules.length === 0) return [];
     const entries: StorageCleanupReportEntry[] = [];
     let stale = false;
     for (const rule of rules) {
       if (stale || !(yield* cleanupUnchanged(input.settings))) break;
-      const context = yield* ruleContext(input.settings, null);
-      const evaluation = yield* evaluateRule(rule, context, input.now);
+      const evaluation = yield* evaluateRule(
+        rule,
+        input.settings,
+        null,
+        input.now,
+        automatic.has(rule) ? automaticTrim.covered : [],
+      );
       if (evaluation.blockedReason !== null) {
-        entries.push(folderEntry("failed", evaluation.blockedReason, rule.path));
+        if (!automatic.has(rule))
+          entries.push(folderEntry("failed", evaluation.blockedReason, rule.path));
         continue;
       }
       const plan = evaluation.plan!;
@@ -1050,7 +1135,7 @@ const make = Effect.fn("StorageMap.make")(function* (probeOverride: StorageVolum
           });
         }
       }
-      if (plan.removals.length === 0)
+      if (plan.removals.length === 0 && !automatic.has(rule))
         entries.push(folderEntry("kept", idleReason(rule, plan.skipped.length), evaluation.folder));
       if (removed.length > 0) {
         forget(removed);
