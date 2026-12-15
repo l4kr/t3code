@@ -253,6 +253,10 @@ function main(argv) {
   for (const file of changed) console.log(file);
 }
 
-if (process.argv[1] && import.meta.url === NodeURL.pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] &&
+  NodeFS.existsSync(process.argv[1]) &&
+  NodeFS.realpathSync(process.argv[1]) === NodeURL.fileURLToPath(import.meta.url)
+) {
   main(process.argv.slice(2));
 }

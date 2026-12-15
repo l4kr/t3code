@@ -62,7 +62,7 @@ upstream() { (cd "$case_dir/upstream" && "$@" && git add -A && git commit -qm "u
 
 sync() {
   (
-    cd "$case_dir/fork"
+    cd "${fork_path:-$case_dir/fork}"
     UPSTREAM_URL="$case_dir/upstream" GITHUB_STEP_SUMMARY="$case_dir/summary" \
       GITHUB_OUTPUT="$case_dir/output" PATH="$case_dir/bin:$PATH" "$@" bash fork/sync.sh "${SYNC_STEP:-merge}"
   ) > "$case_dir/out" 2>&1
@@ -190,6 +190,13 @@ name="a file still carries upstream's name: verification stops before building"
 setup rebrand-pending
 (cd "$case_dir/fork" && lines 'notify("T3 Code is ready")' > src/ready.ts && git add -A && git commit -qm "unbranded")
 SYNC_STEP=verify sync env FORK_VERIFY='echo built'
+if [ $? -ne 0 ] && ! grep -q built "$case_dir/out" && grep -q 'src/ready.ts' "$case_dir/summary"; then ok "$name"; else fail "$name"; fi
+
+name="a checkout reached through a symlink: verification still stops on upstream's name"
+setup rebrand-symlink
+(cd "$case_dir/fork" && lines 'notify("T3 Code is ready")' > src/ready.ts && git add -A && git commit -qm "unbranded")
+ln -s "$case_dir/fork" "$case_dir/fork-link"
+fork_path="$case_dir/fork-link" SYNC_STEP=verify sync env FORK_VERIFY='echo built'
 if [ $? -ne 0 ] && ! grep -q built "$case_dir/out" && grep -q 'src/ready.ts' "$case_dir/summary"; then ok "$name"; else fail "$name"; fi
 
 [ "$failures" -eq 0 ]

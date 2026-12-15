@@ -85,7 +85,11 @@ export function releaseNotes({
   return assemble(`${trimmed.trimEnd()}${suffix}`);
 }
 
-if (process.argv[1] === NodeURL.fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  NodeFS.existsSync(process.argv[1]) &&
+  NodeFS.realpathSync(process.argv[1]) === NodeURL.fileURLToPath(import.meta.url)
+) {
   const args = process.argv.slice(2);
   const option = (name) => args[args.indexOf(`--${name}`) + 1];
   const gh = (...ghArgs) =>

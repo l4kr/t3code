@@ -31,7 +31,11 @@ export function nextRelease({ upstreamTag, last, mainSha }) {
   return { version: `${base}-l4kr.${n}`, tag: `v${base}-l4kr.${n}` };
 }
 
-if (process.argv[1] === NodeURL.fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  NodeFS.existsSync(process.argv[1]) &&
+  NodeFS.realpathSync(process.argv[1]) === NodeURL.fileURLToPath(import.meta.url)
+) {
   const gh = (...args) => NodeChildProcess.execFileSync("gh", args, { encoding: "utf8" }).trim();
   const repo = process.env.REPO;
   const upstream = process.env.UPSTREAM;
