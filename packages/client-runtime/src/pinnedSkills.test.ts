@@ -3,15 +3,18 @@ import { describe, expect, it } from "vite-plus/test";
 import type { ServerProviderSkill } from "@t3tools/contracts";
 
 import {
+  appendSkillMention,
   movePinnedSkill,
+  nudgePinnedSkill,
   pickableSkills,
   resolvePinnedSkills,
   setPinnedSkillBackground,
   setSkillIcon,
   skillIconFilePath,
+  searchPickableSkills,
   skillLabel,
   togglePinnedSkill,
-} from "./pinnedSkills";
+} from "./pinnedSkills.ts";
 
 function makeSkill(input: Partial<ServerProviderSkill> & Pick<ServerProviderSkill, "name">) {
   return {
@@ -131,5 +134,57 @@ describe("pinned skills", () => {
       ship: "data:image/png;base64,BBB",
     });
     expect(setSkillIcon(icons, "SHIP", null)).toEqual({});
+  });
+
+  it("moves a pinned skill one step past its visible neighbour, skipping pins this agent hides", () => {
+    const pinned = [
+      { name: "ship" },
+      { name: "other-agent" },
+      { name: "merge" },
+      { name: "code-review" },
+    ];
+    expect(nudgePinnedSkill(pinned, skills, "merge", -1)).toEqual([
+      { name: "merge" },
+      { name: "ship" },
+      { name: "other-agent" },
+      { name: "code-review" },
+    ]);
+    expect(nudgePinnedSkill(pinned, skills, "ship", 1)).toEqual([
+      { name: "other-agent" },
+      { name: "merge" },
+      { name: "ship" },
+      { name: "code-review" },
+    ]);
+    expect(nudgePinnedSkill(pinned, skills, "ship", -1)).toBe(pinned);
+    expect(nudgePinnedSkill(pinned, skills, "code-review", 1)).toBe(pinned);
+  });
+
+  it("adds a skill to the end of a draft as its own word", () => {
+    expect(appendSkillMention("", "ship")).toBe("$ship ");
+    expect(appendSkillMention("focus on perf", "astra-review")).toBe(
+      "focus on perf $astra-review ",
+    );
+    expect(appendSkillMention("focus on perf\n", "ship")).toBe("focus on perf\n$ship ");
+    expect(appendSkillMention("already spaced ", "ship")).toBe("already spaced $ship ");
+  });
+
+  it("finds pickable skills by name, label or description, best match first", () => {
+    const pool = [
+      makeSkill({ name: "merge", description: "Lands the branch on main" }),
+      makeSkill({ name: "ship", description: "Merges and releases" }),
+      makeSkill({ name: "babysit-pr" }),
+      makeSkill({ name: "off", enabled: false }),
+    ];
+    expect(searchPickableSkills(pool, "").map((skill) => skill.name)).toEqual([
+      "babysit-pr",
+      "merge",
+      "ship",
+    ]);
+    expect(searchPickableSkills(pool, "merge").map((skill) => skill.name)).toEqual([
+      "merge",
+      "ship",
+    ]);
+    expect(searchPickableSkills(pool, "PR").map((skill) => skill.name)).toEqual(["babysit-pr"]);
+    expect(searchPickableSkills(pool, "off")).toEqual([]);
   });
 });

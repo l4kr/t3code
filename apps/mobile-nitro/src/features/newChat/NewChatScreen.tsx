@@ -241,6 +241,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     text: string,
     attachments: ReadonlyArray<DraftAttachment>,
     mentions: OrchestrationMessageContext | undefined,
+    options: { readonly background: boolean },
   ) => {
     if (submitting) return m(msg("Starting the thread…"));
     if (cloning) return m(msg("Wait for the project clone to finish."));
@@ -261,7 +262,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       setSubmitting(false);
       return result.failure;
     }
-    if (result.queued || environmentId === null) {
+    if (result.queued || environmentId === null || options.background) {
       navigation.goBack();
     } else {
       // The stack holds the replace while the draft's editor keeps the keyboard up.

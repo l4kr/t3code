@@ -13,7 +13,7 @@ import {
   useAttachmentUploadStatus,
 } from "../../state/composerAttachments.ts";
 import { Icon } from "../../ui/Icon.tsx";
-import { MenuOverlay } from "../../ui/MenuButton.tsx";
+import { type MenuItem, MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { imageLoaderFor } from "../../ui/RemoteImage.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -45,10 +45,13 @@ export function AttachButton(props: {
   /** Without server config only photos can be offered. */
   readonly supportsFiles: boolean;
   readonly onPick: (source: "media" | "camera" | "files") => void;
+  readonly extraItems?: ReadonlyArray<MenuItem>;
+  readonly onSelectExtra?: (id: string) => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
   const items = props.supportsFiles ? [...MEDIA_MENU, FILES_MENU_ITEM] : MEDIA_MENU;
+  const extraItems = props.extraItems ?? [];
   return (
     <View
       layout={{
@@ -62,10 +65,11 @@ export function AttachButton(props: {
       {props.enabled ? (
         <MenuOverlay
           accessibilityTitle={m(msg("Add attachment"))}
-          items={items.map((item) => ({ ...item, title: m(item.title) }))}
+          items={[...items.map((item) => ({ ...item, title: m(item.title) })), ...extraItems]}
           onSelect={(id) => {
             const item = items.find((candidate) => candidate.id === id);
             if (item !== undefined) props.onPick(item.id);
+            else props.onSelectExtra?.(id);
           }}
         />
       ) : null}

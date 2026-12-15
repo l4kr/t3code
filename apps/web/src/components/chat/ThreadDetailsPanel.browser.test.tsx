@@ -204,7 +204,7 @@ import { useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
-import { PINNED_SKILLS_STORAGE_KEY } from "./pinnedSkills";
+import { PINNED_SKILLS_STORAGE_KEY } from "@t3tools/client-runtime/pinnedSkills";
 import { RESET_THREAD_DETAILS_ITEMS } from "./threadDetailsItems";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
 

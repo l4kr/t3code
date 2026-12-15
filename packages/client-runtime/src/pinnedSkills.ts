@@ -1,14 +1,19 @@
 import type { ServerProviderSkill } from "@t3tools/contracts";
+import { scoreQueryMatch } from "@t3tools/shared/searchRanking";
+import * as Schema from "effect/Schema";
+
 import {
   dedupeProviderSkillsByName,
   isProviderSkillUserInvocable,
-} from "@t3tools/client-runtime/providerSkills";
-import * as Schema from "effect/Schema";
+  providerSkillSearchText,
+} from "./providerSkills.ts";
 
 export const PINNED_SKILLS_STORAGE_KEY = "t3code:fork:pinned-skills:v2";
-export const PinnedSkills = Schema.Array(
-  Schema.Struct({ name: Schema.String, background: Schema.optional(Schema.Boolean) }),
-);
+export const PinnedSkillEntry = Schema.Struct({
+  name: Schema.String,
+  background: Schema.optional(Schema.Boolean),
+});
+export const PinnedSkills = Schema.Array(PinnedSkillEntry);
 export type PinnedSkill = (typeof PinnedSkills.Type)[number];
 export const NO_PINNED_SKILLS: ReadonlyArray<PinnedSkill> = [];
 
@@ -17,7 +22,7 @@ const key = (name: string) => name.trim().toLowerCase();
 export function pickableSkills(
   skills: ReadonlyArray<ServerProviderSkill>,
 ): ReadonlyArray<ServerProviderSkill> {
-  return dedupeProviderSkillsByName(skills.filter(isProviderSkillUserInvocable)).toSorted((a, b) =>
+  return dedupeProviderSkillsByName(skills.filter(isProviderSkillUserInvocable)).sort((a, b) =>
     skillLabel(a).localeCompare(skillLabel(b)),
   );
 }
@@ -66,6 +71,69 @@ export function movePinnedSkill(
   const [moved] = next.splice(fromIndex, 1);
   next.splice(toIndex, 0, moved!);
   return next;
+}
+
+export function nudgePinnedSkill(
+  pinned: ReadonlyArray<PinnedSkill>,
+  skills: ReadonlyArray<ServerProviderSkill>,
+  name: string,
+  direction: -1 | 1,
+): ReadonlyArray<PinnedSkill> {
+  const shown = resolvePinnedSkills(pinned, skills).map(({ skill }) => skill.name);
+  const index = shown.findIndex((shownName) => key(shownName) === key(name));
+  const neighbour = index === -1 ? undefined : shown[index + direction];
+  return neighbour === undefined ? pinned : movePinnedSkill(pinned, name, neighbour);
+}
+
+export function appendSkillMention(text: string, name: string): string {
+  const separator = text === "" || /\s$/u.test(text) ? "" : " ";
+  return `${text}${separator}$${name} `;
+}
+
+export function searchPickableSkills(
+  skills: ReadonlyArray<ServerProviderSkill>,
+  query: string,
+): ReadonlyArray<ServerProviderSkill> {
+  const pickable = pickableSkills(skills);
+  const needle = providerSkillSearchText(query.trim().replace(/^\p{Sc}+/u, ""));
+  if (needle === "") return pickable;
+  const score = (skill: ServerProviderSkill) => {
+    const scores = [
+      scoreQueryMatch({
+        value: providerSkillSearchText(skill.name),
+        query: needle,
+        exactBase: 0,
+        prefixBase: 2,
+        boundaryBase: 4,
+        includesBase: 6,
+        boundaryMarkers: ["-", "_", ":", "/"],
+      }),
+      scoreQueryMatch({
+        value: providerSkillSearchText(skillLabel(skill)),
+        query: needle,
+        exactBase: 1,
+        prefixBase: 3,
+        boundaryBase: 5,
+        includesBase: 7,
+      }),
+      scoreQueryMatch({
+        value: providerSkillSearchText(skill.shortDescription ?? skill.description),
+        query: needle,
+        exactBase: 20,
+        prefixBase: 22,
+        boundaryBase: 24,
+        includesBase: 26,
+      }),
+    ].filter((value): value is number => value !== null);
+    return scores.length === 0 ? null : Math.min(...scores);
+  };
+  return pickable
+    .flatMap((skill) => {
+      const value = score(skill);
+      return value === null ? [] : [{ skill, value }];
+    })
+    .sort((a, b) => a.value - b.value)
+    .map(({ skill }) => skill);
 }
 
 const UPPERCASE_WORDS = new Set([

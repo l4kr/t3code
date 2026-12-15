@@ -4,11 +4,14 @@ T3 Code for Windows x64 and macOS (Apple Silicon and Intel), tracking upstream `
 differs for users is listed in [README.md](README.md#how-this-fork-differs-from-t3-code); every item
 here must appear there. In detail:
 
-- **Skills** in thread details: _Pick skills_ pins skills as one-click rows. Clicking one sends it.
-  Right-click a pinned skill for _Start in background_ (it starts its own thread and opens the top
-  unpinned thread) or _Unpin_. Pins live in the browser's local storage.
-  Pinned skills show names in sentence case and an `icon.png` from beside the skill's `SKILL.md`;
-  _Change icon_ in the right-click menu overrides it for that browser, and _Reset icon_ drops that.
+- **Pinned skills**: on desktop and web, _Pick skills_ in thread details pins skills as one-click
+  rows. Clicking one sends it; right-click for _Start in background_ (starts its own thread and opens
+  the top unpinned thread) or _Unpin_. On the iPhone and iPad app, pinned skills appear as chips
+  above the message box and under _Skills_ in the `+` menu (alongside _Pick skills_ to pin or reorder
+  them). Tapping a chip appends `$skill` to the draft and sends it; long-press for _Start in
+  background_ (returns to the thread list, or starts a new thread without opening it), _Pick skills_,
+  or _Unpin_. Pins stay on each device. Skills show sentence-case names and `icon.png` beside
+  `SKILL.md`; desktop and web also have _Change icon_ and _Reset icon_ per browser.
 - **`t3 skills rescan`**: the running app rescans skills in every workspace it holds and tells open
   windows to reload them, icons included. Lstack's `sync.py` runs it after each sync.
 - **Codex accounts**: each shadow home keeps its own `auth.json.lock`, so newer Codex CLIs no longer

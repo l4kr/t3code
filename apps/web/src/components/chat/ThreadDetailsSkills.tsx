@@ -43,7 +43,7 @@ import {
   skillIconFilePath,
   skillLabel,
   togglePinnedSkill,
-} from "./pinnedSkills";
+} from "@t3tools/client-runtime/pinnedSkills";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {

@@ -25,6 +25,21 @@ describe("decodePreferences", () => {
     expect(decodePreferences("[1,2]")).toEqual(DEFAULT_PREFERENCES);
   });
 
+  it("keeps each readable pinned skill and drops the rest", () => {
+    expect(
+      decodePreferences(
+        JSON.stringify({
+          pinnedSkills: [
+            { name: "ship", background: true },
+            { name: 3 },
+            "merge",
+            { name: "merge" },
+          ],
+        }),
+      ).pinnedSkills,
+    ).toEqual([{ name: "ship", background: true }, { name: "merge" }]);
+  });
+
   it("keeps valid fields and defaults invalid ones", () => {
     expect(
       decodePreferences(
@@ -139,6 +154,7 @@ describe("decodePreferences", () => {
       streamingHapticsEnabled: true,
       showVoiceInputInComposer: false,
       usageLimitsShowUsed: true,
+      pinnedSkills: [{ name: "ship", background: true }, { name: "merge" }],
     } as const;
     expect(decodePreferences(encodePreferences(preferences))).toEqual(preferences);
   });

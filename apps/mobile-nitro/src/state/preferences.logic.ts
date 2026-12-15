@@ -1,5 +1,6 @@
 import { HostPressureDismissal } from "@t3tools/client-runtime/host-pressure-dismissals";
 import { DEFAULT_HIDDEN_NAVIGATION_ENTRIES } from "@t3tools/client-runtime/navigation-entries";
+import { PinnedSkillEntry, PinnedSkills } from "@t3tools/client-runtime/pinnedSkills";
 import {
   PullRequestListControls,
   PullRequestSavedView,
@@ -300,6 +301,7 @@ const Preferences = Schema.Struct({
   showVoiceInputInComposer: Schema.Boolean,
   /** Fill usage limit bars from 0% to 100% used instead of draining remaining allowance. */
   usageLimitsShowUsed: Schema.Boolean,
+  pinnedSkills: PinnedSkills,
 });
 export type Preferences = typeof Preferences.Type;
 
@@ -345,6 +347,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   streamingHapticsEnabled: false,
   showVoiceInputInComposer: true,
   usageLimitsShowUsed: false,
+  pinnedSkills: [],
 };
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
@@ -530,6 +533,9 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.usageLimitsShowUsed,
       DEFAULT_PREFERENCES.usageLimitsShowUsed,
     ),
+    pinnedSkills: Array.isArray(record.pinnedSkills)
+      ? record.pinnedSkills.filter(Schema.is(PinnedSkillEntry))
+      : DEFAULT_PREFERENCES.pinnedSkills,
   };
 }
 

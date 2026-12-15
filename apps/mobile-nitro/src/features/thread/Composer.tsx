@@ -1,6 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
 import {
+  appendSkillMention,
+  pickableSkills,
+  resolvePinnedSkills,
+  skillLabel,
+} from "@t3tools/client-runtime/pinnedSkills";
+import {
   isProviderSkillUserInvocable,
   resolveProviderSkillsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
@@ -24,6 +30,7 @@ import {
   type OrchestrationMessageContext,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type ScopedThreadRef,
+  type ServerProviderSkill,
 } from "@t3tools/contracts";
 import {
   collectAssistantCitations,
@@ -50,7 +57,7 @@ import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { trimMessageText } from "@t3tools/shared/model";
 import { msg } from "gt-i18n";
 import * as Cause from "effect/Cause";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { LiquidGlassView } from "nitro-ui-glass";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
@@ -63,6 +70,8 @@ import { openModelPicker, useModelSummary, useThreadPicks } from "../modelPicker
 import { isModelSelectionUnavailable } from "../modelPicker/modelOptions.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { armLiveActivityForLocalWork } from "../notifications/pushRegistration.ts";
+import { PinnedSkillsBar } from "../skills/PinnedSkillsBar.tsx";
+import { openSkillsSheet } from "../skills/SkillsSheet.tsx";
 import type { DetailRoutes } from "../../routes.ts";
 import {
   addPastedImages,
@@ -170,6 +179,7 @@ const EDITOR_FILL_LAYOUT = { flex: 1 } as const;
 const HIDDEN_EDITOR_STYLE = { opacity: 0 } as const;
 
 type Selection = { readonly start: number; readonly end: number };
+const NO_SKILLS: ReadonlyArray<ServerProviderSkill> = [];
 
 function triggerAt(text: string, selection: Selection | null): ComposerTrigger | null {
   if (selection === null || selection.start !== selection.end) return null;
@@ -553,6 +563,7 @@ export function Composer(props: {
     attachments: ReadonlyArray<DraftAttachment>,
     /** The records the text's mention chips name. */
     context: OrchestrationMessageContext | undefined,
+    options: { readonly background: boolean },
   ) => Promise<string | null>;
   readonly placeholder?: string;
   /** True when the thread's workspace folder is missing; blocks sending new messages. */
@@ -629,9 +640,19 @@ export function Composer(props: {
   const local = useComposerLocalCommands(props.threadRef, props.run !== undefined);
   const picks = useThreadPicks(props.threadRef);
   const { cwd } = useComposerWorkspace(props.threadRef, props.run !== undefined);
+  const providerSkills = useMemo(
+    () => (local.provider ? resolveProviderSkillsForCwd(local.provider, cwd) : NO_SKILLS),
+    [local.provider, cwd],
+  );
+  const pinnedSkills = useAtomValue(preferencesAtom, (preferences) => preferences.pinnedSkills);
+  const shownSkills = useMemo(
+    () => resolvePinnedSkills(pinnedSkills, providerSkills),
+    [pinnedSkills, providerSkills],
+  );
+  const offersSkills = useMemo(() => pickableSkills(providerSkills).length > 0, [providerSkills]);
   // What the draft's `$skill` and `model:` mentions chip as.
   const skillLabels = new Map(
-    (local.provider ? resolveProviderSkillsForCwd(local.provider, cwd) : [])
+    providerSkills
       .filter(isProviderSkillUserInvocable)
       .map((skill) => [skill.name, skill.displayName?.trim() || skill.name] as const),
   );
@@ -844,8 +865,12 @@ export function Composer(props: {
   const failureText = (cause: Cause.Cause<unknown>) => Cause.pretty(cause).split("\n")[0] ?? null;
 
   // Attachments upload with their progress in the strip, then leave the draft with the text.
-  const send = async (followUp?: ActiveTurnComposerAction) => {
-    if (!canSend) return;
+  const send = async (
+    followUp?: ActiveTurnComposerAction,
+    options?: { readonly background?: boolean; readonly appendedSkill?: boolean },
+  ) => {
+    if (!(options?.appendedSkill === true ? sendOpen && !dictating : canSend)) return;
+    const background = options?.background === true;
     setError(null);
     const sending = attachments;
     const text = trimMessageText(draftRef.current);
@@ -946,13 +971,15 @@ export function Composer(props: {
       // stored draft, so only that clears. Held until it answers, so a running upload finishes.
       clearComposerDraft(composerKey);
       setHandingOff(true);
-      const failure = await props.onSend(text, sending, context).catch((error: unknown) => {
-        // A failed save may follow the chat's queueing, so the text is not restored as a draft.
-        setHandingOff(false);
-        release();
-        setError(error instanceof Error ? error.message : String(error));
-        return undefined;
-      });
+      const failure = await props
+        .onSend(text, sending, context, { background })
+        .catch((error: unknown) => {
+          // A failed save may follow the chat's queueing, so the text is not restored as a draft.
+          setHandingOff(false);
+          release();
+          setError(error instanceof Error ? error.message : String(error));
+          return undefined;
+        });
       if (failure === undefined) return;
       if (failure === null) {
         release();
@@ -1049,6 +1076,9 @@ export function Composer(props: {
       });
     }
     settle(failure);
+    if (failure === null && background && props.run !== undefined && navigation.isFocused()) {
+      navigation.goBack();
+    }
   };
 
   const queuedFollowUp = useRef<ActiveTurnComposerAction | undefined>(undefined);
@@ -1082,6 +1112,44 @@ export function Composer(props: {
       ? { message: compatibility.message, broken: compatibility.status === "broken" }
       : null;
   const editable = !uploading && !savingEdit && !handingOff;
+  const runSkill = (skill: ServerProviderSkill, runInBackground: boolean) => {
+    if (!editable || dictating || queuedEdit !== null || !sendOpen) return;
+    replaceDraft(appendSkillMention(draftRef.current, skill.name));
+    void send(undefined, { background: runInBackground, appendedSkill: true });
+  };
+  const openSkills = () =>
+    openSkillsSheet({
+      environmentId,
+      threadId: props.threadRef.threadId,
+      skills: providerSkills,
+      rescannedAt: local.provider?.workspaceRescannedAt,
+    });
+  const skillMenuItems = offersSkills
+    ? [
+        {
+          id: "pick-skills",
+          title: m(msg("Pick skills")),
+          group: m(msg({ context: "attach menu section" })`Skills`),
+          on: false,
+          systemImage: "plus",
+        },
+        ...(queuedEdit === null ? [...shownSkills].reverse() : []).map(({ skill, background }) => ({
+          id: `skill:${skill.name}`,
+          title: skillLabel(skill),
+          group: m(msg({ context: "attach menu section" })`Skills`),
+          on: false,
+          systemImage: background ? "square.stack.3d.up" : "bolt",
+        })),
+      ]
+    : [];
+  const selectSkillMenuItem = (id: string) => {
+    if (id === "pick-skills") {
+      openSkills();
+      return;
+    }
+    const entry = shownSkills.find(({ skill }) => `skill:${skill.name}` === id);
+    if (entry !== undefined) runSkill(entry.skill, entry.background);
+  };
   const offeredPromptSuggestion =
     draft.length === 0 &&
     editable &&
@@ -1239,6 +1307,8 @@ export function Composer(props: {
       enabled={editable && !dictating}
       supportsFiles={hasServerConfig}
       onPick={(source) => void pickDraftAttachments({ key: composerKey, environmentId, source })}
+      extraItems={skillMenuItems}
+      onSelectExtra={selectSkillMenuItem}
     />
   );
   const compactControl =
@@ -1408,6 +1478,21 @@ export function Composer(props: {
         />
       )}
       <ComposerFeedback composerKey={composerKey} />
+      {shownSkills.length > 0 &&
+      editable &&
+      !dictating &&
+      queuedEdit === null &&
+      trigger === null &&
+      usageOpenedAt === null ? (
+        <PinnedSkillsBar
+          environmentId={environmentId}
+          threadId={props.threadRef.threadId}
+          shown={shownSkills}
+          rescannedAt={local.provider?.workspaceRescannedAt}
+          onRun={runSkill}
+          onPick={openSkills}
+        />
+      ) : null}
       {message === null ? null : (
         <Text
           fontSize={13}

@@ -233,6 +233,10 @@
       "types": "./src/platform/index.ts",
       "default": "./src/platform/index.ts"
     },
+    "./pinnedSkills": {
+      "types": "./src/pinnedSkills.ts",
+      "default": "./src/pinnedSkills.ts"
+    },
     "./providerSkills": {
       "types": "./src/providerSkills.ts",
       "default": "./src/providerSkills.ts"
