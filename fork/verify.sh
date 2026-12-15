@@ -26,7 +26,7 @@ mapfile -t tests < <(
     esac
   done | sort -u
 )
-if printf '%s\n' "${tests[@]}" | grep '\.browser\.test\.' >/dev/null \
+if [[ "${tests[*]}" == *.browser.test.* ]] \
   || { [ "${#tests[@]}" -gt 0 ] && grep -qE 'from "playwright(-core)?"' "${tests[@]}"; }; then
   echo "== browser for browser tests"
   node apps/web/node_modules/playwright/cli.js install --only-shell chromium
