@@ -1639,11 +1639,17 @@ function ChatsContent() {
     },
   );
 
+  const androidBackPress =
+    popoverSection !== null
+      ? closeSection
+      : selectionMode && !deletingSelection
+        ? cancelSelection
+        : undefined;
   useLayoutEffect(() => {
-    if (Platform.OS !== "android" || !focused || !selectionMode || deletingSelection) return;
-    stackNavigation.setOptions({ onAndroidBackPress: cancelSelection });
+    if (Platform.OS !== "android" || !focused || androidBackPress === undefined) return;
+    stackNavigation.setOptions({ onAndroidBackPress: androidBackPress });
     return () => stackNavigation.setOptions({ onAndroidBackPress: undefined });
-  }, [stackNavigation, focused, selectionMode, deletingSelection, cancelSelection]);
+  }, [stackNavigation, focused, androidBackPress]);
 
   const snoozeEnvironmentId = bulkPlan.snooze[0]?.environmentId;
   const snoozePresetSettings =
