@@ -29,6 +29,8 @@ here must appear there. In detail:
   and tools stay hidden for them.
 - **Right panel as an overlay**: on desktop and web the right panel floats over the chat at every
   width instead of pushing it aside, slides in and out, and closes on a click outside it or Escape.
+  Dragging its left edge resizes it, remembered per thread; a double-click on the edge returns it
+  to the default size, which every thread starts at.
   Browser tabs and devices are tabs in it: there are no separate windows and no floating player, and
   a tab an agent opens joins the panel without opening it. Maximize still fills the content area.
 - **Shelves in the corner**: on desktop and web, when the chat view is wide enough for the right-hand

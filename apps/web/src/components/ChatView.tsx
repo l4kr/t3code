@@ -4832,6 +4832,7 @@ export default function ChatView(props: ChatViewProps) {
           present={rightPanelPresent}
           workspaceLayoutElement={workspaceLayoutElement}
           widthStorageKey={`t3code:preview-panel-width:${activeThreadKey}`}
+          overlayWidthStorageKey={`t3code:right-panel-overlay-width:${activeThreadKey}`}
           sheetAnimationDurationMs={rightPanelAnimationMs}
           onCloseSheet={closePreviewPanelStable}
           open={rightPanelOpen}

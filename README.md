@@ -34,7 +34,7 @@ l4code is built from [l4kr/t3code](https://github.com/l4kr/t3code), a fork that 
 - **Fewer slow-request warnings.** A request has to wait a minute, not 15 seconds, and the sidebar's activity check never counts.
 - **Environment links don't expire.** A link to another machine stays valid until you forget or revoke it, however long it sits unused.
 - **Physical iPhones and iPads.** The Device panel lists iPhones and iPads plugged into a Mac, streams them live and lets you tap and type on them.
-- **Right panel as an overlay.** On desktop and web the right panel floats over the chat instead of pushing it aside, and browser tabs and devices are tabs in it rather than separate windows.
+- **Right panel as an overlay.** On desktop and web the right panel floats over the chat instead of pushing it aside, and browser tabs and devices are tabs in it rather than separate windows. Drag its left edge to resize it for that thread; double-click the edge to go back to the default size.
 - **Full-height message box.** On desktop and web, the message box keeps growing with your text until it fills the window, instead of stopping at about ten lines.
 - **Pinned skills.** Pin skills to send them in one click from thread details on desktop and web (with custom icons), or in one tap from chips above the message box and the `+` menu on iPhone and iPad. Any pinned skill can start in the background.
 - **`t3 skills rescan`**. The running app rescans skills in every workspace and reloads them in open windows.

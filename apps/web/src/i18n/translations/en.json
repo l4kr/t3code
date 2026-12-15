@@ -7331,6 +7331,7 @@
   "cdf3e0b86fa4f6c9": ["Hold ", ["shortcut"], " or press twice to quit"],
   "d71dae2d1974f886": ["Press ", ["shortcut"], " again to quit"],
   "95edd468c7119d8f": "Could not reopen view",
+  "6a157d50b86caf15": "Resize panel",
   "158a785cabe10dda": "Workspace panel",
   "9c4aeb8f3a22056c": "Browser previews are only available in the l4code desktop app.",
   "0391227db64b87f9": "Terminal surfaces are only available from a project thread.",

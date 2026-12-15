@@ -24,7 +24,12 @@ it.each(["textbox", "button"] as const)(
       );
     }
     await using _screen = await render(
-      <RightPanelSheet animationDurationMs={0} open onClose={onCloseSheet}>
+      <RightPanelSheet
+        widthStorageKey="test:diff-comment-sheet-width"
+        animationDurationMs={0}
+        open
+        onClose={onCloseSheet}
+      >
         <Draft />
       </RightPanelSheet>,
     );
