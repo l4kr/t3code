@@ -63,7 +63,7 @@ export const MachineActivityThread = Schema.Struct({
 export type MachineActivityThread = typeof MachineActivityThread.Type;
 
 export const MAX_SIMULATORS = 16;
-const SimulatorLimit = NonNegativeInt.check(Schema.isLessThanOrEqualTo(MAX_SIMULATORS));
+const SimulatorLimit = PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_SIMULATORS));
 
 export const MachineQueueEntry = Schema.Struct({
   id: TrimmedNonEmptyString,

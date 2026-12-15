@@ -36,7 +36,7 @@ export function transact(db: NodeSqlite.DatabaseSync, command: QueueCommand, now
     const real = "request" in command && command.request.kind === "device";
     let current: Ticket | undefined;
     if (command.action === "limit") {
-      if (!Number.isInteger(command.limit) || command.limit < 0 || command.limit > 16)
+      if (!Number.isInteger(command.limit) || command.limit < 1 || command.limit > 16)
         throw new RangeError("Invalid simulator limit");
       state.limit = command.limit;
     } else if (command.action === "leave") {

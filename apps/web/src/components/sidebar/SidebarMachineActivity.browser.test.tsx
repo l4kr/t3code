@@ -87,11 +87,12 @@ const mocks = vi.hoisted(() => ({
   shells: {} as Record<string, unknown>,
   known: [] as ReadonlyArray<unknown>,
   sessions: [] as ReadonlyArray<unknown>,
+  label: "Mac",
 }));
 
 vi.mock("~/state/environments", () => ({
   useEnvironments: () => ({
-    environments: [{ environmentId, label: "Mac", connection: { phase: "connected" } }],
+    environments: [{ environmentId, label: mocks.label, connection: { phase: "connected" } }],
   }),
 }));
 const demands = vi.hoisted(() => new Map<string, unknown>());
@@ -120,10 +121,22 @@ vi.mock("~/state/query", () => ({
   useEnvironmentQuery: () => ({ data: mocks.activity, refresh: vi.fn() }),
 }));
 vi.mock("~/state/terminal", () => ({ terminalEnvironment: { close: "close" } }));
-vi.mock("./SidebarMachineStorage", () => ({
-  MachineStorageIndicator: () => null,
-  MachineStorageSection: () => null,
-}));
+vi.mock("./SidebarMachineStorage", async () => {
+  const { MachineMeter } = await import("./MachineMeter");
+  const { HardDriveIcon } = await import("lucide-react");
+  return {
+    MachineStorageIndicator: () => (
+      <MachineMeter
+        icon={HardDriveIcon}
+        label="Disk"
+        percent={64}
+        value="180 GB free of 500 GB"
+        tone={null}
+      />
+    ),
+    MachineStorageSection: () => null,
+  };
+});
 vi.mock("../chat/useForceStopThread", () => ({
   useForceStopThread: () => ({
     canForceStop: true,
@@ -181,6 +194,7 @@ function setup(known: ReadonlyArray<DeviceSummary>, activity: MachineActivity = 
   mocks.activity = activity;
   mocks.known = known;
   mocks.sessions = [];
+  mocks.label = "Mac";
   mocks.pathname = "/mac/thread-1";
   mocks.shells = {
     gantry: {
@@ -275,6 +289,71 @@ it("shows each running simulator once, the shared wait order and a limit for jus
   });
 });
 
+it("wraps a busy machine inside a narrow sidebar and keeps its name readable", async () => {
+  const sims = [
+    {
+      platform: "ios" as const,
+      id: "sim-a",
+      name: "iPhone A",
+      pid: 1,
+      cpuPercent: 1,
+      memoryBytes: 1,
+    },
+    {
+      platform: "ios" as const,
+      id: "sim-b",
+      name: "iPhone B",
+      pid: 2,
+      cpuPercent: 1,
+      memoryBytes: 1,
+    },
+  ];
+  const entry = {
+    kind: "simulator" as const,
+    label: "iPhone",
+    title: "Test layout",
+    threadId: gantry,
+    environmentId,
+    since: 1,
+  };
+  setup([], {
+    ...busyActivity,
+    devices: sims,
+    realDevices: [{ platform: "android", id: "serial", name: "Google Pixel 8" }],
+    queue: {
+      simulatorLimit: 2,
+      active: sims.map((sim) => ({ ...entry, id: sim.id, deviceId: sim.id })),
+      waiting: [
+        { ...entry, id: "w1" },
+        { ...entry, id: "w2" },
+      ],
+      devices: [{ ...entry, kind: "device", id: "d1", deviceId: "serial", label: "Pixel" }],
+    },
+  });
+  mocks.label = "kirari-workstation";
+  using stack = new DisposableStack();
+  const dock = document.createElement("div");
+  dock.className = "absolute right-3 bottom-3 flex w-60 flex-col";
+  document.body.append(dock);
+  useShelfDockStore.setState({ host: dock });
+  stack.defer(() => {
+    useShelfDockStore.setState({ host: null });
+    dock.remove();
+  });
+  await using _screen = await render(<SidebarMachineActivity />);
+  const trigger = page.getByRole("button", { name: /kirari/ });
+  await expect.element(trigger).toBeVisible();
+  const row = trigger.element();
+  expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+  expect(trigger.getByText("kirari-workstation").element().clientWidth).toBeGreaterThanOrEqual(64);
+  await expect.element(trigger.getByLabelText("Real devices in use")).toHaveTextContent("1");
+  await expect.element(trigger.getByLabelText("Simulators")).toHaveTextContent("2/2");
+  await expect.element(trigger.getByLabelText("Waiting")).toHaveTextContent("2");
+  await expect.element(trigger.getByRole("meter", { name: "CPU" })).toHaveTextContent("71%");
+  await expect.element(trigger.getByRole("meter", { name: "Memory" })).toHaveTextContent("75%");
+  await expect.element(trigger.getByRole("meter", { name: "Disk" })).toHaveTextContent("64%");
+});
+
 it("shows who is using each real device apart from the simulator limit", async () => {
   setup([], {
     ...baseActivity,
@@ -303,7 +382,7 @@ it("shows who is using each real device apart from the simulator limit", async (
   });
   await using screen = await render(<SidebarMachineActivity />);
   const trigger = screen.getByRole("button", { name: /Mac/ });
-  expect(trigger.element().textContent).toContain("0/2");
+  await expect.element(trigger.getByLabelText("Simulators")).not.toBeInTheDocument();
   await expect.element(trigger.getByLabelText("Real devices in use")).toHaveTextContent("1");
   await trigger.click();
   const real = page.getByRole("list", { name: "Real devices" });
@@ -318,23 +397,21 @@ it("shows who is using each real device apart from the simulator limit", async (
   });
 });
 
-it("keeps both capacities visible on an idle host and turns simulators off at 0", async () => {
+it("keeps both capacities visible on an idle host and disables the lower bound", async () => {
   setup([], {
     ...baseActivity,
     devices: [],
     queue: { simulatorLimit: 1, active: [], waiting: [] },
   });
-  mocks.configure.mockResolvedValue({ _tag: "Success" });
   await using screen = await render(<SidebarMachineActivity />);
   await screen.getByRole("button", { name: /Mac/ }).click();
   await expect.element(page.getByText("Exclusive game")).toBeVisible();
   await expect
+    .element(page.getByRole("button", { name: "Decrease simulator limit" }))
+    .toBeDisabled();
+  await expect
     .element(page.getByRole("button", { name: "Increase simulator limit" }))
     .toBeEnabled();
-  await page.getByRole("button", { name: "Decrease simulator limit" }).click();
-  await vi.waitFor(() =>
-    expect(mocks.configure).toHaveBeenCalledWith({ environmentId, input: { simulatorLimit: 0 } }),
-  );
 });
 
 describe("opening a running simulator from the activity view", () => {
@@ -432,7 +509,7 @@ describe("seeing which thread is weighing on the machine", () => {
       `Gantry60% CPU · ${formatBytes(3 * GiB)}rustc ×3, cargoForce stopStop terminals`,
       `4K assets10% CPU · ${formatBytes(2 * GiB)}javaStop terminals`,
     ]);
-    await expect.element(page.getByText("71%")).toBeVisible();
+    await expect.element(page.getByRole("dialog").getByText("71%")).toBeVisible();
     await expect.element(page.getByText("GPU")).not.toBeInTheDocument();
   });
 

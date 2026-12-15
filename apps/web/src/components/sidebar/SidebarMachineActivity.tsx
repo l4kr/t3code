@@ -13,6 +13,7 @@ import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useShelfDockStore } from "~/shelfDockStore";
+import { MachineMeter } from "./MachineMeter";
 import { MachineQueue, QueueStatus } from "./MachineQueue";
 
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -32,7 +33,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
   deviceWindowThread,
   listedDevice,
-  machineLoad,
+  machineMeters,
   machineShare,
   machineSummary,
   type PressureTone,
@@ -100,44 +101,42 @@ function MachineActivityRow({
   const query = useEnvironmentQuery(
     machineActivityEnvironment.snapshot({ environmentId, input: {} }),
   );
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   const activity = query.data;
   if (activity === null) return null;
-  const load = machineLoad(activity);
-  const summary = machineSummary(activity);
+  const meters = machineMeters(activity);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
           <button
             type="button"
-            className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-xl px-2 text-xs text-muted-foreground outline-hidden ring-ring hover:bg-sidebar-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset data-popup-open:bg-sidebar-row-hover"
+            className="flex min-h-7 w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl px-2 py-1.5 text-xs text-muted-foreground outline-hidden ring-ring hover:bg-sidebar-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset data-popup-open:bg-sidebar-row-hover"
           />
         }
       >
-        <span className="min-w-0 flex-1 truncate text-left font-medium text-foreground">
+        <span className="min-w-0 flex-auto truncate text-left font-medium text-foreground">
           {label}
         </span>
-        <QueueStatus activity={activity} />
-        <span
-          className={cn(
-            "flex shrink-0 items-center gap-1 tabular-nums",
-            (load.cpuShare >= 50 || summary.cpuTone !== null) && "text-warning",
-          )}
-        >
-          <CpuIcon className="size-3" aria-hidden />
-          {load.cpuShare}%
+        <span className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5">
+          <QueueStatus activity={activity} />
+          <MachineMeter
+            icon={CpuIcon}
+            label={gt({ context: "machine load row label" })`CPU`}
+            percent={meters.cpu.percent}
+            value={`${meters.cpu.percent}%`}
+            tone={meters.cpu.tone}
+          />
+          <MachineMeter
+            icon={MemoryStickIcon}
+            label={gt({ context: "machine load row label" })`Memory`}
+            percent={meters.memory.percent}
+            value={`${formatBytes(meters.memory.usedBytes)} / ${formatBytes(meters.memory.totalBytes)}`}
+            tone={meters.memory.tone}
+          />
+          <MachineStorageIndicator environmentId={environmentId} />
         </span>
-        <span
-          className={cn(
-            "flex shrink-0 items-center gap-1 tabular-nums",
-            summary.memoryTone !== null && "text-warning",
-          )}
-        >
-          <MemoryStickIcon className="size-3" aria-hidden />
-          {formatBytes(load.memoryBytes)}
-        </span>
-        <MachineStorageIndicator environmentId={environmentId} />
       </PopoverTrigger>
       <PopoverPopup side="top" align={docked ? "end" : "start"} padding="compact" width="md">
         <MachineActivityDetails

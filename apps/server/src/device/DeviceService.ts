@@ -2274,7 +2274,6 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         held.set(device, false);
         continue;
       }
-      if (queue.simulatorLimit === 0) continue;
       const running = queue.active;
       const used = new Set(
         state.devices
@@ -2302,9 +2301,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       (device.hostId === LOCAL_DEVICE_HOST_ID ? 0 : 100) +
       (opened(state, device) || held.get(device) ? 20 : device.booted ? 0 : 10) +
       shapes.indexOf(formFactor(device.name));
-    return simulators
-      .filter((device) => admits.has(device))
-      .toSorted((a, b) => rank(a) - rank(b))[0];
+    return simulators.toSorted((a, b) => rank(a) - rank(b))[0];
   });
 
   const sessionsForThread: DeviceService["Service"]["sessionsForThread"] = (threadId) =>

@@ -50,7 +50,10 @@ export function threadUsage(thread: MachineActivityThread, cpuCount: number) {
   };
 }
 
-export function machineLoad(activity: MachineActivity) {
+const hot = (percent: number): PressureTone => (percent >= 90 ? "warning" : null);
+
+export function machineMeters(activity: MachineActivity) {
+  const summary = machineSummary(activity);
   const devices = activity.devices.reduce(
     (sum, device) => ({
       cpuPercent: sum.cpuPercent + device.cpuPercent,
@@ -58,10 +61,23 @@ export function machineLoad(activity: MachineActivity) {
     }),
     { cpuPercent: 0, memoryBytes: 0 },
   );
+  const cpuPercent = Math.round(
+    summary.cpuPercent ??
+      machineShare(activity.t3.cpuPercent + devices.cpuPercent, activity.cpuCount),
+  );
+  const memoryUsedBytes = summary.memoryUsedBytes ?? activity.t3.memoryBytes + devices.memoryBytes;
+  const memoryPercent =
+    activity.memoryTotalBytes > 0
+      ? Math.min(100, Math.round((memoryUsedBytes / activity.memoryTotalBytes) * 100))
+      : 0;
   return {
-    cpuShare: machineShare(activity.t3.cpuPercent + devices.cpuPercent, activity.cpuCount),
-    memoryBytes: activity.t3.memoryBytes + devices.memoryBytes,
-    deviceCount: activity.devices.length,
+    cpu: { percent: cpuPercent, tone: summary.cpuTone ?? hot(cpuPercent) },
+    memory: {
+      percent: memoryPercent,
+      usedBytes: memoryUsedBytes,
+      totalBytes: activity.memoryTotalBytes,
+      tone: summary.memoryTone ?? hot(memoryPercent),
+    },
   };
 }
 

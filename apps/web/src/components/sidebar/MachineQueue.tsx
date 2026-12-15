@@ -59,43 +59,29 @@ export function QueueStatus({ activity }: { readonly activity: MachineActivity }
   const game = queue?.active.some((entry) => entry.kind === "game");
   const devices = simulatorCount(activity);
   const realInUse = new Set(queue?.devices?.map((entry) => entry.deviceId)).size;
-  if (!queue && !devices) return null;
+  const waiting = queue?.waiting.length ?? 0;
+  if (!realInUse && !game && !devices && !waiting) return null;
   return (
-    <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
+    <span className="flex shrink-0 items-center gap-1.5 text-foreground tabular-nums">
       {realInUse > 0 ? (
-        <span
-          className="inline-flex items-center gap-1 text-foreground"
-          aria-label={gt`Real devices in use`}
-        >
+        <span className="inline-flex items-center gap-0.5" aria-label={gt`Real devices in use`}>
           <SmartphoneCharging className="size-3" aria-hidden />
           {realInUse}
         </span>
       ) : null}
       {game ? (
-        <span
-          className="inline-flex items-center gap-1 text-primary"
-          aria-label={gt`Exclusive game`}
-        >
-          <Gamepad2 className="size-3.5" aria-hidden />
-          1/1
-        </span>
-      ) : (
-        <span
-          className={cn("inline-flex items-center gap-1", devices > 0 && "text-foreground")}
-          aria-label={gt`Simulators`}
-        >
+        <Gamepad2 className="size-3.5 text-primary" role="img" aria-label={gt`Exclusive game`} />
+      ) : devices > 0 ? (
+        <span className="inline-flex items-center gap-0.5" aria-label={gt`Simulators`}>
           <Smartphone className="size-3" aria-hidden />
           {devices}
           {queue ? `/${queue.simulatorLimit}` : null}
         </span>
-      )}
-      {queue?.waiting.length ? (
-        <span
-          className="inline-flex items-center gap-1 rounded bg-warning/10 px-1 text-warning"
-          aria-label={gt`Waiting`}
-        >
+      ) : null}
+      {waiting > 0 ? (
+        <span className="inline-flex items-center gap-0.5 text-warning" aria-label={gt`Waiting`}>
           <ListOrdered className="size-3" aria-hidden />
-          {queue.waiting.length}
+          {waiting}
         </span>
       ) : null}
     </span>
@@ -226,7 +212,7 @@ export function MachineQueue({
               size="icon-micro"
               variant="ghost"
               aria-label={gt`Decrease simulator limit`}
-              disabled={!canEdit || saving || queue.simulatorLimit <= 0}
+              disabled={!canEdit || saving || queue.simulatorLimit <= 1}
               onClick={() => void changeLimit(-1)}
             >
               <Minus />

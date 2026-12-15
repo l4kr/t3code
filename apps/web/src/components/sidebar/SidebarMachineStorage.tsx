@@ -9,6 +9,7 @@ import { cn } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
 import { storageMapEnvironment } from "~/state/storageMap";
 import { Button } from "../ui/button";
+import { MachineMeter } from "./MachineMeter";
 
 const TONE_TEXT = { error: "text-destructive", warning: "text-warning" } as const;
 const TONE_BAR = { error: "bg-destructive", warning: "bg-warning" } as const;
@@ -27,20 +28,18 @@ export function MachineStorageIndicator({
 }: {
   readonly environmentId: EnvironmentId;
 }) {
+  const gt = useGT();
   const overview = useStorageOverview(environmentId);
   const volume = overview === null ? null : primaryVolume(overview.volumes);
   if (overview === null || volume === null) return null;
-  const tone = storageTone(volume, overview.lowSpacePercent);
   return (
-    <span
-      className={cn(
-        "flex shrink-0 items-center gap-0.5 tabular-nums",
-        tone !== null && TONE_TEXT[tone],
-      )}
-    >
-      <HardDriveIcon aria-hidden className="size-3" />
-      {usedPercent(volume)}%
-    </span>
+    <MachineMeter
+      icon={HardDriveIcon}
+      label={gt({ context: "machine load row label" })`Disk`}
+      percent={usedPercent(volume)}
+      value={gt`${{ free: formatBytes(volume.freeBytes) }} free of ${{ total: formatBytes(volume.totalBytes) }}`}
+      tone={storageTone(volume, overview.lowSpacePercent)}
+    />
   );
 }
 

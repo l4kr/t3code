@@ -13,7 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   deviceWindowThread,
   listedDevice,
-  machineLoad,
+  machineMeters,
   machineShare,
   machineSummary,
   threadUsage,
@@ -45,12 +45,25 @@ describe("machineShare", () => {
   });
 });
 
-describe("machineLoad", () => {
-  it("adds the simulators and emulators to l4code's own work", () => {
-    expect(machineLoad(activity)).toEqual({
-      cpuShare: 50,
-      memoryBytes: 5 * 1024 ** 3,
-      deviceCount: 1,
+describe("machineMeters", () => {
+  it("falls back to l4code's own work and its simulators when the host load is unknown", () => {
+    expect(machineMeters(activity)).toEqual({
+      cpu: { percent: 50, tone: null },
+      memory: { percent: 16, usedBytes: 5 * 1024 ** 3, totalBytes: 32 * 1024 ** 3, tone: null },
+    });
+  });
+
+  it("reads the whole host when it reports its load, and warns near full", () => {
+    expect(
+      machineMeters({
+        ...activity,
+        hostCpuPercent: 93.4,
+        memoryAvailableBytes: 8 * 1024 ** 3,
+        pressure: { cpu: "none", io: "none", memory: "severe", disk: "none" },
+      }),
+    ).toEqual({
+      cpu: { percent: 93, tone: "warning" },
+      memory: { percent: 75, usedBytes: 24 * 1024 ** 3, totalBytes: 32 * 1024 ** 3, tone: "error" },
     });
   });
 });
