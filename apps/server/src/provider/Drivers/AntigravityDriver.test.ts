@@ -1036,7 +1036,10 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       Effect.gen(function* () {
         const h = yield* makeHarness({
           config: { authMethod: "gemini-api-key", apiKey: "test-key" },
-          environment: [{ name: "PATH", value: "/nonexistent-t3-node-free-bin" }],
+          environment: [
+            { name: "PATH", value: "/nonexistent-t3-node-free-bin" },
+            { name: "HOME", value: "/nonexistent-t3-node-free-home" },
+          ],
         });
         yield* h.instance.snapshot.refresh;
         const error = yield* h
