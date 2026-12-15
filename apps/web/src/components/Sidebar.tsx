@@ -305,6 +305,7 @@ import {
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
 import {
+  SidebarDockProjectHeading,
   SidebarProjectFolderHeader,
   sidebarFolderRowId,
 } from "./sidebar/SidebarProjectFolderHeader";
@@ -471,6 +472,24 @@ function resolveDraggedSettledOrder(
   ]).map(threadShellKey);
 }
 
+function groupDockThreads(
+  groups: readonly SidebarProjectSnapshot[],
+  threads: readonly EnvironmentThreadShell[],
+) {
+  const folders = groupSidebarThreadsByProject(groups, threads, () => false);
+  const foldered = new Set(folders.flatMap((folder) => folder.threads));
+  return { folders, loose: threads.filter((thread) => !foldered.has(thread)) };
+}
+
+function dockOrder(
+  groups: readonly SidebarProjectSnapshot[] | null,
+  threads: readonly EnvironmentThreadShell[],
+): readonly EnvironmentThreadShell[] {
+  if (groups === null) return threads;
+  const { folders, loose } = groupDockThreads(groups, threads);
+  return [...folders.flatMap((folder) => folder.threads), ...loose];
+}
+
 function routeThreadOnly(
   threads: readonly EnvironmentThreadShell[],
   routeThreadKey: string | null,
@@ -513,9 +532,7 @@ function useSidebarThreads(input: {
     exclusiveShelves,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
-  // Folders already separate the work, so boring mode has no Working shelf.
-  const workingShelfEnabled =
-    useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
+  const workingShelfEnabled = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
   const inboxReturnsVersion = useSyncExternalStore(
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
@@ -581,7 +598,12 @@ function useSidebarThreads(input: {
   } = partition;
   const settledOpen =
     settledShelfExpanded &&
-    !(exclusiveShelves && snoozedShelfExpanded && snoozedThreads.length > 0);
+    !(
+      exclusiveShelves &&
+      ((workingShelfExpanded && workingThreads.length > 0) ||
+        (pullRequestShelfExpanded && pullRequestThreads.length > 0) ||
+        (snoozedShelfExpanded && snoozedThreads.length > 0))
+    );
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -649,10 +671,10 @@ function useSidebarThreads(input: {
     ...(projectFolders === null
       ? activeThreads
       : projectFolders.flatMap((folder) => folder.threads)),
-    ...visibleWorkingThreads,
-    ...visiblePullRequestThreads,
-    ...visibleSnoozedThreads,
-    ...renderedSettledThreads,
+    ...dockOrder(folderGroups, visibleWorkingThreads),
+    ...dockOrder(folderGroups, visiblePullRequestThreads),
+    ...dockOrder(folderGroups, visibleSnoozedThreads),
+    ...dockOrder(folderGroups, renderedSettledThreads),
   ];
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
@@ -695,6 +717,8 @@ function useSidebarThreads(input: {
     pullRequestShelfExpanded,
     togglePullRequestShelf: () => setPullRequestShelfExpanded((value) => !value),
     openOnlyDockShelf: (shelf: SidebarDockShelf | null) => {
+      setWorkingShelfExpanded(shelf === "working");
+      setPullRequestShelfExpanded(shelf === "pull-request");
       setSnoozedShelfExpanded(shelf === "snoozed");
       setSettledShelfExpanded(shelf === "settled");
     },
@@ -1397,6 +1421,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const shelfDock = useShelfDockStore((state) => state.host);
   const shelfDockButton = useShelfDockStore((state) => state.button);
   const shelvesDocked = shelfDock !== null || shelfDockButton !== null;
+  const folderGroups = boringSidebarEnabled
+    ? scopedProjectGroups.length === 0
+      ? // An archived project keeps a folder for its active threads, below the rest.
+        [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+      : scopedProjectGroups
+    : null;
   const {
     pinnedThreads,
     draggableThreadKeys,
@@ -1448,12 +1478,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
-    folderGroups: boringSidebarEnabled
-      ? scopedProjectGroups.length === 0
-        ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
-        : scopedProjectGroups
-      : null,
+    folderGroups,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
     exclusiveShelves: boringSidebarEnabled && shelvesDocked,
@@ -3699,6 +3724,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return thread ? renderThreadRow(thread, section) : null;
     });
   };
+  const renderBoringDockRows = (
+    list: readonly EnvironmentThreadShell[],
+    section: SidebarSection,
+  ) => {
+    const { folders, loose } = groupDockThreads(folderGroups ?? [], list);
+    return [
+      ...folders.flatMap((folder) => [
+        <SidebarDockProjectHeading
+          key={`dock-project:${folder.group.projectKey}`}
+          group={folder.group}
+        />,
+        ...folder.threads.map((thread) => renderThreadRow(thread, section)),
+      ]),
+      ...loose.map((thread) => renderThreadRow(thread, section)),
+    ];
+  };
   const draggedOutline =
     dragState === null || isContextDrag ? undefined : groupOutlines.get(dragState.activeKey);
   const renderThreadRow = (
@@ -3711,8 +3752,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const isCard =
       section === "active" ||
       section === "pinned" ||
-      section === "working" ||
-      section === "pull-request";
+      (!boringSidebarEnabled && (section === "working" || section === "pull-request"));
     const outline = outlines.get(threadKey);
     const rowVariant = outline
       ? "outline"
@@ -3722,7 +3762,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           : "folder"
         : isCard
           ? "card"
-          : "slim";
+          : boringSidebarEnabled
+            ? "shelf"
+            : "slim";
     return (
       <MemoSidebarListThreadRow
         key={threadKey}
@@ -3819,6 +3861,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const boringDockShelves = boringSidebarEnabled
     ? [
         {
+          shelf: "working" as const,
+          label: gt({ context: "sidebar section" })`Working`,
+          count: workingThreads.length,
+          expanded: workingShelfExpanded,
+          threads: workingThreads,
+          tail: null,
+        },
+        {
+          shelf: "pull-request" as const,
+          label: gt({ context: "sidebar section" })`Awaiting PR`,
+          count: pullRequestThreads.length,
+          expanded: pullRequestShelfExpanded,
+          threads: pullRequestThreads,
+          tail: null,
+        },
+        {
           shelf: "snoozed" as const,
           label: gt({ context: "sidebar section" })`Snoozed`,
           count: snoozedThreads.length,
@@ -3850,7 +3908,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const shelfDockSections = !shelvesDocked ? null : boringDockShelves !== null ? (
     openBoringDockShelf === null ? null : (
       <SidebarShelfDockList label={openBoringDockShelf.label}>
-        {renderShelfDockRows(openBoringDockShelf.threads, openBoringDockShelf.shelf)}
+        {renderBoringDockRows(openBoringDockShelf.threads, openBoringDockShelf.shelf)}
         {openBoringDockShelf.tail}
       </SidebarShelfDockList>
     )
@@ -4180,7 +4238,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   onClick={() =>
                                     toggleProjectFolderShowAll(folder.group.projectKey)
                                   }
-                                  className={REVEAL_ROW_CLASS_NAME}
+                                  className={cn(REVEAL_ROW_CLASS_NAME, "ps-7.5")}
                                 >
                                   <ChevronDownIcon
                                     aria-hidden
