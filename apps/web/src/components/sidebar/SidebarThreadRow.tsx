@@ -96,7 +96,6 @@ import {
 import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { threadEmoji } from "@t3tools/client-runtime/thread-emoji";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -1983,7 +1982,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 multiline
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
-                outline ? "ps-3" : folderMultiline ? "ps-14" : inFolder && "ps-7.5",
+                outline ? "ps-3" : inFolder && "ps-9",
               )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
@@ -1997,19 +1996,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {outline ? null : inFolder ? (
-              <span
-                aria-hidden
-                className={cn(
-                  "flex shrink-0 items-center justify-center leading-none",
-                  folderMultiline
-                    ? "absolute start-7 top-1/2 size-5 -translate-y-1/2 text-lg"
-                    : "size-4 text-sm",
-                )}
-              >
-                {threadEmoji(thread)}
-              </span>
-            ) : (
+            {inFolder ? null : (
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",

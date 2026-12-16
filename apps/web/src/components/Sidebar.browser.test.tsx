@@ -1785,7 +1785,7 @@ describe("sidebar thread card layout", () => {
     expect(
       document.querySelector(`[data-thread-item$="${idle.id}"] [data-testid="sidebar-row-folder"]`)
         ?.textContent,
-    ).toMatch(/^🔑Fix the login redirect/u);
+    ).toMatch(/^Fix the login redirect/);
     await expect.element(snoozedTab).toHaveAttribute("aria-expanded", "false");
     expect(host.textContent).not.toContain(snoozed.title);
 
