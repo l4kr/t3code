@@ -18897,7 +18897,7 @@
   "cbf6a6bbc17e75e1": "Muestra un aviso cuando otro hilo termina, falla o necesita una respuesta o aprobación mientras la app está en primer plano.",
   "83ca942c7163904f": "Combina los repositorios coincidentes de distintos entornos.",
   "609da998ca13521e": "Orden de los proyectos en el selector de la barra lateral y en la paleta de comandos.",
-  "4d52a48a293015e8": "Agrupa los hilos activos y en seguimiento en la sección En curso y los que esperan una pull request abierta en PR pendiente. Vuelven arriba de la bandeja de entrada cuando te necesitan.",
+  "3f6efe9f0dbabc84": "Agrupa los hilos activos y en seguimiento en la sección En curso y los que esperan una pull request abierta en PR pendiente.",
   "e815f49e5abedcfd": "Pregunta antes de desfijar un hilo de la sección de fijados.",
   "41210f99adeeba78": "Pide un segundo clic en la acción de archivar antes de archivar un hilo.",
   "84f3d2cefc8d2a74": "Pregunta antes de eliminar un hilo y su historial de chat.",

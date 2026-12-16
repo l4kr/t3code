@@ -20334,7 +20334,7 @@
   "cbf6a6bbc17e75e1": "Pokazuj powiadomienie, gdy inny wątek kończy się, kończy się niepowodzeniem lub wymaga danych wejściowych lub zatwierdzenia, gdy ta aplikacja ma fokus.",
   "83ca942c7163904f": "Łącz pasujące repozytoria między środowiskami.",
   "609da998ca13521e": "Kolejność projektów w selektorze projektów na pasku bocznym i palecie poleceń.",
-  "4d52a48a293015e8": "Fold working and monitoring threads into Working, and threads waiting on an open pull request into Awaiting PR. They return to the top of the inbox when they need you.",
+  "3f6efe9f0dbabc84": "Grupuj wątki aktywne i monitorowane w sekcji „Pracujące”, a wątki oczekujące na otwarty pull request w sekcji „Awaiting PR”.",
   "e815f49e5abedcfd": "Pytaj przed odpięciem wątku z sekcji przypiętych.",
   "41210f99adeeba78": "Wymagaj drugiego kliknięcia akcji archiwizacji w wierszu, zanim wątek zostanie zarchiwizowany.",
   "84f3d2cefc8d2a74": "Pytaj przed usunięciem wątku i jego historii czatu.",

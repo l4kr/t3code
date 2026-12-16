@@ -291,7 +291,15 @@ import { observeResize } from "~/lib/observeResize";
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
 
-import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  BuildingIcon,
+  CircleHelpIcon,
+  Maximize2Icon,
+  Minimize2Icon,
+  PlayIcon,
+  ReplyIcon,
+} from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
@@ -614,6 +622,10 @@ export interface ChatComposerProps {
   onFileOpen: (attachment: ChatFileAttachment) => void;
 }
 
+const CurrentQuestionDialog = lazy(() =>
+  import("./ThreadRequestDialog").then((module) => ({ default: module.CurrentQuestionDialog })),
+);
+
 const LazyComposerAddProviderDialog = lazy(() =>
   import("./ComposerAddProviderDialog").then((module) => ({
     default: module.ComposerAddProviderDialog,
@@ -746,6 +758,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     pullRequestRepository,
     threadPullRequests,
     onComposerOverlayHeightChange,
+    onShoulderTabsHost,
     promptRef,
     composerRef,
     composerImagesRef,
@@ -813,9 +826,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     incomingPendingApproval && !heldRequestIds.has(incomingPendingApproval.requestId)
       ? incomingPendingApproval
       : null;
-  const holdingUserInput = incomingPendingUserInputs[0]
-    ? heldRequestIds.has(incomingPendingUserInputs[0].requestId)
-    : false;
+  const incomingQuestion = incomingPendingUserInputs[0];
+  const questionKey = incomingQuestion
+    ? JSON.stringify([composerDraftTargetKey, incomingQuestion.requestId])
+    : null;
+  const [questionSurface, setQuestionSurface] = useState<{
+    key: string;
+    mode: "dialog" | "composer";
+  } | null>(null);
+  if (questionSurface && questionSurface.key !== questionKey) setQuestionSurface(null);
+  const holdingUserInput = incomingQuestion !== undefined && questionSurface?.mode !== "composer";
   const pendingUserInputs = holdingUserInput ? [] : incomingPendingUserInputs;
   const activePendingProgress = holdingUserInput ? null : incomingPendingProgress;
   const activePendingIsResponding = !holdingUserInput && incomingPendingIsResponding;
@@ -1505,7 +1525,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const activePendingUserInput = pendingUserInputs[0] ?? null;
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
-  const showComposerTopDrawer = pendingUserInputs.length > 0;
+  const showComposerTopDrawer = incomingQuestion !== undefined;
   const showCollapsedMobilePromptRow = isComposerCollapsedMobile;
   const showComposerAttachAction =
     fileStagingLimit !== null &&
@@ -4571,6 +4591,54 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           {showComposerTopDrawer ? (
             <ComposerBanner.Attachment>
               <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
+                {incomingQuestion && questionKey ? (
+                  <ComposerBanner.Row>
+                    <ComposerBanner.Icon>
+                      <CircleHelpIcon />
+                    </ComposerBanner.Icon>
+                    <ComposerBanner.Content>
+                      {holdingUserInput ? (
+                        <button
+                          type="button"
+                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-start hover:underline"
+                          aria-label={gt`Answer pending questions`}
+                          onClick={() => setQuestionSurface({ key: questionKey, mode: "dialog" })}
+                        >
+                          <span className="shrink-0 font-medium">{gt`Awaiting Input`}</span>
+                          <span className="truncate text-muted-foreground">
+                            {incomingQuestion.questions[0]?.question}
+                          </span>
+                        </button>
+                      ) : (
+                        gt`Answer pending questions`
+                      )}
+                    </ComposerBanner.Content>
+                    <ComposerBanner.Actions>
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={
+                          holdingUserInput
+                            ? gt`Show the question and its options`
+                            : gt`Hide the question and its options`
+                        }
+                        title={
+                          holdingUserInput
+                            ? gt`Show the question and its options`
+                            : gt`Hide the question and its options`
+                        }
+                        onClick={() =>
+                          setQuestionSurface(
+                            holdingUserInput ? { key: questionKey, mode: "composer" } : null,
+                          )
+                        }
+                      >
+                        {holdingUserInput ? <Maximize2Icon /> : <Minimize2Icon />}
+                      </Button>
+                    </ComposerBanner.Actions>
+                  </ComposerBanner.Row>
+                ) : null}
                 {pendingUserInputs.length > 0 ? (
                   <ComposerPendingUserInputPanel
                     pendingUserInputs={pendingUserInputs}
@@ -4594,7 +4662,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ) : null}
         </ComposerBanner.Column>
         <div className="ml-auto flex min-w-0 items-end gap-1 [:not(:empty)+&]:max-w-1/2">
-          <div ref={props.onShoulderTabsHost} className="contents" />
+          <div ref={onShoulderTabsHost} className="contents" />
           <ComposerStashBadge
             count={stashQueue.length}
             menuOpen={isStashMenuOpen}
@@ -5060,6 +5128,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   return (
     <>
       {composerForm}
+      {questionSurface?.mode === "dialog" && incomingQuestion && !hiddenThread ? (
+        <Suspense fallback={null}>
+          <CurrentQuestionDialog
+            key={questionSurface.key}
+            threadRef={routeThreadRef}
+            cwd={gitCwd ?? undefined}
+            prompt={incomingQuestion}
+            onClose={() =>
+              setQuestionSurface((current) => (current === questionSurface ? null : current))
+            }
+          />
+        </Suspense>
+      ) : null}
       {addProviderRequest ? (
         <Suspense fallback={null}>
           <LazyComposerAddProviderDialog

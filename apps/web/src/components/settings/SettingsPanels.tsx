@@ -977,7 +977,7 @@ export function GeneralSettingsPanel() {
           description={
             <T>
               Fold working and monitoring threads into Working, and threads waiting on an open pull
-              request into Awaiting PR. They return to the top of the inbox when they need you.
+              request into Awaiting PR.
             </T>
           }
           resetAction={

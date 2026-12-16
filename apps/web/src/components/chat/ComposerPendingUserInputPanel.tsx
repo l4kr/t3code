@@ -99,6 +99,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
   const responseDisabled = disabled || isResponding || !canRespond;
+  const panelRef = useRef<HTMLDivElement>(null);
   const autoAdvanceTimerRef = useRef<number | null>(null);
   const advance = useStableCallback(onAdvance);
   const [optimisticSingleSelect, setOptimisticSingleSelect] = useState<{
@@ -183,7 +184,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       if (event.defaultPrevented) return;
       const target = event.target;
       if (isInSideChatPane(target)) return;
-      // Focus starts in the answer box, where a bare digit types, so a modifier selects there.
+      const dialog = panelRef.current?.closest("[data-question-dialog]") ?? null;
+      if (target instanceof Element && target.closest("[data-question-dialog]") !== dialog) return;
       let digit: number;
       if (isComposerEditorElement(target)) {
         digit = answerBoxShortcutDigit(event);
@@ -194,7 +196,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           target instanceof HTMLElement &&
           target.closest(
             '[role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]',
-          )
+          ) !== dialog
         ) {
           return;
         }
@@ -230,6 +232,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   return (
     <Collapsible
+      ref={panelRef}
       dir={promptDirection}
       open={!isCollapsed}
       data-pending-user-input-options={shortcutOptionCount > 0 ? shortcutOptionCount : undefined}
@@ -410,7 +413,7 @@ function isComposerEditorElement(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
     !isInSideChatPane(target) &&
-    target.closest('[data-testid="composer-editor"]') !== null
+    target.closest('[data-testid="composer-editor"], [data-question-dialog] textarea') !== null
   );
 }
 

@@ -85,6 +85,8 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  lazy,
+  Suspense,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -427,6 +429,15 @@ const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 const PULL_REQUEST_SHELF_EXPANDED_KEY = "t3code:sidebar:pull-request-expanded";
 
+const ThreadRequestDialog = lazy(() => import("./chat/ThreadRequestDialog"));
+
+function pendingRequest(thread: EnvironmentThreadShell) {
+  const request = thread.source.pendingRuntimeRequest;
+  return request && request.kind !== "auth_refresh" && request.kind !== "dynamic_tool_call"
+    ? request
+    : null;
+}
+
 const inboxReturns = createInboxReturnTracker();
 
 type SidebarOptimisticDrop = {
@@ -525,6 +536,7 @@ function useSidebarThreads(input: {
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
   // The boring dock opens one shelf at a time; Snoozed wins when the user left both open.
   readonly exclusiveShelves: boolean;
+  readonly shelvesDocked: boolean;
 }) {
   const {
     projectScopeKey,
@@ -599,12 +611,20 @@ function useSidebarThreads(input: {
 
   const {
     pinnedThreads,
-    activeThreads,
+    activeThreads: inbox,
     workingThreads,
     pullRequestThreads,
     snoozedThreads,
     settledThreads,
   } = partition;
+  const inputThreads =
+    input.shelvesDocked && workingShelfEnabled
+      ? inbox.filter((thread) => !thread.group && pendingRequest(thread) !== null)
+      : EMPTY_THREADS;
+  const activeThreads =
+    inputThreads.length === 0
+      ? inbox
+      : inbox.filter((thread) => thread.group || pendingRequest(thread) === null);
   const settledOpen =
     settledShelfExpanded &&
     !(
@@ -683,6 +703,7 @@ function useSidebarThreads(input: {
     ...(projectFolders === null
       ? activeThreads
       : projectFolders.flatMap((folder) => folder.threads)),
+    ...inputThreads,
     ...dockOrder(folderGroups, visibleWorkingThreads),
     ...dockOrder(folderGroups, visiblePullRequestThreads),
     ...dockOrder(folderGroups, visibleSnoozedThreads),
@@ -692,6 +713,7 @@ function useSidebarThreads(input: {
   for (const [list, section] of [
     [pinnedThreads, "pinned"],
     [activeThreads, "active"],
+    [inputThreads, "working"],
     [workingThreads, "working"],
     [pullRequestThreads, "pull-request"],
     [snoozedThreads, "snoozed"],
@@ -701,10 +723,13 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    activeThreads,
+    inputThreads,
     threads,
     searchableThreads: [
       ...pinnedThreads,
       ...activeThreads,
+      ...inputThreads,
       ...workingThreads,
       ...pullRequestThreads,
       ...snoozedThreads,
@@ -1467,6 +1492,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedThreads,
     draggableThreadKeys,
     activeThreads,
+    inputThreads,
     workingThreads,
     pullRequestThreads,
     snoozedThreads,
@@ -1519,6 +1545,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
     exclusiveShelves: boringSidebarEnabled && shelvesDocked,
+    shelvesDocked,
   });
   publishSidebarOrder({ orderedThreadKeys: allOrderedThreadKeys, threadByKey, sectionByThreadKey });
   const sidebarSettledThreads = shelvesDocked ? EMPTY_THREADS : renderedSettledThreads;
@@ -1816,6 +1843,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const readOpensPullRequestsInRightPanel = useStableCallback(() => routeThreadRef !== null);
+  const [dialogTarget, setDialogTarget] = useState<{
+    key: string;
+    requestId: string;
+  } | null>(null);
+  const dialogThread = dialogTarget && threadByKey.get(dialogTarget.key);
+  if (
+    dialogTarget &&
+    (!dialogThread || pendingRequest(dialogThread)?.id !== dialogTarget.requestId)
+  ) {
+    setDialogTarget(null);
+  }
+  const activateRow = useStableCallback((threadRef: ScopedThreadRef) => {
+    const key = scopedThreadKey(threadRef);
+    const thread = inputThreads.find((entry) => threadShellKey(entry) === key);
+    const request = thread && pendingRequest(thread);
+    if (request) {
+      setDialogTarget({ key, requestId: request.id });
+      return;
+    }
+    void navigateToThread(threadRef);
+  });
   const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
     if (isSidebarNestedLinkClick(event.target)) return;
     const isMac = isMacPlatform(navigator.platform);
@@ -1839,7 +1887,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey) {
       return;
     }
-    navigateToThread(threadRef);
+    activateRow(threadRef);
   };
   const handleThreadClickStable = useStableCallback(handleThreadClick);
 
@@ -2433,6 +2481,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     !hasProjectFolders &&
     pinnedThreads.length +
       activeThreads.length +
+      inputThreads.length +
       workingThreads.length +
       pullRequestThreads.length +
       snoozedThreads.length ===
@@ -2487,6 +2536,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       !hasProjectFolders &&
       pinnedThreads.length +
         activeThreads.length +
+        inputThreads.length +
         workingThreads.length +
         pullRequestThreads.length +
         snoozedThreads.length +
@@ -3853,22 +3903,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     folderRow?: string,
   ) => {
     const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    const inputRow = section === "working" && pendingRequest(thread) !== null;
     const isCard =
       section === "active" ||
       section === "pinned" ||
-      (!boringSidebarEnabled && (section === "working" || section === "pull-request"));
+      (!boringSidebarEnabled &&
+        ((section === "working" && !shelvesDocked) || section === "pull-request"));
     const outline = outlines.get(threadKey);
     const rowVariant = outline
       ? "outline"
-      : folderRow
-        ? folderRowsMultiline
-          ? "folder-multiline"
-          : "folder"
-        : isCard
-          ? "card"
-          : boringSidebarEnabled
-            ? "shelf"
-            : "slim";
+      : inputRow
+        ? "slim"
+        : folderRow
+          ? folderRowsMultiline
+            ? "folder-multiline"
+            : "folder"
+          : isCard
+            ? "card"
+            : boringSidebarEnabled
+              ? "shelf"
+              : "slim";
     return (
       <MemoSidebarListThreadRow
         key={threadKey}
@@ -3896,7 +3950,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         navigationParent={
           outline?.id ??
           folderRow ??
-          (section === "working" ||
+          ((section === "working" && !inputRow) ||
           section === "pull-request" ||
           section === "snoozed" ||
           section === "settled"
@@ -3943,6 +3997,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
         timestampFormat={timestampFormat}
         onThreadClick={handleThreadClickStable}
+        onRowActivate={activateRow}
         onThreadActivate={navigateToThread}
         onStartRename={startThreadRename}
         onRenameTitleChange={setRenamingTitle}
@@ -4001,7 +4056,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
   const openBoringDockShelf = boringDockShelves?.find((shelf) => shelf.expanded) ?? null;
   const shelfDockTabs =
-    shelvesDocked && boringDockShelves !== null ? (
+    shelvesDocked && boringDockShelves !== null && boringDockShelves.length > 0 ? (
       <SidebarShelfDockTabs
         shelves={boringDockShelves.map((shelf) => ({
           ...shelf,
@@ -4010,7 +4065,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         onToggle={(shelf) => openOnlyDockShelf(openBoringDockShelf?.shelf === shelf ? null : shelf)}
       />
     ) : undefined;
-  const shelfDockSections = !shelvesDocked ? null : boringDockShelves !== null ? (
+  const shelfDockLists = !shelvesDocked ? null : boringDockShelves !== null ? (
     openBoringDockShelf === null ? null : (
       <SidebarShelfDockList label={openBoringDockShelf.label}>
         {renderBoringDockRows(openBoringDockShelf.threads, openBoringDockShelf.shelf)}
@@ -4067,8 +4122,34 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ) : null}
     </>
   );
+  const shelfDockSections =
+    inputThreads.length === 0 ? (
+      shelfDockLists
+    ) : (
+      <>
+        <SidebarShelfDockList label={gt`Awaiting Input`}>
+          {inputThreads.map((thread) => renderThreadRow(thread, "working"))}
+        </SidebarShelfDockList>
+        {shelfDockLists}
+      </>
+    );
   return (
     <SidebarFolderDrop>
+      {dialogThread && dialogTarget ? (
+        <Suspense fallback={null}>
+          <ThreadRequestDialog
+            key={JSON.stringify([dialogTarget.key, dialogTarget.requestId])}
+            thread={dialogThread}
+            onClose={() =>
+              setDialogTarget((current) => (current === dialogTarget ? null : current))
+            }
+            onOpenThread={(ref) => {
+              setDialogTarget(null);
+              void navigateToThread(ref);
+            }}
+          />
+        </Suspense>
+      ) : null}
       <SidebarChromeHeader isElectron={isElectron} />
       <SidebarContent
         ref={sidebarContentRef}
@@ -4538,7 +4619,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />
       {shelvesDocked &&
-      workingThreads.length + pullRequestThreads.length + snoozedThreads.length + settledCount >
+      inputThreads.length +
+        workingThreads.length +
+        pullRequestThreads.length +
+        snoozedThreads.length +
+        settledCount >
         0 ? (
         shelfDock !== null ? (
           <SidebarShelfDock host={shelfDock} tabs={shelfDockTabs}>
@@ -4547,7 +4632,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ) : shelfDockButton !== null ? (
           <SidebarShelfDockButton
             host={shelfDockButton}
-            workingCount={workingThreads.length}
+            workingCount={workingThreads.length + inputThreads.length}
             routeThreadKey={routeThreadKey}
             tabs={shelfDockTabs}
           >

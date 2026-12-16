@@ -19,6 +19,8 @@ import {
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   IssueTrackerKind,
+  NodeId,
+  RuntimeRequestId,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -36,7 +38,13 @@ import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { useShelfDockStore } from "../shelfDockStore";
 import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
-import { makeThreadFixture } from "../test-fixtures";
+import { useAtomCommand } from "../state/use-atom-command";
+import { useEnvironmentScope } from "../state/session";
+import {
+  makeThreadFixture,
+  makeThreadProjectionFixture,
+  makeStreamingTimelineFixture,
+} from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
@@ -46,6 +54,7 @@ import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
   useProjects,
+  useQuietThreadProjection,
   useQuietThreadShells,
   useServerConfigs,
 } from "../state/entities";
@@ -75,6 +84,7 @@ vi.mock("../hooks/useNowMinute", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("./sidebar/SidebarThreadRow", { spy: true });
 vi.mock("../state/session", { spy: true });
+vi.mock("../state/use-atom-command", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../localApi", { spy: true });
 vi.mock("../state/terminalSessions", { spy: true });
@@ -652,6 +662,191 @@ describe("sidebar settle sweep", () => {
 });
 
 describe("sidebar thread click", () => {
+  it.each(["choice", "password"] as const)(
+    "answers a %s request from the right dock without replacing the open thread or its draft",
+    async (kind) => {
+      await using _viewport = await useDesktopViewport();
+      using stack = new DisposableStack();
+      const proj = project("active");
+      const routeThreadRef = scopeThreadRef(proj.environmentId, ThreadId.make("thread-0"));
+      const target = threadShell(proj.id, 1);
+      const base = makeThreadProjectionFixture();
+      const requestId = RuntimeRequestId.make("pending");
+      const nodeId = NodeId.make("node");
+      const request = { id: requestId, kind: "user_input" as const, createdAt: base.updatedAt };
+      const pending = {
+        ...target,
+        hasPendingUserInput: true,
+        source: { ...target.source, pendingRuntimeRequest: request },
+      };
+      const fixture = makeStreamingTimelineFixture();
+      const item = { ...fixture.base(requestId, fixture.runId, 1), threadId: target.id, nodeId };
+      const secret = {
+        ...item,
+        type: "secret_request" as const,
+        label: "Device password",
+        reason: "Test request",
+        secretStatus: "pending" as const,
+        status: "waiting" as const,
+      };
+      vi.mocked(useQuietThreadProjection).mockReturnValue({
+        environmentId: target.environmentId,
+        projection: {
+          ...base,
+          thread: { ...base.thread, id: target.id },
+          ...(kind === "password"
+            ? {
+                visibleTurnItems: [
+                  {
+                    visibility: "local" as const,
+                    sourceThreadId: target.id,
+                    sourceItemId: secret.id,
+                    position: 0,
+                    item: secret,
+                  },
+                ],
+              }
+            : {
+                runtimeRequests: [
+                  {
+                    ...request,
+                    nodeId,
+                    providerTurnId: null,
+                    nativeRequestRef: null,
+                    status: "pending" as const,
+                    responseCapability: { type: "message" as const },
+                    resolvedAt: null,
+                  },
+                ],
+                turnItems: [
+                  {
+                    ...item,
+                    type: "user_input_request" as const,
+                    requestId,
+                    questions: [
+                      {
+                        id: "where",
+                        header: "Location",
+                        question: "Which server?",
+                        options: [{ label: "Local", value: "here", description: "" }],
+                      },
+                    ],
+                  },
+                ],
+              }),
+        },
+      });
+      const answerSecret = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+      vi.mocked(useAtomCommand).mockReturnValue(answerSecret);
+      stack.defer(() => vi.mocked(useAtomCommand).mockReset());
+      const answer = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+      vi.mocked(useOrchestrationCommand).mockReturnValue(answer);
+      vi.mocked(useEnvironmentScope).mockReturnValue(true);
+      stack.defer(() => {
+        vi.mocked(useQuietThreadProjection).mockReset();
+        vi.mocked(useOrchestrationCommand).mockReset();
+        vi.mocked(useEnvironmentScope).mockReset();
+      });
+      vi.mocked(useProjects).mockReturnValue([proj]);
+      vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(proj.id, 0), pending]);
+      vi.mocked(useThreadRouteTarget).mockReturnValue({
+        kind: "server",
+        threadRef: routeThreadRef,
+      });
+      vi.mocked(useHandleNewThread).mockReturnValue({
+        activeDraftThread: null,
+        activeThread: null,
+        defaultProjectFallbackReady: true,
+        defaultProjectRef: scopeProjectRef(proj.environmentId, proj.id),
+        handleNewThread: vi.fn(),
+        routeDraftId: null,
+        routeThreadRef,
+      });
+      const host = document.createElement("div");
+      document.body.append(host);
+      stack.defer(() => host.remove());
+      stack.defer(() => useShelfDockStore.setState({ host: null, height: 0 }));
+      const drafts = useComposerDraftStore.getState();
+      drafts.setPrompt(routeThreadRef, "Unfinished work");
+      stack.defer(() => drafts.setPrompt(routeThreadRef, ""));
+      await using screen = await render(
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>,
+        { router: "/local/thread-0" },
+      );
+      const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+      await userEvent.click(screen.getByText(target.title, { exact: true }).first());
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({ params: expect.objectContaining({ threadId: target.id }) }),
+      );
+      navigate.mockClear();
+      await act(() => useShelfDockStore.setState({ host, height: 0 }));
+      const row = page.elementLocator(host).getByText(target.title, { exact: true });
+      await expect.element(row).toBeVisible();
+      await userEvent.click(row);
+      const dialog = page.getByRole("dialog");
+      if (kind === "password") {
+        const field = dialog.getByLabelText("Device password");
+        await expect.element(field).toHaveAttribute("type", "password");
+        await userEvent.fill(field, "temporary");
+        await userEvent.keyboard("{Escape}");
+        await expect.element(dialog).not.toBeInTheDocument();
+        expect(answerSecret).not.toHaveBeenCalled();
+        await userEvent.click(row);
+        await expect.element(field).toHaveValue("");
+        await userEvent.fill(field, "fixture");
+        await userEvent.keyboard("{Enter}");
+        expect(answerSecret).toHaveBeenCalledWith({
+          environmentId: target.environmentId,
+          input: {
+            threadId: target.id,
+            turnItemId: secret.id,
+            answer: { type: "save", secret: "fixture" },
+          },
+        });
+        expect(answer).not.toHaveBeenCalled();
+      } else {
+        await expect.element(dialog.getByText("Which server?")).toBeVisible();
+        await userEvent.fill(dialog.getByLabelText("Type your answer"), "Draft answer");
+        await userEvent.keyboard("{Escape}");
+        await expect.element(dialog).not.toBeInTheDocument();
+        expect(answer).not.toHaveBeenCalled();
+        const buttonHost = document.createElement("div");
+        document.body.append(buttonHost);
+        stack.defer(() => buttonHost.remove());
+        stack.defer(() => useShelfDockStore.setState({ button: null }));
+        await act(() => useShelfDockStore.setState({ host: null, height: 0, button: buttonHost }));
+        await userEvent.click(
+          page.elementLocator(buttonHost).getByRole("button", { name: "Thread sections" }),
+        );
+        await userEvent.click(
+          page.getByRole("dialog", { name: "Thread sections" }).getByText(target.title),
+        );
+        const popup = page.getByRole("dialog", { name: target.title });
+        await expect.element(popup.getByRole("button", { name: /Local/ })).toBeVisible();
+        const draft = popup.getByLabelText("Type your answer");
+        await expect.element(draft).toHaveValue("Draft answer");
+        await userEvent.fill(draft, "");
+        await userEvent.tab();
+        await userEvent.keyboard("1");
+        await expect.element(popup).not.toBeInTheDocument();
+        expect(answer.mock.calls).toEqual([
+          [
+            {
+              environmentId: target.environmentId,
+              input: { threadId: target.id, requestId, answers: { where: "here" } },
+            },
+          ],
+        ]);
+      }
+      expect(navigate).not.toHaveBeenCalled();
+      expect(useComposerDraftStore.getState().getComposerDraft(routeThreadRef)?.prompt).toBe(
+        "Unfinished work",
+      );
+    },
+  );
+
   // regression: #40715 macOS counts quick clicks on different rows, so the next row got detail 2 and was ignored
   it("opens another thread when the click arrives with a double-click count", async () => {
     const activeProject = project("active");
