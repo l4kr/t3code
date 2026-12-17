@@ -1,3 +1,4 @@
+import "~/index.css";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -74,6 +75,21 @@ function makeProject(title: string): Project {
 }
 
 describe("CommandPalette open intents", () => {
+  it("keeps an unanswered search in place on Enter and opens Ask history without navigating or starting a project", async () => {
+    setup();
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+    const initial = screen.router?.state.location.href;
+    openCommandPalette({ query: "zzxxqq987654321" });
+    await expect.element(page.getByRole("combobox")).toHaveValue("zzxxqq987654321");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("combobox")).toHaveValue("zzxxqq987654321");
+    await page.getByRole("button", { name: "Ask history" }).click();
+    await page.getByRole("button", { name: "Back to search" }).click();
+    await expect.element(page.getByRole("combobox")).toHaveValue("zzxxqq987654321");
+    expect(screen.router?.state.location.href).toBe(initial);
+    expect(entities.handleNewThread).not.toHaveBeenCalled();
+  });
+
   it("opens a searched project's latest listed thread, not a newer subagent, delegated task, or parked thread", async () => {
     const environmentId = EnvironmentId.make("local");
     const projectId = ProjectId.make("acme");

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  defaultViewMode,
   fileRoutePathSegments,
   resolveFileLinkPath,
   resolveMarkdownFileLinkPath,
@@ -47,4 +48,10 @@ describe("resolveWorkspaceRelativeFilePath", () => {
     expect(resolveWorkspaceRelativeFilePath("/repo", "/repo/../outside.txt")).toBeNull();
     expect(resolveWorkspaceRelativeFilePath(null, "/repo/main.ts")).toBeNull();
   });
+});
+
+it("reads Markdown by default and opens explicit source lines directly", () => {
+  expect(defaultViewMode("report.md", null)).toBe("preview");
+  expect(defaultViewMode("report.md", 42)).toBe("source");
+  expect(defaultViewMode("a.json", null)).toBe("source");
 });

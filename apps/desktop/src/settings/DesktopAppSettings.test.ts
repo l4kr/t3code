@@ -25,6 +25,7 @@ const DesktopSettingsPatch = Schema.Struct({
       }),
     ),
   ),
+  popoutBounds: Schema.optionalKey(DesktopAppSettings.DesktopWindowBoundsSchema),
   mainWindowMaximized: Schema.optionalKey(Schema.Boolean),
   serverExposureMode: Schema.optionalKey(Schema.Literals(["local-only", "network-accessible"])),
   tailscaleServeEnabled: Schema.optionalKey(Schema.Boolean),
@@ -218,6 +219,8 @@ describe("DesktopSettings", () => {
         const fileSystem = yield* FileSystem.FileSystem;
         const settings = yield* DesktopAppSettings.DesktopAppSettings;
 
+        const popoutBounds = { x: 2120, y: 100, width: 920, height: 700 };
+        yield* settings.setPopoutBounds(popoutBounds);
         yield* settings.setMainWindowBounds({ x: -1200, y: 40, width: 400, height: 360 }, true);
         yield* settings.setServerExposureMode("network-accessible");
 
@@ -225,6 +228,7 @@ describe("DesktopSettings", () => {
           yield* fileSystem.readFileString(environment.desktopSettingsPath),
         );
         assert.deepEqual(persisted, {
+          popoutBounds,
           mainWindowBounds: { x: -1200, y: 40, width: 400, height: 360 },
           mainWindowMaximized: true,
           serverExposureMode: "network-accessible",
@@ -235,6 +239,7 @@ describe("DesktopSettings", () => {
           return yield* freshSettings.load;
         }).pipe(Effect.provide(DesktopAppSettings.layer));
         assert.deepEqual(restored.mainWindowBounds, persisted.mainWindowBounds);
+        assert.deepEqual(restored.popoutBounds, popoutBounds);
         assert.isTrue(restored.mainWindowMaximized);
       }),
     ),

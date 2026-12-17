@@ -13,6 +13,8 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as FileSystem from "effect/FileSystem";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -162,7 +164,17 @@ const layerEnvironment = (
     ),
   ).pipe(
     Layer.provide(GameSlotsLayer.layer),
-    Layer.provideMerge(MachineQueue.layer.pipe(Layer.provideMerge(layerPeers))),
+    Layer.provideMerge(
+      MachineQueue.layer.pipe(
+        Layer.provide(
+          Layer.effect(
+            HostProcess.HomeDirectory,
+            Effect.flatMap(FileSystem.FileSystem, (fs) => fs.makeTempDirectoryScoped()),
+          ),
+        ),
+        Layer.provideMerge(layerPeers),
+      ),
+    ),
   );
 
   return McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
@@ -197,6 +209,52 @@ const owner = {
   providerSessionId: "provider:preferences",
   providerInstanceId: ProviderInstanceId.make("codex"),
 };
+
+it.effect("refuses agent changes to personal holds even with the exact id", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const queue = yield* MachineQueue.MachineQueue;
+    const hold = yield* queue.configureReservation({
+      action: "reserve",
+      scope: "simulators",
+      minutes: 60,
+    });
+    if (!hold) return yield* Effect.die("Missing reservation");
+    for (const change of [
+      { action: "extend", minutes: 1, id: hold.id },
+      { action: "end", id: hold.id },
+    ] as const) {
+      const result = yield* toolkit
+        .handle("t3_machine_reservation", change)
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(result.at(-1)?.result).toMatchObject({ code: "orchestration_error" });
+    }
+    expect((yield* queue.snapshot).reservation).toEqual(hold);
+    yield* queue.configureReservation({ action: "end", id: hold.id });
+  }).pipe(Effect.provide(layerEnvironment({}))),
+);
+
+it.effect("holds simulators on explicit request, then releases the exact reservation", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const reserve = yield* toolkit
+      .handle("t3_machine_reservation", {
+        action: "reserve",
+        scope: "simulators",
+        minutes: 60,
+        forThisRun: true,
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    const held = reserve.at(-1)?.result;
+    expect(held).toMatchObject({ reservation: { scope: "simulators" } });
+    if (!held || !("reservation" in held) || !held.reservation)
+      throw new Error("Missing reservation");
+    const release = yield* toolkit
+      .handle("t3_machine_reservation", { action: "end", id: held.reservation.id })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(release.at(-1)?.result).toMatchObject({ reservation: null });
+  }).pipe(Effect.provide(layerEnvironment({}))),
+);
 
 it.effect("parks the caller's thread in the desktop's line and tells it to end its turn", () =>
   Effect.gen(function* () {

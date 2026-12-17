@@ -53,7 +53,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { createModelSelection } from "@t3tools/shared/model";
 import { type SetStateAction, useLayoutEffect, useRef } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -414,6 +414,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
   const navigate = useNavigate();
+  const router = useRouter();
   const clientSettingsHydrated = useClientSettingsHydrated();
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
@@ -469,6 +470,7 @@ export function useComposerSend(input: ComposerSendInput) {
     },
   ) => {
     e?.preventDefault();
+    const origin = router.latestLocation;
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
@@ -1786,7 +1788,10 @@ export function useComposerSend(input: ComposerSendInput) {
               },
             });
           }
-        } else if (currentRouteThreadKeyRef.current === routeThreadKey) {
+        } else if (
+          currentRouteThreadKeyRef.current === routeThreadKey &&
+          router.latestLocation === origin
+        ) {
           if (submissionIntent === "background") handleNewThreadInActiveProject();
           else advanceToNextThread?.();
         }

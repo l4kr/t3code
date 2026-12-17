@@ -2,6 +2,7 @@ import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
+import { onReleaseQueue } from "../releaseQueueShortcut";
 import { render } from "../../test/render";
 import { useCommandPaletteMount, useCommandPaletteStore } from "../commandPaletteStore";
 import { useThemeEditorStore } from "../components/settings/themeEditorStore";
@@ -10,6 +11,7 @@ import { installCommandPaletteCommands } from "./commandPaletteCommands";
 const keybindings = compileResolvedKeybindingsConfig([
   { key: "mod+k", command: "commandPalette.toggle" },
   { key: "mod+alt+shift+t", command: "themeEditor.toggle" },
+  { key: "mod+shift+u", command: "releaseQueue.open" },
   { key: "mod+u", command: "usage.open" },
 ]);
 
@@ -50,4 +52,18 @@ describe("command palette shortcuts", () => {
     await screen.rerender(<div />);
     expect(useCommandPaletteStore.getState().open).toBe(false);
   });
+});
+
+it("opens release controls without navigating away from the task", async () => {
+  setup();
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  await using screen = await render(<MountedPalette />, { router: "/" });
+  using commands = new DisposableStack();
+  commands.defer(installCommandPaletteCommands(screen.router!, { keybindings: () => keybindings }));
+  const open = vi.fn(() => true);
+  commands.defer(onReleaseQueue(open));
+  const path = screen.router!.state.location.pathname;
+  await userEvent.keyboard("{Control>}{Shift>}u{/Shift}{/Control}");
+  expect(open).toHaveBeenCalledOnce();
+  expect(screen.router!.state.location.pathname).toBe(path);
 });

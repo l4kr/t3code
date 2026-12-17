@@ -120,6 +120,11 @@ import {
   TaskFolder,
   TaskFolderError,
   WorkspaceAddTaskFolderRepositoryInput,
+  WorkspaceReadThreadRepositoryInput,
+  WorkspaceReadThreadRepositoryResult,
+  WorkspaceChangeThreadRepositoryInput,
+  ThreadRepositoryAttachment,
+  ThreadWork,
   WorkspaceApproveLayoutCommandsInput,
   WorkspaceLayoutCommandsInput,
   WorkspaceLayoutCommandsResult,
@@ -187,6 +192,8 @@ import {
   VcsStatusInput,
   VcsBranchStatus,
   VcsProjectReleaseStatusInput,
+  VcsReleaseQueueInput,
+  VcsReleaseQueueResult,
   VcsProjectReleaseStatusResult,
   VcsStatusSubscriptionInput,
   VcsRefreshStatusResponse,
@@ -403,6 +410,7 @@ import {
   MachineActivityError,
   MachineActivityStopDeviceInput,
   MachineQueueSnapshot,
+  MachineReservationChange,
 } from "./machineActivity.ts";
 import {
   StorageMap,
@@ -554,7 +562,10 @@ export const WS_METHODS = {
   filesystemBrowse: "filesystem.browse",
   workspaceListFolders: "workspace.listFolders",
   workspaceScanFolders: "workspace.scanFolders",
+  workspaceThreadWork: "workspace.threadWork",
   workspaceTaskFolder: "workspace.taskFolder",
+  workspaceReadThreadRepository: "workspace.readThreadRepository",
+  workspaceChangeThreadRepository: "workspace.changeThreadRepository",
   workspaceAddTaskFolderRepository: "workspace.addTaskFolderRepository",
   workspaceLayoutCommands: "workspace.layoutCommands",
   workspaceApproveLayoutCommands: "workspace.approveLayoutCommands",
@@ -804,6 +815,7 @@ export const WS_METHODS = {
   subscribeVcsProjectReleases: "subscribeVcsProjectReleases",
   vcsRefreshProjectReleases: "vcs.refreshProjectReleases",
   vcsFetchProjectReleases: "vcs.fetchProjectReleases",
+  vcsReleaseQueue: "vcs.releaseQueue",
   subscribeWorktreeSetup: "subscribeWorktreeSetup",
   worktreeSetupCancel: "worktreeSetup.cancel",
   subscribeTerminalMetadata: "subscribeTerminalMetadata",
@@ -1341,7 +1353,10 @@ const WsServerGetMachineActivityRpc = Rpc.make(WS_METHODS.serverGetMachineActivi
 });
 
 const WsServerConfigureMachineQueueRpc = Rpc.make(WS_METHODS.serverConfigureMachineQueue, {
-  payload: Schema.Struct({ simulatorLimit: MachineQueueSnapshot.fields.simulatorLimit }),
+  payload: Schema.Struct({
+    simulatorLimit: Schema.optionalKey(MachineQueueSnapshot.fields.simulatorLimit),
+    reservation: Schema.optionalKey(MachineReservationChange),
+  }),
   error: Schema.Union([MachineActivityError, EnvironmentAuthorizationError]),
 });
 
@@ -1948,6 +1963,24 @@ const WsWorkspaceScanFoldersRpc = Rpc.make(WS_METHODS.workspaceScanFolders, {
   error: Schema.Union([WorkspaceFoldersError, EnvironmentAuthorizationError]),
 });
 
+const WsWorkspaceReadThreadRepositoryRpc = Rpc.make(WS_METHODS.workspaceReadThreadRepository, {
+  payload: WorkspaceReadThreadRepositoryInput,
+  success: WorkspaceReadThreadRepositoryResult,
+  error: Schema.Union([TaskFolderError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkspaceChangeThreadRepositoryRpc = Rpc.make(WS_METHODS.workspaceChangeThreadRepository, {
+  payload: WorkspaceChangeThreadRepositoryInput,
+  success: Schema.Array(ThreadRepositoryAttachment),
+  error: Schema.Union([TaskFolderError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkspaceThreadWorkRpc = Rpc.make(WS_METHODS.workspaceThreadWork, {
+  payload: Schema.Struct({ threadId: ThreadId }),
+  success: Schema.Array(ThreadWork),
+  error: Schema.Union([TaskFolderError, EnvironmentAuthorizationError]),
+});
+
 const WsWorkspaceTaskFolderRpc = Rpc.make(WS_METHODS.workspaceTaskFolder, {
   payload: WorkspaceTaskFolderInput,
   success: WorkspaceTaskFolderResult,
@@ -2109,6 +2142,12 @@ const WsSubscribeVcsProjectReleasesRpc = Rpc.make(WS_METHODS.subscribeVcsProject
 const WsVcsRefreshProjectReleasesRpc = Rpc.make(WS_METHODS.vcsRefreshProjectReleases, {
   payload: VcsProjectReleaseStatusInput,
   success: VcsProjectReleaseStatusResult,
+  error: Schema.Union([GitManagerServiceError, EnvironmentAuthorizationError]),
+});
+
+const WsVcsReleaseQueueRpc = Rpc.make(WS_METHODS.vcsReleaseQueue, {
+  payload: VcsReleaseQueueInput,
+  success: VcsReleaseQueueResult,
   error: Schema.Union([GitManagerServiceError, EnvironmentAuthorizationError]),
 });
 
@@ -2977,7 +3016,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsFilesystemBrowseRpc,
   WsWorkspaceListFoldersRpc,
   WsWorkspaceScanFoldersRpc,
+  WsWorkspaceThreadWorkRpc,
   WsWorkspaceTaskFolderRpc,
+  WsWorkspaceReadThreadRepositoryRpc,
+  WsWorkspaceChangeThreadRepositoryRpc,
   WsWorkspaceAddTaskFolderRepositoryRpc,
   WsWorkspaceLayoutCommandsRpc,
   WsWorkspaceApproveLayoutCommandsRpc,
@@ -3006,6 +3048,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeVcsProjectReleasesRpc,
   WsVcsRefreshProjectReleasesRpc,
   WsVcsFetchProjectReleasesRpc,
+  WsVcsReleaseQueueRpc,
   WsSubscribeWorktreeSetupRpc,
   WsWorktreeSetupCancelRpc,
   WsVcsPullRpc,

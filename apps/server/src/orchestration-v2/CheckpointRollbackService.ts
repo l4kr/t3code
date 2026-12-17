@@ -294,12 +294,25 @@ export const layer: Layer.Layer<
         };
       }
 
-      const isolated = isCheckpointRestoreIsolated(context.thread, scope, taskFolder, {
-        fileSystem,
-        projections,
-        projects,
-        path,
-      });
+      const attached =
+        !restoreFiles || !worktreePath
+          ? []
+          : (yield* taskFolders.threadRepositories(input.threadId)).flatMap((entry) =>
+              entry.worktreePath && entry.threadWorktreePath === worktreePath
+                ? [{ ...entry, worktreePath: entry.worktreePath }]
+                : [],
+            );
+      const isolated = isCheckpointRestoreIsolated(
+        context.thread,
+        scope,
+        { repositories: [...(taskFolder?.repositories ?? []), ...attached] },
+        {
+          fileSystem,
+          projections,
+          projects,
+          path,
+        },
+      );
       const sharedWorkspace = () =>
         new CheckpointRollbackExecutionError({
           reason: "shared-workspace",
@@ -383,7 +396,7 @@ export const layer: Layer.Layer<
 
       // Before the provider conversation changes: a rewind with nothing to restore is refused.
       const readable =
-        restoreFiles && taskFolder !== null
+        restoreFiles && (taskFolder !== null || attached.length > 0)
           ? yield* checkpoints.repositoryScopesIfReadable({
               rootScope: scope,
               projectId: context.thread.projectId,
@@ -391,7 +404,10 @@ export const layer: Layer.Layer<
             })
           : [];
       // Unknown repositories are not "none": the rewind would leave their changes unmentioned.
-      if (readable === null) {
+      if (
+        readable === null ||
+        attached.some((entry) => !readable.some((repo) => repo.cwd === entry.worktreePath))
+      ) {
         return yield* new CheckpointRollbackExecutionError({
           reason: "unexpected-failure",
           threadId: input.threadId,

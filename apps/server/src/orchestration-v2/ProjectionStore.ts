@@ -77,6 +77,7 @@ import {
   OrchestrationV2ContextTransferJson as OrchestrationV2ContextTransferJsonSchema,
   OrchestrationV2ConversationMessageJson as OrchestrationV2ConversationMessageJsonSchema,
   OrchestrationV2ExecutionNodeJson as OrchestrationV2ExecutionNodeJsonSchema,
+  OrchestrationV2LatestVisibleMessageSummaryJson,
   OrchestrationV2PlanArtifact as OrchestrationV2PlanArtifactSchema,
   OrchestrationV2ProviderSessionJson as OrchestrationV2ProviderSessionJsonSchema,
   OrchestrationV2ProviderThreadJson as OrchestrationV2ProviderThreadJsonSchema,
@@ -112,6 +113,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -242,6 +244,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "pendingRuntimeRequest"
   | "latestRunCompletedAt"
   | "updatedAt"
+  | "deferredRunId"
   | "limitRecovery"
   | "snoozedUntil"
 >;
@@ -1598,6 +1601,7 @@ type ShellThreadRow = {
   readonly pending_request_payload_json: string | null;
   readonly pending_secret_request_payload_json: string | null;
   readonly pending_link_request_payload_json: string | null;
+  readonly latest_visible_excerpt: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly has_actionable_proposed_plan: number;
@@ -2196,6 +2200,35 @@ const runlessWorkActivityStatus = (
 ): NonNullable<OrchestrationV2ThreadShell["activityRunStatus"]> | null =>
   status === "pending" ? "starting" : status === "running" || status === "waiting" ? status : null;
 
+const EXCERPT_LENGTH = 160;
+const decodeShellExcerpt = Schema.decodeUnknownOption(
+  Schema.fromJsonString(OrchestrationV2LatestVisibleMessageSummaryJson),
+);
+
+function latestExcerpt(
+  projection: OrchestrationV2ThreadProjection,
+  run: OrchestrationV2ThreadProjection["runs"][number] | null,
+): OrchestrationV2ThreadShell["latestVisibleMessage"] {
+  if (!run || run.status === "rolled_back" || run.status === "queued" || run.status === "cancelled")
+    return null;
+  const item = projection.visibleTurnItems.findLast(
+    ({ item, visibility }) =>
+      visibility === "local" &&
+      item.runId === run.id &&
+      (item.type === "assistant_message" || item.type === "user_message") &&
+      item.text.length > 0,
+  )?.item;
+  if (!item || (item.type !== "assistant_message" && item.type !== "user_message")) return null;
+  return {
+    id: item.messageId,
+    role: item.type === "assistant_message" ? "assistant" : "user",
+    text: Array.from(item.text.slice(0, EXCERPT_LENGTH * 2))
+      .slice(0, EXCERPT_LENGTH)
+      .join(""),
+    updatedAt: item.updatedAt,
+  };
+}
+
 export function threadShellFromProjection(
   projection: OrchestrationV2ThreadProjection,
 ): OrchestrationV2ThreadShell {
@@ -2372,9 +2405,7 @@ export function threadShellFromProjection(
     ),
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
-    // Thread detail owns message bodies. Keeping them out of shell rows makes
-    // initial hydration and streaming updates independent of transcript size.
-    latestVisibleMessage: null,
+    latestVisibleMessage: latestExcerpt(projection, latestRun),
     latestUserMessageAt: latestUserMessage?.updatedAt ?? null,
     latestUserAuthoredMessageAt,
     hasActionableProposedPlan: projection.plans.some(
@@ -2415,6 +2446,7 @@ export function threadShellFromProjection(
     opens: projection.thread.opens ?? null,
     titleRegeneration: projection.thread.titleRegeneration ?? null,
     lastTitleRegeneration: projection.thread.lastTitleRegeneration ?? null,
+    deferredRunId: projection.thread.deferredRunId ?? null,
     limitRecovery: projection.thread.limitRecovery ?? null,
     deletedAt: projection.thread.deletedAt,
   };
@@ -2567,6 +2599,7 @@ type ShellThreadState = {
   readonly lastErrorCode: OrchestrationV2ThreadShell["lastErrorCode"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
+  readonly latestVisibleMessage: OrchestrationV2ThreadShell["latestVisibleMessage"];
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
@@ -2662,7 +2695,7 @@ function shellFromState(input: {
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
-    latestVisibleMessage: null,
+    latestVisibleMessage: input.state.latestVisibleMessage,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
@@ -2696,6 +2729,7 @@ function shellFromState(input: {
     opens: input.state.thread.opens ?? null,
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
+    deferredRunId: input.state.thread.deferredRunId ?? null,
     limitRecovery: input.state.thread.limitRecovery ?? null,
     deletedAt: input.state.thread.deletedAt,
   };
@@ -11328,6 +11362,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ${inheritsShellHistory} AS inherits_history,
               json_extract(t.payload_json, '$.worktreePath') AS worktree_path,
               presented.run_id AS latest_run_id,
+              CASE WHEN presented.status NOT IN ('rolled_back','queued','cancelled') THEN (
+                SELECT json_object(
+                  'id', json_extract(item.payload_json, '$.messageId'),
+                  'role', CASE WHEN item.type = 'assistant_message' THEN 'assistant' ELSE 'user' END,
+                  'text', substr(json_extract(item.payload_json, '$.text'), 1, ${EXCERPT_LENGTH}),
+                  'updatedAt', item.updated_at
+                )
+                FROM orchestration_v2_projection_turn_items item
+                  INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx
+                WHERE item.run_id = presented.run_id AND item.thread_id = t.thread_id
+                  AND item.type IN ('assistant_message','user_message')
+                  AND json_valid(item.payload_json)
+                  AND json_extract(item.payload_json, '$.text') <> ''
+                ORDER BY item.ordinal DESC
+                LIMIT 1
+              ) END AS latest_visible_excerpt,
               presented.status AS latest_run_status,
               presented.requested_at AS latest_run_requested_at,
               json_extract(presented.payload_json, '$.startedAt') AS latest_run_started_at,
@@ -12260,6 +12310,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.last_error,
           ),
           pendingRuntimeRequest,
+          latestVisibleMessage:
+            row.latest_visible_excerpt === null || latestRunId !== row.latest_run_id
+              ? null
+              : Option.getOrNull(decodeShellExcerpt(row.latest_visible_excerpt)),
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null

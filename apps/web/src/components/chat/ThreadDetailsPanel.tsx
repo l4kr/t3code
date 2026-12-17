@@ -7,6 +7,7 @@ import type {
   ServerProviderSkill,
   ThreadId,
 } from "@t3tools/contracts";
+import { openReleaseQueue } from "../../releaseQueueShortcut";
 import { ThreadDetailsSkills } from "./ThreadDetailsSkills";
 import { ThreadDetailsMerges } from "./ThreadDetailsMerges";
 
@@ -26,6 +27,7 @@ import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
+import { ThreadAttachments, type RunAttachedScript } from "./ThreadAttachments";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
 import {
@@ -34,6 +36,7 @@ import {
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
+import { ThreadWorkReports } from "./ThreadWorkReports";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import {
@@ -96,7 +99,7 @@ interface ThreadDetailsPanelProps extends Pick<
   onCheckoutPullRequestRequest?: (reference: string) => void;
   onComposerFocusRequest: () => void;
   onOpenChanges?: () => void;
-  onRunProjectScript: (script: ProjectScript) => void;
+  onRunProjectScript: RunAttachedScript;
   onAddProjectScript: ComponentProps<typeof ProjectScriptsControl>["onAddScript"];
   onUpdateProjectScript: ComponentProps<typeof ProjectScriptsControl>["onUpdateScript"];
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
@@ -125,7 +128,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     props.isServerThread && props.worktreePath !== null
       ? filesystemEnvironment.taskFolder({
           environmentId: props.environmentId,
-          input: { worktreePath: props.worktreePath },
+          input: { threadId: props.threadId, worktreePath: props.worktreePath },
         })
       : null,
   );
@@ -264,7 +267,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             ) : null,
           merges:
             show.merges && props.gitCwd ? (
-              <ThreadDetailsMerges environmentId={props.environmentId} cwd={props.gitCwd} />
+              <ThreadDetailsMerges
+                environmentId={props.environmentId}
+                cwd={props.gitCwd}
+                {...(!props.draftId ? { threadId: props.threadId } : {})}
+              />
             ) : null,
           branch:
             show.branch || show.pullRequests ? (
@@ -299,18 +306,33 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               />
             ) : null,
           repositories: show.repositories ? (
-            <ThreadRepositorySections
-              environmentId={props.environmentId}
-              threadId={props.threadId}
-              projectId={props.projectId}
-              isServerThread={props.isServerThread}
-              threadCwd={props.gitCwd}
-              taskFolder={taskFolder}
-              reachesTracked={props.worktreePath === null ? tracksFolders : taskFolder !== null}
-              onTaskFolderChange={taskFolderQuery.refresh}
-              explainsEmpty={!folderIsRepo}
-              showActions={visible.gitActions}
-            />
+            <>
+              {taskFolderQuery.data?.attachments && props.worktreePath ? (
+                <ThreadAttachments
+                  key={JSON.stringify([props.environmentId, props.threadId, props.worktreePath])}
+                  threadRef={activeThreadRef}
+                  projectId={props.projectId}
+                  worktreePath={props.worktreePath}
+                  canBrowseRevisions={taskFolderQuery.data.canBrowseRevisions === true}
+                  attachments={taskFolderQuery.data.attachments}
+                  refresh={taskFolderQuery.refresh}
+                  runScript={props.onRunProjectScript}
+                  showActions={visible.gitActions}
+                />
+              ) : null}
+              <ThreadRepositorySections
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                projectId={props.projectId}
+                isServerThread={props.isServerThread}
+                threadCwd={props.gitCwd}
+                taskFolder={taskFolder}
+                reachesTracked={props.worktreePath === null ? tracksFolders : taskFolder !== null}
+                onTaskFolderChange={taskFolderQuery.refresh}
+                explainsEmpty={!folderIsRepo}
+                showActions={visible.gitActions}
+              />
+            </>
           ) : null,
           servers:
             density === "full" && !props.draftId && visible.servers ? (
@@ -332,10 +354,16 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 showSideChats={visible.sideChats}
               />
             ) : null,
-          tasks:
-            visible.tasks && props.taskList ? (
-              <ThreadDetailsTasks plan={props.taskList} compact={density !== "full"} />
-            ) : null,
+          tasks: visible.tasks ? (
+            <>
+              {props.taskList ? (
+                <ThreadDetailsTasks plan={props.taskList} compact={density !== "full"} />
+              ) : null}
+              {props.isServerThread && density !== "essential" ? (
+                <ThreadWorkReports threadRef={activeThreadRef} />
+              ) : null}
+            </>
+          ) : null,
           usage: visible.usage ? (
             <ThreadDetailsUsage {...props.usage} environmentId={props.environmentId} />
           ) : null,
@@ -359,7 +387,17 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 threadId={props.threadId}
                 skills={props.providerSkills}
                 rescannedAt={props.providerSkillsRescannedAt}
-                onUseSkill={props.onUseSkill}
+                onUseSkill={(skill, background) => {
+                  const launch =
+                    props.gitCwd &&
+                    props.isServerThread &&
+                    ["merge", "merge-and-test", "ship"].includes(skill.name) &&
+                    /(?:^|\/)(?:lstack|\.agents)\/skills\/(?:merge|merge-and-test|ship)\/SKILL\.md$/i.test(
+                      skill.path.replaceAll("\\", "/"),
+                    );
+                  if (launch && openReleaseQueue(activeThreadRef)) return;
+                  props.onUseSkill?.(skill, background);
+                }}
               />
             ) : null,
         };

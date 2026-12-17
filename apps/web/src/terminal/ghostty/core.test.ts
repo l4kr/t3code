@@ -537,10 +537,10 @@ describe("GhosttyTerminalCore scrollback", () => {
       () => {},
     );
     try {
-      core.write(Array.from({ length: 1_200 }, (_, index) => `${index}\r\n`).join(""));
+      core.write(Array.from({ length: 10_100 }, (_, index) => `${index}\r\n`).join(""));
       const scrollbar = core.scrollbarState();
       // max_scrollback is a byte budget in the pinned ABI, not a row count.
-      expect(scrollbar!.total - scrollbar!.len).toBeGreaterThan(1_000);
+      expect(scrollbar!.total - scrollbar!.len).toBeGreaterThanOrEqual(10_000);
     } finally {
       core.dispose();
     }

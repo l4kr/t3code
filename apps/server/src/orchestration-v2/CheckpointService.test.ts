@@ -460,6 +460,26 @@ it.effect(
           (yield* Ref.get(calls)).filter((call) => call.startsWith("status")),
           repositories.length,
         );
+
+        yield* Ref.set(calls, []);
+        const attached = yield* checkpoints.captureRepository({
+          scope: {
+            ...scopes[3]!,
+            id: CheckpointScopeId.make("attached-mid-turn"),
+          },
+          runId: scope.runId!,
+          nodeId: scope.nodeId,
+          ordinalWithinScope: 2,
+          capturedAt: scope.createdAt,
+          baselineCapturedAt: scope.createdAt,
+          baselineRecorded: false,
+          attachmentBaseline: startHead,
+        });
+        assert.isTrue(Option.isSome(attached));
+        assert.deepEqual(
+          (yield* Ref.get(calls)).filter((call) => call.startsWith("snapshot")),
+          [`snapshot ${changedRepository} at a`, `snapshot ${changedRepository} at b`],
+        );
       }).pipe(Effect.provide(layerTest));
     }),
 );

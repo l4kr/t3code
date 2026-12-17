@@ -36,17 +36,16 @@ If a turn fails because its workspace folder is missing, l4code pauses sending a
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
 - **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).
-- **Working, Awaiting PR, Snoozed, and Settled** (web/desktop): When the chat is wide enough, these sections sit in a card at the chat's bottom right instead of the sidebar. Only Working starts open. To settle a thread by dragging, drop it at the bottom of the sidebar.
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`).
 - **Titles**: Choose **Regenerate title** from a thread's menu, or customize title style in **Settings → Threads → Text generation → Thread title instructions** (global or per-project).
 
-### Working section (beta)
+### Review work without losing your place
 
-Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input. Threads in a group (beta) stay with their group in Active or Pinned.
+On web and desktop, start with **Ready** for finished results and **Idle** to pick up earlier conversations. Open **Brief** to check the goal, the latest report and available evidence. Follow a source back to the conversation to inspect it.
 
-Threads you have read whose only open work is a linked pull request collapse into **Awaiting PR** below Working. Threads watching a pull request go there too. They move to Working when the agent picks the pull request up again, and return to Active when it is merged or closed, or when the agent needs you.
+**Running** shows current activity on the right when there is room. Use **Open thread** to move into the conversation. To answer a question from a different thread, choose it under **Awaiting Input**. Escape dismisses the request without answering. A typed answer stays with the request. A password clears when you dismiss it.
 
-On web and desktop, drag a thread in **Active** to change its position. When a thread returns from **Working**, it goes to the top of **Active**. The other threads keep their order.
+For a quick question outside your projects, open **Ask** or press `Cmd/Ctrl+K`. Type to search, then choose a result or explicitly send the request to Ask. Its history stays separate from your project threads.
 
 ### Thread groups (beta)
 
@@ -74,7 +73,7 @@ Mobile cannot start a thread in a group, drag threads, add several selected thre
 
 ### Group threads by project (beta)
 
-Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working and Awaiting PR sections and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works). On web and desktop, drop a thread on another project's folder to open **Move to project…** with that project chosen.
+Open **Project order** beside **Idle** on web or desktop. Choose **One line** for compact rows or **Group by project** for collapsible folders. You can group **Running** separately. Drop a thread on another project's folder to open **Move to project…** with that project chosen.
 
 On web and desktop, set **Settings → General → Project order** to **Manual**, then drag a project heading onto another heading to move the folder and its threads. Pinned projects stay above unpinned projects.
 

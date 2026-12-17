@@ -1,3 +1,4 @@
+import type { AttachedGitSelection } from "./features/thread/git/attachedGit.ts";
 import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues";
 import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/state/vcs";
 import type {
@@ -13,6 +14,12 @@ import type {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+
+type GitRoute = {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly attachment?: AttachedGitSelection;
+};
 
 /** The root stack: just the tabs. `Tabs` params open a screen in a tab's stack. */
 export type RootRoutes = {
@@ -231,13 +238,11 @@ export type DetailRoutes = AddProjectRoutes & {
       }
   );
   /** apps/mobile's git overview sheet for the thread's checkout. */
-  GitOverview: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
-  GitCommit: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
-  GitBranches: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  GitOverview: GitRoute;
+  GitCommit: GitRoute;
+  GitBranches: GitRoute;
   /** apps/mobile's GitConfirmSheet: `confirmAction` was asked for on the default branch. */
-  GitConfirm: {
-    readonly environmentId: EnvironmentId;
-    readonly threadId: ThreadId;
+  GitConfirm: GitRoute & {
     readonly confirmAction: DefaultBranchConfirmableAction;
   };
   /** apps/mobile's thread sheets, pushed: this turn's agents, background work, linked PRs, guest link. */

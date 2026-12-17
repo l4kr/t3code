@@ -13,6 +13,7 @@ import {
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import {
   planComposerTurn,
+  resolveTerminalWorktreePath,
   deriveAvailableRevertTurnCounts,
   deriveThreadPendingBackgroundTasks,
   hasThreadStartCheckpoint,
@@ -1237,4 +1238,14 @@ describe("reconcileProjectedSubagent", () => {
     expect(reconciled?.completedAt).toBe("2026-03-29T00:00:20.000Z");
     expect(reconciled?.result).toBeNull();
   });
+});
+
+it("keeps a running shell bound to its launch directory when the thread moves", () => {
+  expect(
+    resolveTerminalWorktreePath({
+      summary: { worktreePath: null },
+      launchContext: { worktreePath: "/new" },
+      threadWorktreePath: "/new",
+    }),
+  ).toBeNull();
 });

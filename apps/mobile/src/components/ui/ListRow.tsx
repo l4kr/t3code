@@ -9,6 +9,7 @@ import { RowPressable } from "./RowPressable";
 export function ListRow(
   props: ListRowContentProps & {
     readonly onPress: () => void;
+    readonly onLongPress?: () => void;
     /** Marks the row as the chosen option while it still navigates. */
     readonly selected?: boolean;
   },
@@ -24,6 +25,7 @@ export function ListRow(
       }}
       disabled={props.disabled}
       onPress={props.onPress}
+      {...(props.onLongPress ? { onLongPress: props.onLongPress } : {})}
       android_ripple={{ color: rippleStyle.backgroundColor }}
       unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
       className="bg-grouped-card"

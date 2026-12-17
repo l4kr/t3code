@@ -1,3 +1,4 @@
+import { useHomeAsk } from "../home/useHomeAsk";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -24,7 +25,7 @@ import { searchMatchHintLabel } from "@t3tools/shared/paletteSearchCopy";
 import { POP_DIRECTIONAL_ISOLATE, textDirectionIsolate } from "@t3tools/shared/textDirection";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react-native";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -79,7 +80,12 @@ import {
   type CommandPaletteItem,
   type CommandPaletteResult,
 } from "./commandPaletteItems";
-import { parseActiveThreadPath, type HardwareKeyboardCommand } from "./hardwareKeyboardCommands";
+import {
+  getRegisteredHardwareKeyboardCommands,
+  subscribeToHardwareKeyboardCommandRegistrations,
+  parseActiveThreadPath,
+  type HardwareKeyboardCommand,
+} from "./hardwareKeyboardCommands";
 import { threadJumpIndex } from "./threadKeyboardShortcuts";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { openSettings } from "../settings/settings-navigation";
@@ -110,6 +116,12 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   agents: "person.2",
   terminal: "terminal",
   review: PullRequestGlyph.pullRequest,
+  brief: "info.circle",
+  stage: "tray.and.arrow.down",
+  reply: "arrow.up",
+  settle: "checkmark",
+  later: "clock",
+  skip: "arrow.right",
   copyThreadReference: "link",
 };
 
@@ -264,6 +276,12 @@ export function CommandPalette(props: {
   const environments = useWorkspaceEnvironments();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const [query, setQuery] = useState("");
+  const ask = useHomeAsk({
+    visible: true,
+    searchQuery: query,
+    onOpenThread: ({ environmentId, threadId }) =>
+      selectDetail({ name: "Thread", params: { environmentId, threadId } }),
+  });
   // Ranking is relative to when the palette opened, so rows do not reorder as time passes.
   const [now] = useState(() => Date.now());
   const [selection, setSelection] = useState<string | null>(null);
@@ -330,6 +348,10 @@ export function CommandPalette(props: {
         ]),
       ),
     [search.matches],
+  );
+  const availableCommands = useSyncExternalStore(
+    subscribeToHardwareKeyboardCommandRegistrations,
+    () => [...getRegisteredHardwareKeyboardCommands()].sort().join(","),
   );
   const items = useMemo(() => {
     const actions: CommandPaletteItem[] = [
@@ -469,8 +491,18 @@ export function CommandPalette(props: {
         ["review", gt`Review changes`, ["diff", "git", "pull request"]],
         ["copyThreadReference", gt`Copy PR link or thread`, ["reference", "clipboard"]],
       ] as const;
+      const registered = new Set(availableCommands.split(","));
+      const reviewActions = [
+        ["brief", gt`Brief`, ["brief", "ready"]],
+        ["stage", gt`Stage & next`, ["stage", "ready"]],
+        ["reply", gt`Reply & next`, ["reply", "ready"]],
+        ["settle", gt`Settle & next`, ["settle", "ready"]],
+        ["later", gt`Later`, ["later", "ready"]],
+        ["skip", gt`Skip`, ["skip", "ready"]],
+      ] as const;
+      const enabled = reviewActions.filter(([id]) => registered.has(id));
       actions.push(
-        ...threadActions.map(([command, title, searchTerms]) => ({
+        ...[...threadActions, ...enabled].map(([command, title, searchTerms]) => ({
           key: command,
           kind: "action" as const,
           title,
@@ -584,6 +616,7 @@ export function CommandPalette(props: {
     selectTab,
     activeThread,
     activeThreadRef,
+    availableCommands,
     boringSidebarEnabled,
     savePreferences,
     environments.length,
@@ -799,6 +832,15 @@ export function CommandPalette(props: {
                       if (item) close(() => runResult(item));
                     }}
                   />
+                  {ask ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      className="min-h-11 justify-center px-2"
+                      onPress={() => close(() => ask(query))}
+                    >
+                      <Text className="font-t3-bold text-sm text-primary-text">{gt`Ask`}</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               </View>
               {/* oxlint-disable-next-line t3code/require-registered-list-scroll -- The palette is a modal with no navigation header to register with. */}

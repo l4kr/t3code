@@ -93,7 +93,8 @@ export function resolveThreadListProviderStack(
 }
 
 export type { ThreadListStatus };
-export type ThreadListView = "inbox" | "working" | "pullRequest" | "snoozed" | "settled";
+export type ThreadListView = import("./workspaceQueue").DailyView | ClassicView;
+type ClassicView = "inbox" | "working" | "pullRequest" | "snoozed" | "settled";
 
 /**
  * Presets for a row's snooze menu, read at the list's minute instead of the
@@ -345,6 +346,7 @@ export interface ThreadListItem {
   readonly pinned: boolean;
   readonly wokeAt: string | null;
   readonly isLast: boolean;
+  readonly projectIcon?: boolean;
 }
 
 export interface ThreadListLayout {
@@ -776,7 +778,7 @@ export function buildThreadListItems(input: {
   /** Groups toggled away from how their section starts (see threadGroupCollapseKey). */
   readonly toggledGroupKeys?: ReadonlySet<string>;
   /** Any status but the inbox lists only that status's threads. */
-  readonly view?: ThreadListView;
+  readonly view?: ClassicView;
 }): ThreadListLayout {
   const now = input.now;
   const view = input.view ?? "inbox";

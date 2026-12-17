@@ -6,6 +6,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 const searches = vi.hoisted(() => ({
   atoms: new Map<string, unknown>(),
+  host: null as EnvironmentId | null,
   requested: [] as string[],
 }));
 
@@ -17,10 +18,10 @@ const activeThreadRef = {
 
 vi.mock(import("../../hooks/useActiveProjectTarget"), () => ({
   useActiveProjectTarget: () => ({
-    environmentId: primaryEnvironmentId,
+    environmentId: searches.host ?? primaryEnvironmentId,
     cwd: "/repo",
     projectName: "demo-app",
-    threadRef: activeThreadRef,
+    threadRef: { ...activeThreadRef, environmentId: searches.host ?? primaryEnvironmentId },
   }),
 }));
 vi.mock(import("../../state/filesystem"), async (original) => ({
@@ -33,9 +34,9 @@ vi.mock(import("../../state/projects"), async (original) => {
     ...actual,
     projectEnvironment: {
       ...actual.projectEnvironment,
-      searchEntries: ((target: { input: { query: string } }) => {
+      searchEntries: ((target: { environmentId: string; input: { query: string } }) => {
         searches.requested.push(target.input.query);
-        return searches.atoms.get(target.input.query);
+        return searches.atoms.get(JSON.stringify([target.environmentId, target.input.query]));
       }) as unknown as typeof actual.projectEnvironment.searchEntries,
     },
   };
@@ -45,11 +46,11 @@ import { render } from "../../../test/render";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { ProjectFilePicker } from "./ProjectFilePicker";
 
-function searchAtom(query: string) {
+function searchAtom(query: string, host = primaryEnvironmentId) {
   const atom = Atom.make<AsyncResult.AsyncResult<ProjectSearchEntriesResult, Error>>(
     AsyncResult.initial(true),
   ).pipe(Atom.keepAlive);
-  searches.atoms.set(query, atom);
+  searches.atoms.set(JSON.stringify([host, query]), atom);
   return atom;
 }
 
@@ -67,6 +68,44 @@ function resetSearches() {
 }
 
 describe("useProjectFilePickerQuery", () => {
+  it("never offers a previous host's result while the same search loads on a new host", async () => {
+    const registry = resetSearches();
+    const host = EnvironmentId.make("other-repo");
+    const a = searchAtom("");
+    const b = searchAtom("", host);
+    const setOpen = vi.fn();
+    const picker = () => (
+      <RegistryContext.Provider value={registry}>
+        <ProjectFilePicker setOpen={setOpen} />
+      </RegistryContext.Provider>
+    );
+    using _reset = {
+      [Symbol.dispose]: () => {
+        searches.host = null;
+        registry.dispose();
+      },
+    };
+    await using screen = await render(picker(), { router: false });
+    using openFile = vi
+      .spyOn(useRightPanelStore.getState(), "openFile")
+      .mockImplementation(() => {});
+    registry.set(a, fileResults("src/old.ts", "src/shared.ts"));
+    await expect.element(screen.getByRole("option", { name: /old\.ts/ })).toBeVisible();
+    searches.host = host;
+    await screen.rerender(picker());
+    expect(screen.container.textContent).not.toContain("old.ts");
+    await userEvent.keyboard("{Enter}");
+    expect(openFile).not.toHaveBeenCalled();
+    registry.set(b, fileResults("src/shared.ts"));
+    await expect.element(screen.getByRole("option", { name: /shared\.ts/ })).toBeVisible();
+    registry.set(a, fileResults("src/delayed.ts"));
+    await userEvent.keyboard("{Enter}");
+    expect(openFile).toHaveBeenCalledExactlyOnceWith(
+      { ...activeThreadRef, environmentId: host },
+      "src/shared.ts",
+    );
+  });
+
   it("opens the highlighted file on Enter after navigating while a narrower search loads", async () => {
     const registry = resetSearches();
     const initial = searchAtom("");

@@ -1,13 +1,98 @@
 import { describe, expect, it } from "vite-plus/test";
-import { AuthFilesystemReadScope, AuthOrchestrationReadScope } from "@t3tools/contracts";
+import {
+  AuthFilesystemReadScope,
+  AuthOrchestrationReadScope,
+  ThreadId,
+  ProjectId,
+} from "@t3tools/contracts";
 
 import {
   createBrowseNavigationCoordinator,
   filterFilesystemBrowseEntries,
   getFilesystemBrowsePath,
   getFilesystemBrowseTabCompletion,
+  presentThreadWork,
+  resolveWorkCheckout,
   resolveFilesystemReadAccess,
 } from "./filesystem.ts";
+
+it("keeps reported evidence scoped to its exact worktree or pinned revision", () => {
+  const projectId = ProjectId.make("app");
+  const threadId = ThreadId.make("source");
+  const work = { projectId, threadId, attachmentId: undefined };
+  const shell = { projectId, id: threadId, worktreePath: "/trees/clock" };
+  expect(resolveWorkCheckout(work, shell, "/app", undefined)).toEqual({ cwd: "/trees/clock" });
+  expect(
+    resolveWorkCheckout(work, { ...shell, id: ThreadId.make("other") }, "/app", undefined),
+  ).toBeNull();
+  const linked = { ...work, projectId: ProjectId.make("api"), attachmentId: "a" };
+  const pin = {
+    projectId: linked.projectId,
+    attachmentId: "a",
+    threadWorktreePath: shell.worktreePath,
+    worktreePath: null,
+    baseline: "a".repeat(40),
+  };
+  expect(resolveWorkCheckout(linked, shell, "/api", [pin])).toEqual({ pinned: pin.baseline });
+  expect(
+    resolveWorkCheckout(linked, shell, "/api", [{ ...pin, worktreePath: "/trees/api" }]),
+  ).toEqual({ cwd: "/trees/api" });
+  for (const delta of [
+    { available: false },
+    { threadWorktreePath: "/other" },
+    { attachmentId: "b" },
+    { projectId },
+  ]) {
+    expect(resolveWorkCheckout(linked, shell, "/api", [{ ...pin, ...delta }])).toBeNull();
+  }
+});
+
+it("keeps a failed retry visible even when the reported total was reached", () => {
+  const worker = {
+    host: "kita",
+    start: 0,
+    end: 10,
+    status: "completed" as const,
+    worker: "test",
+    message: "First pass",
+    updatedAt: "2026-03-01T10:00:00Z",
+  };
+  const work = {
+    projectId: ProjectId.make("app"),
+    threadId: ThreadId.make("source"),
+    task: "Clock",
+    revision: "b".repeat(40),
+    target: "iPhone",
+    kind: "simulation" as const,
+    total: 10,
+    completed: 10,
+    workers: [
+      worker,
+      {
+        ...worker,
+        worker: "retry",
+        status: "failed" as const,
+        message: "Disconnected",
+        dependsOn: ["test"],
+      },
+    ],
+  };
+  const report = presentThreadWork(work);
+  const clean = { headSha: work.revision, hasWorkingTreeChanges: false };
+  expect(presentThreadWork(work, undefined, clean).revisionWarning).toBeNull();
+  expect(
+    presentThreadWork(work, undefined, { ...clean, hasWorkingTreeChanges: true }).revisionWarning,
+  ).toBe("Outdated");
+  expect(
+    presentThreadWork(work, undefined, { ...clean, headSha: "a".repeat(40) }).revisionWarning,
+  ).toBe("Outdated");
+  expect(presentThreadWork(work, undefined, null).revisionWarning).toBe("Revision unknown");
+  expect(report.progress).toBe("10/10");
+  expect(report.kind).toBe("Simulation");
+  expect(report.attention).toBe("kita · Failed · Disconnected");
+  expect(report.workers.at(-1)?.dependencies).toBe("Depends on test");
+  expect(report.workers.at(-1)?.range).toBe("0–9");
+});
 
 const SPLIT_SCOPES_SERVER = { serverUpdateScope: "environment:maintain" } as const;
 

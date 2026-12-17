@@ -1201,6 +1201,17 @@ const make = Effect.gen(function* () {
                 ),
                 ...(tracked
                   ? {
+                      onReservationWait: (state) =>
+                        setupTracker.stageStatus(
+                          threadId,
+                          "setup-script",
+                          "running",
+                          state === "unknown"
+                            ? "Machine reservation status unknown. Retrying shortly."
+                            : state === "waiting"
+                              ? "Waiting for the machine reservation to end."
+                              : null,
+                        ),
                       observeCompletion: {
                         onOutputLine: (line: string) =>
                           setupTracker.appendTail(threadId, "setup-script", line),
@@ -2016,6 +2027,27 @@ const make = Effect.gen(function* () {
         ) {
           return { ...worktree, baseRef: plainProjectBaseRef ?? "HEAD" };
         }
+      }
+      const project = yield* projects
+        .getById(input.projectId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (Option.isSome(project)) {
+        const refs = yield* git
+          .listRefs({
+            cwd: project.value.workspaceRoot,
+            limit: 3,
+            includeMatchingRemoteRefs: true,
+            refresh: true,
+          })
+          .pipe(
+            Effect.map((result) => result.refs),
+            Effect.orElseSucceed(() => []),
+          );
+        const remote = refs.find((ref) => ref.isDefault && ref.isRemote);
+        if (remote && worktree.startFromOrigin !== false)
+          return { ...worktree, baseRef: remote.name, startFromOrigin: true };
+        const base = refs.find((ref) => ref.isDefault) ?? refs.find((ref) => ref.current);
+        if (base) return { ...worktree, baseRef: base.name };
       }
       return yield* new ThreadLaunchBaseRefRequiredError();
     });

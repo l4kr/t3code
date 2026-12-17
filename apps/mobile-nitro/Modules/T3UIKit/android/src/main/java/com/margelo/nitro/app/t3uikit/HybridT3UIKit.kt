@@ -1348,10 +1348,18 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
       if (!primaryMod) return null
       if (event.isShiftPressed) {
         return when (event.keyCode) {
+          KeyEvent.KEYCODE_A -> "agents"
           KeyEvent.KEYCODE_F -> "files"
           KeyEvent.KEYCODE_T -> "terminal"
           KeyEvent.KEYCODE_R -> "review"
           KeyEvent.KEYCODE_C -> "copyThreadReference"
+          KeyEvent.KEYCODE_B -> "brief"
+          KeyEvent.KEYCODE_G -> "stage"
+          KeyEvent.KEYCODE_ENTER -> "reply"
+          KeyEvent.KEYCODE_D -> "settle"
+          KeyEvent.KEYCODE_L -> "later"
+          KeyEvent.KEYCODE_J -> "skip"
+          KeyEvent.KEYCODE_K -> "ask"
           KeyEvent.KEYCODE_H -> "cycleHost"
           else -> null
         }

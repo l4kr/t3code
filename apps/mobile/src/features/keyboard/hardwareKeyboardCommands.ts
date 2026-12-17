@@ -18,6 +18,13 @@ export type HardwareKeyboardCommand =
   | "review"
   | "copyThreadReference"
   | "toggleSidebar"
+  | "brief"
+  | "stage"
+  | "reply"
+  | "settle"
+  | "later"
+  | "skip"
+  | "ask"
   | "cycleHost";
 
 type CommandHandler = (command: HardwareKeyboardCommand) => boolean | void;

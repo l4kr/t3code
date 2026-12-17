@@ -6,13 +6,14 @@ import {
   type MachineActivityThread,
 } from "@t3tools/contracts";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { processSummary } from "@t3tools/client-runtime/state/machineActivity";
+import { machineSignals, processSummary } from "@t3tools/client-runtime/state/machineActivity";
 import { useRouter } from "@tanstack/react-router";
 import { ChevronRightIcon, CpuIcon, MemoryStickIcon, Smartphone } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useShelfDockStore } from "~/shelfDockStore";
+import { RelativeTimeLabel } from "./SidebarThreadRow";
 import { MachineMeter } from "./MachineMeter";
 import { MachineQueue, QueueStatus } from "./MachineQueue";
 
@@ -57,7 +58,8 @@ export function SidebarMachineActivity() {
     <div
       className={cn(
         "flex min-w-0 flex-col empty:hidden",
-        dock && "dropdown-glass order-last mt-2 max-h-40 shrink-0 overflow-y-auto rounded-2xl p-1",
+        dock &&
+          "dropdown-glass order-last row-start-3 col-start-1 mt-2 max-h-40 shrink-0 overflow-y-auto rounded-2xl p-1",
       )}
     >
       {connected.map((environment) => (
@@ -103,9 +105,11 @@ function MachineActivityRow({
   );
   const gt = useGT();
   const [open, setOpen] = useState(false);
+  const m = useMessages();
   const activity = query.data;
   if (activity === null) return null;
   const meters = machineMeters(activity);
+  const signals = machineSignals(activity, m);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -120,6 +124,14 @@ function MachineActivityRow({
           {label}
         </span>
         <span className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5">
+          {signals.map((signal) => (
+            <span
+              key={signal.key}
+              className={signal.severe ? "text-destructive" : "text-warning-foreground"}
+            >
+              {signal.label}
+            </span>
+          ))}
           <QueueStatus activity={activity} />
           <MachineMeter
             icon={CpuIcon}
@@ -337,7 +349,7 @@ function MachineActivityDetails({
 
   return (
     <div className="flex flex-col gap-1 text-xs">
-      {activity.queue ? (
+      {activity.queue || activity.knownReservation || activity.unreadableReservation ? (
         <MachineQueue
           activity={activity}
           environmentId={environmentId}
@@ -413,11 +425,25 @@ function MachineSummary({ activity }: { readonly activity: MachineActivity }) {
   const gt = useGT();
   const summary = machineSummary(activity);
   const gpu = summary.gpu;
-  if (summary.cpuPercent === null && summary.memoryUsedBytes === null && gpu === null) {
-    return null;
-  }
+  const sample = activity.sampledAt === undefined ? null : new Date(activity.sampledAt);
+  const missing = [
+    summary.cpuPercent === null ? gt`CPU` : null,
+    summary.memoryUsedBytes === null ? gt`Memory` : null,
+    gpu === null ? gt`GPU` : null,
+    activity.pressure ? null : gt`Pressure`,
+    sample === null ? gt`Sample time` : null,
+  ].filter(Boolean);
   return (
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 pb-0.5">
+      {sample ? (
+        <time
+          aria-label={sample.toLocaleString()}
+          dateTime={sample.toISOString()}
+          className="text-muted-foreground"
+        >
+          <RelativeTimeLabel timestamp={sample.toISOString()} />
+        </time>
+      ) : null}
       {summary.cpuPercent === null ? null : (
         <Stat
           label={gt({ context: "machine load label" })`CPU`}
@@ -443,6 +469,11 @@ function MachineSummary({ activity }: { readonly activity: MachineActivity }) {
           tone={null}
         />
       )}
+      {missing.length ? (
+        <span className="text-muted-foreground">
+          {missing.join(", ")} · {gt`Unknown`}
+        </span>
+      ) : null}
     </div>
   );
 }

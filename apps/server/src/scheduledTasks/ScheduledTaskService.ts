@@ -1,3 +1,4 @@
+import * as MachineQueue from "../activity/MachineQueue.ts";
 import {
   CommandId,
   MessageId,
@@ -513,6 +514,10 @@ export const layer = Layer.effect(
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
     const secretRequests = yield* SecretRequests.SecretRequests;
     const scheduler = yield* Scheduler.Scheduler;
+    const queue = Option.getOrUndefined(yield* Effect.serviceOption(MachineQueue.MachineQueue));
+    const machineReserved =
+      queue?.blocked().pipe(Effect.orElseSucceed(() => "unknown" as const)) ??
+      Effect.succeed(false);
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const processRunner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
     // Scratch, and a plain folder holding no repository, cannot hold a worktree; a plain
@@ -1341,6 +1346,28 @@ export const layer = Layer.effect(
         ) {
           return { task: active, threadId: null, dispatchFailed: false };
         }
+        const held = trigger === "webhook" ? false : yield* machineReserved;
+        if (held) {
+          if (trigger === "manual")
+            return yield* taskError(
+              held === "unknown"
+                ? "Machine reservation status unknown. Check the machine queue and retry."
+                : "End the machine reservation before running this task.",
+              {
+                taskId: task.id,
+              },
+            );
+          if (active.schedule.type === "fixed_time")
+            yield* sql`UPDATE scheduled_tasks SET deferred_run_at = next_run_at
+              WHERE task_id = ${active.id} AND created_at = ${active.createdAt}
+              AND enabled = 1 AND next_run_at = ${active.nextRunAt}
+              AND deferred_run_at IS NOT next_run_at`.pipe(
+              Effect.mapError((cause) =>
+                taskError("Could not defer this scheduled run.", { taskId: active.id, cause }),
+              ),
+            );
+          return { task: active, threadId: null, dispatchFailed: false };
+        }
         // A thread that stays busy would otherwise collect one copy of the
         // prompt per interval. A failed read falls through to the normal send.
         const checksQueuedRun =
@@ -1745,12 +1772,16 @@ export const layer = Layer.effect(
         yield* Effect.forEach(
           due,
           ({ task, dueAt }) =>
-            Effect.suspend(() => {
-              // A missed slot does not skip a later one the server is back in time for.
-              const slot = isMissedFixedTimeRun(task.schedule, dueAt, now)
-                ? currentFixedTimeSlot(task.schedule, now)
-                : dueAt;
-              return slot === null
+            Effect.gen(function* () {
+              const missed = isMissedFixedTimeRun(task.schedule, dueAt, now);
+              const deferred =
+                missed &&
+                (yield* sql`SELECT 1 FROM scheduled_tasks
+                WHERE task_id = ${task.id} AND created_at = ${task.createdAt}
+                AND deferred_run_at = ${task.nextRunAt}`.pipe(NodeSqliteClient.readOnly)).length >
+                  0;
+              const slot = missed && !deferred ? currentFixedTimeSlot(task.schedule, now) : dueAt;
+              return yield* slot === null
                 ? rescheduleMissedRun(
                     task,
                     now,
@@ -2834,8 +2865,9 @@ export const layer = Layer.effect(
                   : Effect.fail(isScheduledTaskError(cause) ? cause : dedupeError(cause)),
               ),
             );
+          const deferImmediate = Boolean(yield* machineReserved);
           const deduped =
-            schedule.dedupe === undefined
+            schedule.dedupe === undefined && !deferImmediate
               ? "run"
               : yield* admit(
                   Effect.gen(function* () {
@@ -2848,6 +2880,7 @@ export const layer = Layer.effect(
                       takeDedupeLogSlot(task.id, DateTime.toEpochMillis(now)),
                       checkCapacity,
                       (ownerId) => replaceDeliveryRequest(ownerId, request),
+                      deferImmediate,
                     ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
                     if (
                       outcome === "pending" ||
@@ -2981,6 +3014,7 @@ export const layer = Layer.effect(
     })(function* () {
       const now = yield* Clock.currentTimeMillis;
       if (yield* pendingWebhooks.isIdle(now)) return;
+      if (yield* machineReserved) return;
       const readVersion = yield* pendingWebhooks.version;
       yield* sql`UPDATE scheduled_task_webhook_pending SET state = 'dispatching' WHERE state = 'pending' AND due_at <= ${now}`;
       const tasks = yield* sql<{ task_id: ScheduledTaskId }>`
@@ -3010,6 +3044,7 @@ export const layer = Layer.effect(
               WHERE task_id = ${taskId} AND state IN ('dispatching', 'running', 'completed', 'failed') ORDER BY due_at, rowid LIMIT 1
             `.pipe(NodeSqliteClient.readOnly);
               if (entry === undefined) return;
+              if (entry.state === "dispatching" && (yield* machineReserved)) return;
               const remove = sql`DELETE FROM scheduled_task_webhook_pending WHERE delivery_id = ${entry.delivery_id}`;
               if (entry.state === "completed" || entry.state === "failed") {
                 if (entry.state === "failed") {

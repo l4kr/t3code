@@ -55,10 +55,16 @@ export const ProviderAdapterRuntimeWorkspace = Schema.Struct({
       name: Schema.String,
       path: Schema.String,
       isGitRepository: Schema.Boolean,
+      attachmentId: Schema.optional(Schema.String),
     }),
   ),
   /** Folder paths outside `cwd`. Adapters grant them as writable roots where the provider can. */
   extraRoots: Schema.Array(Schema.String),
+  references: Schema.optional(
+    Schema.Array(
+      Schema.Struct({ name: Schema.String, attachmentId: Schema.String, baseline: Schema.String }),
+    ),
+  ),
 });
 export type ProviderAdapterRuntimeWorkspace = typeof ProviderAdapterRuntimeWorkspace.Type;
 

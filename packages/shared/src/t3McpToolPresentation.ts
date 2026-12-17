@@ -266,10 +266,18 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Interrupt", "Interrupting", "Requested an interrupt of", "an l4code thread"],
     "thread-interrupt",
   ),
+  t3_work_progress: tool(["Report", "Reporting", "Reported", "worker progress"], "worktree-status"),
+  t3_work_lookup: tool(["Find", "Finding", "Found", "matching work reports"], "worktree-status"),
+  t3_repository_attach: tool(
+    ["Change", "Changing", "Changed", "thread repositories"],
+    "worktree-status",
+  ),
+  t3_repository_read: tool(["Read", "Reading", "Read", "attached repository"], "worktree-status"),
   t3_worktree_handoff: tool(
     ["Hand off", "Handing off", "Handed off", "thread to a git worktree"],
     "worktree-handoff",
   ),
+  t3_release_queue: tool(["Manage", "Managing", "Managed", "release queue"], "worktree-status"),
   t3_worktree_status: tool(["Get", "Getting", "Got", "thread worktree status"], "worktree-status"),
   preview_status: tool(["Get", "Getting", "Got", "preview browser status"], "browser", "browser"),
   preview_open: tool(
@@ -449,6 +457,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_environment_preferences_update: tool(
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",
+  ),
+  t3_machine_reservation: tool(
+    ["Manage", "Managing", "Managed", "a machine reservation"],
+    "device",
+    "device",
   ),
   t3_game_slot: tool(["Use", "Using", "Used", "the game slot"], "device", "device"),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),

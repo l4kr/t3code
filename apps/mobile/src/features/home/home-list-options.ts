@@ -29,7 +29,7 @@ function defaultHomeListOptions(filters?: ThreadListFilters): HomeListOptions {
       DEFAULT_SIDEBAR_PROJECT_SORT_ORDER === "manual"
         ? "updated_at"
         : DEFAULT_SIDEBAR_PROJECT_SORT_ORDER,
-    view: "inbox",
+    view: "ready",
   };
 }
 

@@ -1,7 +1,15 @@
-import { EnvironmentId, type VcsProjectReleaseStatusResult } from "@t3tools/contracts";
+import {
+  AuthSourceControlWriteScope,
+  AuthFilesystemReadScope,
+  ProjectId,
+  ThreadId,
+  EnvironmentId,
+  type VcsProjectReleaseStatusResult,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { RegistryContext } from "@effect/atom-react";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -21,6 +29,10 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
     vcsEnvironment: {
       ...actual.vcsEnvironment,
       projectReleases: (() => state.releases) as never,
+      releaseQueue: {
+        ...actual.vcsEnvironment.releaseQueue,
+        permissionAtom: (() => (state.canFetch ? allowed : denied)) as never,
+      },
       fetchProjectReleases: {
         ...actual.vcsEnvironment.fetchProjectReleases,
         permissionAtom: (() => (state.canFetch ? allowed : denied)) as never,
@@ -34,7 +46,14 @@ vi.mock(import("~/state/use-atom-command"), () => ({
   useAtomCommand: (() => state.fetch) as never,
 }));
 
-import { fakeTimers, render } from "../../../test/render";
+import { filesystemEnvironment } from "../../state/filesystem";
+import { environmentThreadShells } from "../../state/threads";
+import { environmentProjects } from "../../state/projects";
+import { environmentSummaries } from "../../state/presentation";
+import { environmentSession } from "../../state/session";
+import { WorkspaceContext } from "./WorkspaceContext";
+import { ReleaseQueueButton } from "./ReleaseQueue";
+import { act, fakeTimers, render } from "../../../test/render";
 import { setLocalStorageItem } from "../../hooks/useLocalStorage";
 import { toastManager } from "../ui/toast";
 import { THREAD_DETAILS_MERGES_EXPANDED_KEY, ThreadDetailsMerges } from "./ThreadDetailsMerges";
@@ -324,4 +343,279 @@ it("shows nothing outside a Git repository", async () => {
   );
   await expect.element(page.getByRole("button", { name: /merge/ })).not.toBeInTheDocument();
   expect(screen.container.textContent).toBe("");
+});
+
+it("keeps a failed Stage selection and ignores completion after the reviewer leaves", async () => {
+  const queue = { staged: [], current: null, history: [] };
+  releases({ releaseQueue: queue });
+  const threadId = ThreadId.make("reviewed");
+  const inspection = {
+    files: ["src/fix.ts", "scratch.md"],
+    tree: "1".repeat(40),
+    base: "2".repeat(40),
+    head: "3".repeat(40),
+  };
+  const staged = vi.fn();
+  const reply = Promise.withResolvers<unknown>();
+  state.fetch
+    .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("Cannot inspect checkout"))))
+    .mockResolvedValueOnce(AsyncResult.success({ inspection, queue }))
+    .mockResolvedValueOnce(
+      AsyncResult.failure(Cause.fail(new Error("Queue changed on another client"))),
+    )
+    .mockReturnValueOnce(reply.promise);
+  await using screen = await render(
+    <ReleaseQueueButton
+      environmentId={environmentId}
+      cwd="/work/repo"
+      threadId={threadId}
+      onStaged={staged}
+    />,
+  );
+  await screen.getByRole("button", { name: "Stage" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByRole("alert")).toHaveTextContent("Cannot inspect checkout");
+  await dialog.getByRole("button", { name: "Inspect files" }).click();
+  const scratch = dialog.getByRole("checkbox", { name: "scratch.md" });
+  await scratch.click();
+  const stage = dialog.getByRole("button", { name: "Stage for release" });
+  await stage.click();
+  await expect
+    .element(dialog.getByRole("alert"))
+    .toHaveTextContent("Queue changed on another client");
+  await expect.element(scratch).not.toBeChecked();
+  expect(staged).not.toHaveBeenCalled();
+  const node = stage.element() as HTMLButtonElement;
+  act(() => {
+    node.click();
+    node.click();
+  });
+  await expect.element(stage).toBeDisabled();
+  expect(state.fetch).toHaveBeenCalledTimes(4);
+  expect(state.fetch.mock.calls[3]?.[0].input.action.files).toEqual(["src/fix.ts"]);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+  await act(async () => {
+    reply.resolve(
+      AsyncResult.success({
+        inspection: null,
+        queue: { ...queue, staged: [{ threadId, revision: inspection.head }] },
+      }),
+    );
+    await reply.promise;
+  });
+  expect(staged).not.toHaveBeenCalled();
+});
+
+it("uses the queue on supporting servers and stages only checked files", async () => {
+  const queue = { staged: [], current: null, history: [] };
+  releases({ releaseQueue: queue });
+  const threadId = ThreadId.make("fix");
+  const inspection = {
+    files: ["src/fix.ts", "scratch.md"],
+    tree: "1".repeat(40),
+    base: "2".repeat(40),
+    head: "3".repeat(40),
+  };
+  state.fetch
+    .mockResolvedValueOnce({ _tag: "Success", value: { inspection, queue } })
+    .mockResolvedValueOnce({ _tag: "Success", value: { inspection: null, queue } });
+  await using screen = await render(
+    <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" threadId={threadId} />,
+  );
+  await screen.getByRole("button", { name: "Stage" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Inspect files" }).click();
+  await dialog.getByRole("checkbox", { name: "scratch.md" }).click();
+  await dialog.getByRole("button", { name: "Stage for release" }).click();
+  expect(state.fetch).toHaveBeenLastCalledWith({
+    environmentId,
+    input: {
+      cwd: "/work/repo",
+      action: expect.objectContaining({
+        kind: "stage",
+        threadId,
+        files: ["src/fix.ts"],
+        tree: inspection.tree,
+      }),
+    },
+  });
+});
+
+it("shows release progress in thread details before opening the queue", async () => {
+  const revision = "a".repeat(40);
+  const threadId = ThreadId.make("fix");
+  releases({
+    releaseQueue: {
+      staged: [{ title: "Changes", revision, base: revision, head: revision, count: 1, threadId }],
+      history: [],
+      current: {
+        mode: "ship",
+        threadId,
+        target: "",
+        revision,
+        base: revision,
+        revisions: [revision],
+        result: null,
+      },
+    },
+  });
+  await using screen = await render(
+    <ThreadDetailsMerges environmentId={environmentId} cwd="/work/repo" threadId={threadId} />,
+  );
+  await expect.element(screen.getByText("Ship…")).toBeVisible();
+  await expect.element(screen.getByText("1")).toBeVisible();
+});
+
+it("opens a project queue without a live task and identifies dependent changes before removal", async () => {
+  const base = "1".repeat(40);
+  const revision = "2".repeat(40);
+  const fix = {
+    threadId: ThreadId.make("fix"),
+    title: "First fix",
+    base,
+    head: base,
+    revision,
+    count: 1,
+  };
+  releases({
+    releaseQueue: {
+      current: null,
+      history: [],
+      staged: [
+        fix,
+        {
+          ...fix,
+          threadId: ThreadId.make("next"),
+          title: "Next fix",
+          revision: "3".repeat(40),
+          dependencies: [revision],
+        },
+      ],
+    },
+  });
+  await using screen = await render(
+    <ReleaseQueueButton
+      environmentId={environmentId}
+      projectId={ProjectId.make("project")}
+      cwd="/work/repo"
+    />,
+  );
+  await screen.getByRole("button", { name: "Release queue" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByRole("checkbox", { name: "First fix" })).toBeChecked();
+  await expect
+    .element(dialog.getByRole("button", { name: "Inspect files" }))
+    .not.toBeInTheDocument();
+  await expect.element(dialog.getByRole("button", { name: "Unstage" }).first()).toBeDisabled();
+  await expect.element(dialog.getByText("↳ First fix")).toBeVisible();
+});
+
+it("opens the active thread from workspace context and selects only its attached feature and prerequisites", async ({
+  onTestFinished,
+}) => {
+  const threadId = ThreadId.make("clock");
+  const project = {
+    environmentId,
+    id: ProjectId.make("app"),
+    title: "Client",
+    workspaceRoot: "/repo",
+    scripts: [],
+    defaultModelSelection: null,
+    createdAt: hoursAgo(5),
+    updatedAt: hoursAgo(1),
+  };
+  const api = { ...project, id: ProjectId.make("api"), title: "API", workspaceRoot: "/api" };
+  const worktreePath = "/work/client";
+  const revision = "1".repeat(40);
+  const dependency = "2".repeat(40);
+  const fix = { threadId, revision, title: "Clock", base: revision, head: revision, count: 1 };
+  const queue = { current: null, history: [], staged: [fix] };
+  releases({ releaseQueue: queue });
+  const seed = { skipInitialRun: true };
+  const registry = AtomRegistry.make({
+    defaultIdleTTL: 60000,
+    initialValues: [
+      [environmentProjects.projectsAtom, [project, api], seed],
+      [environmentSummaries.identitiesAtom, [{ environmentId, label: "Home" }], seed],
+      [
+        environmentSession.sessionStateAtom(environmentId),
+        AsyncResult.success({
+          authenticated: true,
+          permissions: [AuthSourceControlWriteScope, AuthFilesystemReadScope],
+        }),
+        seed,
+      ],
+      [
+        environmentThreadShells.threadShellAtom({ environmentId, threadId }),
+        {
+          id: threadId,
+          projectId: project.id,
+          worktreePath,
+          environmentId,
+          title: "Clock",
+          source: { activeRunId: null, latestRunId: null },
+        },
+        seed,
+      ],
+      [
+        filesystemEnvironment.taskFolder({ environmentId, input: { threadId, worktreePath } }),
+        AsyncResult.success({
+          attachments: [
+            {
+              projectId: api.id,
+              threadWorktreePath: worktreePath,
+              worktreePath: "/work/api",
+              name: "API",
+              repositoryPath: api.workspaceRoot,
+            },
+          ],
+        }),
+        seed,
+      ],
+    ],
+  });
+  onTestFinished(() => registry.dispose());
+  state.fetch.mockResolvedValueOnce({
+    _tag: "Success",
+    value: {
+      releaseQueue: {
+        ...queue,
+        staged: [
+          { ...fix, threadId: "base", title: "Schema", revision: dependency },
+          { ...fix, title: "API endpoint", dependencies: [dependency] },
+          { ...fix, threadId: "other", title: "Unrelated", revision: "3".repeat(40) },
+        ],
+      },
+    },
+  });
+  await using screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <WorkspaceContext
+        project={project}
+        threadId={threadId}
+        machine="Home"
+        cwd={worktreePath}
+        branch="clock"
+        status={null}
+        context={null}
+        onDetails={vi.fn()}
+        onDiff={vi.fn()}
+      />
+    </RegistryContext.Provider>,
+  );
+  await screen.getByRole("button", { name: "Release queue" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByRole("button", { name: "Inspect files" })).toBeVisible();
+  expect(state.fetch).not.toHaveBeenCalled();
+  await dialog.getByRole("button", { name: "Only this feature" }).click();
+  await expect.element(dialog.getByRole("checkbox", { name: "API endpoint" })).toBeChecked();
+  await expect.element(dialog.getByRole("checkbox", { name: "Schema" })).toBeChecked();
+  await expect.element(dialog.getByRole("checkbox", { name: "Unrelated" })).not.toBeChecked();
+  expect(state.fetch).toHaveBeenCalledOnce();
+  await dialog.getByRole("button", { name: "Remove" }).click();
+  await expect
+    .element(dialog.getByRole("checkbox", { name: "API endpoint" }))
+    .not.toBeInTheDocument();
+  await expect.element(dialog.getByRole("checkbox", { name: "Clock" })).toBeChecked();
 });

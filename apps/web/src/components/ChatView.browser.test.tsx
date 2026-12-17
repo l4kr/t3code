@@ -1,5 +1,11 @@
+import appCss from "~/index.css?inline";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { draftSendState } from "./chat/chatViewSend";
+import {
+  scopeProjectRef,
+  scopeThreadRef,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   ThreadId,
@@ -481,6 +487,66 @@ it("a draft opened with a pull request chip starts with the caret after the chip
   // Typed text belongs after the chip; before it, `/` touches the chip's link and reads as a path.
   await vi.waitFor(() => expect(editor.element().textContent?.trimEnd().endsWith("/")).toBe(true));
 });
+
+it.each(["open", "back"])(
+  "does not jump away when I revisit a thread during a pending send and back (%s)",
+  async (how) => {
+    const thread = threadWithHistory(`late-reply-${how}`, 1);
+    const other = threadWithHistory(`manual-selection-${how}`, 1);
+    const origin = threadWithHistory(`return-destination-${how}`, 1);
+    using _environment = installFakeEnvironment([thread, other, origin], { acceptCommands: true });
+    const held = Promise.withResolvers<void>();
+    const calls = vi.fn();
+    using _send = answerRpc(
+      ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+      (command: { type: string }) => {
+        if (command.type !== "message.dispatch") return Effect.succeed({ sequence: 1 });
+        calls();
+        return Effect.promise(() => held.promise).pipe(Effect.as({ sequence: 2 }));
+      },
+    );
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const path = `/${ENVIRONMENT_ID}/${thread.id}`;
+    const target = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+    const router = getRouter(createMemoryHistory({ initialEntries: [path] }));
+    await router.load();
+    await router.navigate({
+      to: path,
+      state: { intervention: { target, returnTo: scopeThreadRef(ENVIRONMENT_ID, origin.id) } },
+    });
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+    const editor = page.getByTestId("composer-editor");
+    await editor.click();
+    await insertText("Start this");
+    const button = page.getByRole("button", { name: "Send & back" });
+    await expect.element(button).toBeVisible();
+    act(() => {
+      const node = button.element() as HTMLButtonElement;
+      node.click();
+      node.click();
+    });
+    await vi.waitFor(() => expect(calls).toHaveBeenCalledOnce());
+    await router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
+    await expect.element(page.getByText(`Answer 0 for ${other.id}.`)).toBeVisible();
+    await editor.click();
+    await insertText("Other draft");
+    if (how === "back") router.history.back();
+    else await router.navigate({ to: path });
+    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+    await editor.click();
+    await insertText("Keep working here");
+    held.resolve();
+    await vi.waitFor(() => expect(draftSendState(target).sendInFlight.current).toBe(false));
+    expect(calls).toHaveBeenCalledOnce();
+    expect(router.history.location.pathname).toBe(path);
+    expect(readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, other.id))).toBe("Other draft");
+    await expect.element(editor).toHaveTextContent("Keep working here");
+  },
+);
 
 it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {
   const thread = threadWithHistory("rejected-send", 1);
@@ -1112,4 +1178,35 @@ it("a sent message keeps its prompt in the saved draft until its file finishes u
   window.dispatchEvent(new Event("beforeunload"));
   await useComposerDraftStore.persist.rehydrate();
   expect(readComposerDraftPrompt(threadRef)).toContain("Summarise the slowest steps");
+});
+
+it("opens files over the current draft and returns to a single tool row", async () => {
+  await page.viewport(1920, 1080);
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  using _styles = { [Symbol.dispose]: () => style.remove() };
+  const thread = threadWithHistory("tool-shelf", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByTestId("composer-editor");
+  await editor.click();
+  await insertText("Still working");
+  const tools = page.getByRole("group", { name: "Workspace tools" });
+  await expect.element(tools.getByRole("button", { name: "Terminal" })).toBeVisible();
+  const before = editor.element().getBoundingClientRect().toJSON();
+  await tools.getByRole("button", { name: "Files" }).click();
+  await expect.element(page.getByRole("dialog", { name: "Workspace panel" })).toBeVisible();
+  expect(editor.element().getBoundingClientRect().toJSON()).toEqual(before);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(tools).toBeVisible();
+  expect(editor.element().textContent).toContain("Still working");
 });

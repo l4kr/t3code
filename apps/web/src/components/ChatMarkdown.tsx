@@ -4,6 +4,7 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { clientHostEnvironmentAtom } from "../state/clientHostEnvironment";
 import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/fileLinks";
 import {
+  parseMarkdownFileLink,
   isMarkdownFileLinkLabel,
   isWindowsDrivePathHref,
   shouldRenderMarkdownImageAsFileLink,
@@ -279,6 +280,7 @@ interface ChatMarkdownProps {
   className?: string;
   lineBreaks?: boolean;
   parseRawHtml?: boolean;
+  onReferencePath?: ((path: string) => void) | undefined;
   onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
   onRunShellCommand?: ((command: string) => void) | undefined;
   imageBaseDir?: string | undefined;
@@ -636,6 +638,7 @@ function useChatMarkdownState(
     workspaceMutationId,
     onImageExpand,
     renderContextReference,
+    onReferencePath,
     headingLevelOffset = 0,
     sourceControlMedia = false,
     sourceControlMediaRepository,
@@ -1222,6 +1225,7 @@ function useChatMarkdownState(
     sourceControlMedia,
     sourceControlMediaRepository,
     renderContextReference,
+    onReferencePath,
     headingLevelOffset,
     homeDirectory,
     imageBaseDir,
@@ -1487,9 +1491,27 @@ const CHAT_MARKDOWN_COMPONENTS = {
       updateThreadPullRequestLink,
       fileLinkChip,
       renderContextReference,
+      onReferencePath,
       windowsDrivePaths,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
+    if (onReferencePath && href && !href.startsWith("#") && !/^(?:https?:|mailto:)/iu.test(href)) {
+      const destination = parseMarkdownFileLink(href);
+      if (!destination || /^(?:[a-z][a-z0-9+.-]*:|[\\/])/iu.test(href))
+        return <span>{children}</span>;
+      return (
+        <a
+          href={href}
+          onClick={(event) => {
+            event.preventDefault();
+            onReferencePath(destination.path);
+          }}
+          onAuxClick={(event) => event.preventDefault()}
+        >
+          <MarkdownLinkContext value>{children}</MarkdownLinkContext>
+        </a>
+      );
+    }
     const citation = href ? parseAssistantCitationHref(href) : null;
     const before = node?.position?.start.offset;
     const after = node?.position?.end.offset;

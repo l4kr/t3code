@@ -676,8 +676,8 @@ export function resolveTerminalWorktreePath(input: {
   summary: { readonly worktreePath: string | null } | null;
   threadWorktreePath: string | null;
 }): string | null {
-  if (input.launchContext !== null) return input.launchContext.worktreePath;
   if (input.summary !== null) return input.summary.worktreePath;
+  if (input.launchContext !== null) return input.launchContext.worktreePath;
   return input.threadWorktreePath;
 }
 

@@ -1,10 +1,21 @@
-import type { BrowserSearchEngine } from "@t3tools/contracts";
+import type { BrowserSearchEngine, PreviewSessionSnapshot } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { isLocalLoopbackHost, isWildcardHost, normalizeHostname } from "./hostClassification.ts";
 
 const TAB_ID_PREFIX = "tab_";
 let nextPreviewTabSequence = 0;
+
+export function resolvePreviewTab<T extends Pick<PreviewSessionSnapshot, "tabId" | "updatedAt">>(
+  tabs: ReadonlyArray<T>,
+  selectedTabId: string | null,
+) {
+  if (selectedTabId !== null) return tabs.find((entry) => entry.tabId === selectedTabId) ?? null;
+  return tabs.reduce<T | null>(
+    (latest, tab) => (latest === null || tab.updatedAt > latest.updatedAt ? tab : latest),
+    null,
+  );
+}
 
 export function previewPdfAssetUrl(rawUrl: string, httpBaseUrl: string | null): string | null {
   if (httpBaseUrl === null) return null;

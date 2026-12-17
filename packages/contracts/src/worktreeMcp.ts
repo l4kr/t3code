@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { ThreadRepositoryAttachment } from "./workspaceFolders.ts";
 import { GitRefName, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 /** Uses the managed worktree folder; handoff detaches the provider, ending this turn and resuming there next run. */
@@ -76,6 +77,7 @@ export type WorktreeMcpHandoffResult = typeof WorktreeMcpHandoffResult.Type;
 
 export const WorktreeMcpStatusResult = Schema.Struct({
   attached: Schema.Boolean,
+  repositories: Schema.optional(Schema.Array(ThreadRepositoryAttachment)),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   branch: Schema.NullOr(GitRefName),
   projectWorkspaceRoot: TrimmedNonEmptyString,
@@ -101,3 +103,16 @@ export class WorktreeMcpFailure extends Schema.TaggedError<WorktreeMcpFailure>()
     message: Schema.String,
   },
 ) {}
+
+export const ThreadRepositoryRead = Schema.Struct({
+  attachmentId: TrimmedNonEmptyString,
+  path: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(1024))),
+});
+export type ThreadRepositoryRead = typeof ThreadRepositoryRead.Type;
+
+export const ThreadRepositoryContent = Schema.Struct({
+  baseline: TrimmedNonEmptyString,
+  content: Schema.String,
+  truncated: Schema.Boolean,
+});
+export type ThreadRepositoryContent = typeof ThreadRepositoryContent.Type;

@@ -83,6 +83,7 @@ import { WorkspaceFileVideoPreview } from "./WorkspaceFileVideoPreview";
 import { WorkspaceFileWebPreview } from "./WorkspaceFileWebPreview";
 import {
   basename,
+  defaultViewMode,
   fileHeaderSubtitle,
   fileRoutePathSegments,
   resolveWorkspaceFilePath,
@@ -220,18 +221,6 @@ function normalizeRouteLine(value: string | null): number | null {
   }
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
-}
-
-function defaultViewMode(path: string | null): FileViewMode {
-  return path !== null &&
-    (isWorkspaceBrowserPreviewPath(path) ||
-      isWorkspaceImagePreviewPath(path) ||
-      isVideoPreviewFile(path) ||
-      isAudioPreviewFile(path) ||
-      filePreviewKind({ name: path }) === "epub" ||
-      filePreviewDelimiter({ name: path }) !== null)
-    ? "preview"
-    : "source";
 }
 
 function FileContent(props: {
@@ -717,11 +706,9 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       isEpubFile ||
       filePreviewDelimiter({ name: relativePath }) !== null);
   const activeMode =
-    relativePath !== null && modeOverride?.path === relativePath
+    relativePath !== null && modeOverride?.path === previewKey
       ? modeOverride.mode
-      : targetLine !== null && filePreviewDelimiter({ name: relativePath ?? "" }) !== null
-        ? "source"
-        : defaultViewMode(relativePath);
+      : defaultViewMode(relativePath, targetLine);
   const resolvedActiveMode =
     isVideoFile || isAudioFile || isEpubFile ? "preview" : canPreview ? activeMode : "source";
   // Metadata is needed only to distinguish directories; file contents can load concurrently.
@@ -974,7 +961,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
               : gt({ context: "file view mode" })`Preview`,
             icon: filePreviewDelimiter({ name: relativePath }) ? "tablecells" : "eye",
             inline: true,
-            onPress: () => setModeOverride({ path: relativePath, mode: "preview" }),
+            onPress: () => setModeOverride({ path: previewKey, mode: "preview" }),
           } as const)
         : null,
       canToggleMode
@@ -983,7 +970,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             title: gt({ context: "file view mode, raw source text" })`Source`,
             icon: "doc.text",
             inline: true,
-            onPress: () => setModeOverride({ path: relativePath, mode: "source" }),
+            onPress: () => setModeOverride({ path: previewKey, mode: "source" }),
           } as const)
         : null,
       resolvedActiveMode === "source"

@@ -19,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as MachineQueue from "../activity/MachineQueue.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
@@ -74,6 +75,8 @@ export interface ProjectSetupScriptRunnerInput {
   readonly worktreePath: string;
   readonly trigger?: "setup" | "settle";
   readonly canWriteCommand?: Effect.Effect<boolean>;
+  readonly onReservationWait?: (state: "waiting" | "unknown" | null) => Effect.Effect<void>;
+  readonly onReservationDeferred?: (state: "waiting" | "unknown") => Effect.Effect<void>;
   readonly project?: {
     readonly id: ProjectId;
     readonly workspaceRoot: string;
@@ -91,11 +94,22 @@ export class ProjectSetupScriptOperationError extends Schema.TaggedError<Project
     projectId: Schema.optional(Schema.String),
     projectCwd: Schema.optional(Schema.String),
     worktreePath: Schema.String,
-    operation: Schema.Literals(["readThread", "resolveProject", "readSettings", "openTerminal"]),
+    operation: Schema.Literals([
+      "readThread",
+      "resolveProject",
+      "readSettings",
+      "openTerminal",
+      "reservation",
+      "unknownReservation",
+    ]),
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
+    if (this.operation === "unknownReservation")
+      return "Machine reservation status unknown. Check the machine queue and retry the script.";
+    if (this.operation === "reservation")
+      return "Check the machine reservation before running this project script.";
     return `Project setup script operation '${this.operation}' failed for thread '${this.threadId}' in '${this.worktreePath}'.`;
   }
 }
@@ -280,6 +294,7 @@ function wrapCommandForCompletion(
 
 /** @public */
 export const make = Effect.gen(function* () {
+  const queue = Option.getOrUndefined(yield* Effect.serviceOption(MachineQueue.MachineQueue));
   const projects = yield* ProjectService.ProjectService;
   const threads = yield* ProjectionStore.ProjectionStoreV2;
   const terminalManager = yield* TerminalManager.TerminalManager;
@@ -396,7 +411,14 @@ export const make = Effect.gen(function* () {
       const expectLineEditor = Effect.sync(() => {
         lineEditor = true;
       });
-      return { completion, unsubscribe, flushPartialLine, abandon, expectLineEditor };
+      return {
+        completion,
+        unsubscribe,
+        flushPartialLine,
+        abandon,
+        expectLineEditor,
+        ended: Deferred.await(done),
+      };
     },
   );
 
@@ -529,6 +551,68 @@ export const make = Effect.gen(function* () {
         status: "no-script",
       } as const;
     }
+
+    const admitted = queue?.blocked(ThreadId.make(input.threadId)).pipe(
+      Effect.map((blocked) => !blocked),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const waitForAdmission = Effect.fn("ProjectSetupScriptRunner.waitForAdmission")(function* (
+      initial: boolean | undefined,
+    ) {
+      if (initial || !admitted || !input.onReservationWait) return initial;
+      const notify = input.onReservationWait;
+      return yield* Effect.acquireUseRelease(
+        Effect.sync(() => queue?.registerWait(ThreadId.make(input.threadId))),
+        () =>
+          Effect.gen(function* () {
+            let allowed: boolean | undefined = initial;
+            let state: "waiting" | "unknown" | null = null;
+            do {
+              const next = allowed === undefined ? "unknown" : "waiting";
+              if (state !== next) {
+                state = next;
+                yield* notify(state);
+              }
+              yield* Effect.sleep("10 seconds");
+              if (input.canWriteCommand && !(yield* input.canWriteCommand))
+                return "revoked" as const;
+              allowed = yield* admitted;
+            } while (!allowed);
+            if (thread) {
+              const valid = yield* Effect.gen(function* () {
+                const current = yield* threads.getThreadShell(ThreadId.make(input.threadId));
+                if (
+                  !current ||
+                  current.deletedAt !== null ||
+                  current.archivedAt !== null ||
+                  current.projectId !== project.id ||
+                  current.worktreePath !== input.worktreePath ||
+                  (current.linkOrigin !== undefined && linkOriginIsFenced(current.linkOrigin))
+                )
+                  return false;
+                const owner = Option.getOrUndefined(yield* projects.getById(project.id));
+                if (!owner || owner.workspaceRoot !== project.workspaceRoot) return false;
+                const active = setupProjectScript(
+                  resolveProjectScripts(yield* serverSettings.getSettings, owner),
+                );
+                return active?.id === script.id && active.command === script.command;
+              }).pipe(Effect.orElseSucceed(() => false));
+              if (!valid) return "revoked" as const;
+            }
+            yield* notify(null);
+            return true;
+          }),
+        (release) => Effect.sync(() => release?.()),
+      );
+    });
+    const allowed = yield* waitForAdmission(admitted ? yield* admitted : true);
+    if (allowed === "revoked") return { status: "no-script" } as const;
+    if (!allowed)
+      return yield* new ProjectSetupScriptOperationError({
+        ...errorContext,
+        operation: allowed === undefined ? "unknownReservation" : "reservation",
+        cause: "Machine unavailable",
+      });
 
     // Earlier settle shells may still run foreground programs; do not type resumed settles into them.
     const terminalId =
@@ -663,13 +747,37 @@ export const make = Effect.gen(function* () {
                 ? `\x1b[200~ ${commandLine.replaceAll("\r", "\n")}\x1b[201~\r`
                 : projectScriptTerminalInput(commandLine),
           };
-          if (input.canWriteCommand === undefined) {
+          if (input.canWriteCommand === undefined && admitted === undefined) {
             yield* terminalManager.write(writeInput);
             return true;
           }
-          const written = yield* terminalManager.writeAuthorized(writeInput, input.canWriteCommand);
-          if (!written) yield* observed?.abandon(true) ?? Effect.void;
-          return written;
+          while (true) {
+            let allowed: boolean | undefined = true;
+            const written = yield* terminalManager.writeAuthorized(
+              writeInput,
+              Effect.gen(function* () {
+                if (admitted) {
+                  allowed = yield* admitted;
+                  if (!allowed) return false;
+                }
+                return input.canWriteCommand ? yield* input.canWriteCommand : true;
+              }),
+            );
+            if (written) return true;
+            if (!allowed) {
+              if (input.onReservationWait) {
+                const retry = waitForAdmission(allowed);
+                const ready = yield* observed
+                  ? retry.pipe(Effect.raceFirst(observed.ended.pipe(Effect.as(false))))
+                  : retry;
+                if (ready === true) continue;
+              } else if (input.onReservationDeferred) {
+                yield* input.onReservationDeferred(allowed === undefined ? "unknown" : "waiting");
+              }
+            }
+            yield* observed?.abandon(true) ?? Effect.void;
+            return false;
+          }
         }),
       ),
       Effect.catchCause((cause) =>
@@ -691,8 +799,8 @@ export const make = Effect.gen(function* () {
           Effect.ignore,
         ),
       ),
-      Effect.tap(({ exitCode }) => {
-        if (exitCode !== 0) return Effect.void;
+      Effect.tap(({ exitCode, skipped }) => {
+        if (exitCode !== 0 && !(trigger === "settle" && skipped)) return Effect.void;
         // Nothing closes a settle shell later, so a prompt hook still running (a git prompt)
         // must not fail an idle check and leave it holding the settled worktree.
         if (trigger === "settle") {

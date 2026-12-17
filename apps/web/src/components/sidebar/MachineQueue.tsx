@@ -5,11 +5,13 @@ import {
   type MachineActivity,
   type MachineQueueEntry,
   type MachineQueueSnapshot,
+  type MachineReservationChange,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { Gamepad2, ListOrdered, Minus, Plus, Smartphone } from "lucide-react";
+import { LockKeyhole, Gamepad2, ListOrdered, Minus, Plus, Smartphone } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { useEnvironments } from "~/state/environments";
@@ -18,6 +20,9 @@ import { formatEnvironmentQueryError } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
+import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
+import { useQuietThreadShell, useThreadShell } from "~/state/entities";
+import { Input } from "../ui/input";
 import { Button, InlineButton } from "../ui/button";
 
 function simulatorCount(activity: MachineActivity) {
@@ -33,11 +38,17 @@ export function QueueStatus({ activity }: { readonly activity: MachineActivity }
   const queue = activity.queue;
   const game = queue?.active.some((entry) => entry.kind === "game");
   const devices = simulatorCount(activity);
-  const waiting = queue?.waiting.length ?? 0;
-  if (!game && !devices && !waiting) return null;
+  const waiting = (queue?.waiting.length ?? 0) + (queue?.waitingRuns?.length ?? 0);
+  const hold = queue?.reservation ?? activity.knownReservation;
+  if (!game && !devices && !waiting && !hold && !activity.queueUnavailable) return null;
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-foreground tabular-nums">
-      {game ? (
+      {hold ? (
+        <LockKeyhole className="size-3.5 text-warning" role="img" aria-label={gt`Reserved`} />
+      ) : null}
+      {activity.queueUnavailable ? (
+        <span className="text-warning">{gt`Unknown`}</span>
+      ) : game ? (
         <Gamepad2 className="size-3.5 text-primary" role="img" aria-label={gt`Exclusive game`} />
       ) : devices > 0 ? (
         <span className="inline-flex items-center gap-0.5" aria-label={gt`Simulators`}>
@@ -60,7 +71,7 @@ function QueueOwner({
   entry,
   onClose,
 }: {
-  readonly entry: MachineQueueEntry;
+  readonly entry: Pick<MachineQueueEntry, "threadId" | "environmentId" | "title">;
   readonly onClose: () => void;
 }) {
   const router = useRouter();
@@ -81,6 +92,24 @@ function QueueOwner({
     >
       <span className="truncate">{title}</span>
     </InlineButton>
+  );
+}
+
+function WaitingRun({
+  threadId,
+  environmentId,
+  onClose,
+}: {
+  threadId: ThreadId;
+  environmentId: EnvironmentId;
+  onClose: () => void;
+}) {
+  const shell = useThreadShell(scopeThreadRef(environmentId, threadId));
+  return (
+    <QueueOwner
+      entry={{ threadId, environmentId, title: shell?.title ?? threadId }}
+      onClose={onClose}
+    />
   );
 }
 
@@ -134,7 +163,7 @@ export function MachineQueue({
   device,
   stopAll,
 }: {
-  readonly queue: MachineQueueSnapshot;
+  readonly queue: MachineQueueSnapshot | undefined;
   readonly activity: MachineActivity;
   readonly environmentId: EnvironmentId;
   readonly refresh: () => void;
@@ -145,21 +174,46 @@ export function MachineQueue({
   const gt = useGT();
   const m = useMessages();
   const canEdit = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const game = queue.active.some((entry) => entry.kind === "game");
+  const game = queue?.active.some((entry) => entry.kind === "game") ?? false;
   const simulators = simulatorCount(activity);
-  const queuedDeviceIds = new Set(queue.active.map((entry) => entry.deviceId));
+  const queuedDeviceIds = new Set(queue?.active.map((entry) => entry.deviceId));
   const unqueuedDevices = activity.devices.filter((entry) => !queuedDeviceIds.has(entry.id));
   const configure = useAtomCommand(machineActivityEnvironment.configureQueue, {
     reportFailure: false,
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const changeLimit = async (delta: number) => {
+  const target = useThreadRouteTarget();
+  const current =
+    target?.kind === "server" && target.threadRef.environmentId === environmentId
+      ? target.threadRef
+      : null;
+  const thread = useQuietThreadShell(current);
+  const [duration, setDuration] = useState("60");
+  const minutes = Number(duration);
+  const hold = queue?.reservation ?? activity.knownReservation;
+  const unreadable = activity.unreadableReservation;
+  const activeRunId = thread?.runtime?.activeRunId;
+  const busy =
+    hold &&
+    (queue?.active.some(
+      (entry) =>
+        (entry.environmentId !== hold.environmentId || entry.threadId !== hold.threadId) &&
+        (hold.scope === "machine" || entry.kind === "simulator"),
+    ) ||
+      unqueuedDevices.length > 0 ||
+      (hold.scope === "machine" &&
+        activity.threads?.some((worker) => worker.threadId !== hold.threadId)));
+  const disabled =
+    !canEdit || saving || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440;
+  const change = async (
+    input: { reservation: MachineReservationChange } | { simulatorLimit: number },
+  ) => {
     setSaving(true);
     setError(null);
     const result = await configure({
       environmentId,
-      input: { simulatorLimit: queue.simulatorLimit + delta },
+      input,
     });
     if (result._tag === "Failure") setError(formatEnvironmentQueryError(result.cause, m));
     else refresh();
@@ -171,57 +225,217 @@ export function MachineQueue({
         <h3 className="font-medium">
           <T>Machine queue</T>
         </h3>
-        <div className="flex items-center gap-1.5">
-          <span className="text-muted-foreground">
-            <T>Simulator limit</T>
-          </span>
-          <div className="flex items-center rounded-md border bg-background/50">
-            <Button
-              size="icon-micro"
-              variant="ghost"
-              aria-label={gt`Decrease simulator limit`}
-              disabled={!canEdit || saving || queue.simulatorLimit <= 0}
-              onClick={() => void changeLimit(-1)}
-            >
-              <Minus />
-            </Button>
-            <span className="min-w-4 text-center font-medium tabular-nums">
-              {queue.simulatorLimit}
+        {queue ? (
+          <div className="flex items-center gap-1.5">
+            <span className="text-muted-foreground">
+              <T>Simulator limit</T>
             </span>
-            <Button
-              size="icon-micro"
-              variant="ghost"
-              aria-label={gt`Increase simulator limit`}
-              disabled={!canEdit || saving || queue.simulatorLimit >= MAX_SIMULATORS}
-              onClick={() => void changeLimit(1)}
-            >
-              <Plus />
-            </Button>
+            <div className="flex items-center rounded-md border bg-background/50">
+              <Button
+                size="icon-micro"
+                variant="ghost"
+                aria-label={gt`Decrease simulator limit`}
+                disabled={!canEdit || saving || queue.simulatorLimit <= 0}
+                onClick={() => void change({ simulatorLimit: queue.simulatorLimit - 1 })}
+              >
+                <Minus />
+              </Button>
+              <span className="min-w-4 text-center font-medium tabular-nums">
+                {queue.simulatorLimit}
+              </span>
+              <Button
+                size="icon-micro"
+                variant="ghost"
+                aria-label={gt`Increase simulator limit`}
+                disabled={!canEdit || saving || queue.simulatorLimit >= MAX_SIMULATORS}
+                onClick={() => void change({ simulatorLimit: queue.simulatorLimit + 1 })}
+              >
+                <Plus />
+              </Button>
+            </div>
           </div>
+        ) : (
+          <span className="text-warning">
+            <T>Unknown</T>
+          </span>
+        )}
+      </div>
+      {queue ? (
+        <div className="grid grid-cols-2 gap-4 py-0.5">
+          <Capacity
+            icon={Gamepad2}
+            label={gt`Exclusive game`}
+            used={Number(game)}
+            limit={1}
+            blocked={simulators > 0}
+          />
+          <Capacity
+            icon={Smartphone}
+            label={gt`Simulators`}
+            used={simulators}
+            limit={queue.simulatorLimit}
+            blocked={game}
+          />
         </div>
-      </div>
-      <div className="grid grid-cols-2 gap-4 py-0.5">
-        <Capacity
-          icon={Gamepad2}
-          label={gt`Exclusive game`}
-          used={Number(game)}
-          limit={1}
-          blocked={simulators > 0}
-        />
-        <Capacity
-          icon={Smartphone}
-          label={gt`Simulators`}
-          used={simulators}
-          limit={queue.simulatorLimit}
-          blocked={game}
-        />
-      </div>
+      ) : null}
+      {unreadable && canEdit ? (
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={saving}
+          onClick={() =>
+            void change({ reservation: { action: "clearUnreadable", id: unreadable } })
+          }
+        >
+          <T>End reservation</T>
+        </Button>
+      ) : null}
+      {(queue?.supportsReservations || activity.knownReservation) && (canEdit || hold) ? (
+        <div className="flex flex-col gap-1.5 border-t pt-2">
+          {hold ? (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="max-w-full truncate font-medium">
+                {hold.title || gt`Personal use`}
+              </span>
+              <span className="text-muted-foreground">
+                {hold.scope === "machine" ? gt`Machine` : gt`Simulators`} ·{" "}
+                {hold.untilRunEnds
+                  ? gt`Until this run ends`
+                  : new Date(hold.expiresAt).toLocaleString(undefined, {
+                      weekday: "short",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+              </span>
+              {busy ? (
+                <span className="text-warning">
+                  <T>Waiting for active work</T>
+                </span>
+              ) : null}
+              {hold.scope === "machine" && queue && (!queue.waitingRuns || !activity.threads) ? (
+                <span className="text-muted-foreground">
+                  <T>Unknown</T>
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+          {queue?.waitingRuns?.length ? (
+            <div className="flex flex-col gap-1">
+              <span className="text-muted-foreground">
+                <T>Waiting</T>
+              </span>
+              {queue.waitingRuns.map((threadId) => (
+                <WaitingRun
+                  key={threadId}
+                  threadId={threadId}
+                  environmentId={environmentId}
+                  onClose={onClose}
+                />
+              ))}
+            </div>
+          ) : null}
+          {canEdit ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {hold?.untilRunEnds ? null : (
+                <label className="flex items-center gap-1">
+                  <div className="w-16">
+                    <Input
+                      size="compact"
+                      type="number"
+                      min={1}
+                      max={1440}
+                      step={1}
+                      aria-label={gt`Minutes`}
+                      value={duration}
+                      onChange={(event) => setDuration(event.target.value)}
+                    />
+                  </div>
+                  <T>Minutes</T>
+                </label>
+              )}
+              {hold ? (
+                <>
+                  {hold.untilRunEnds ? null : (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={disabled}
+                      onClick={() =>
+                        void change({ reservation: { action: "extend", id: hold.id, minutes } })
+                      }
+                    >
+                      <T>Extend</T>
+                    </Button>
+                  )}
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={saving}
+                    onClick={() => void change({ reservation: { action: "end", id: hold.id } })}
+                  >
+                    <T>End reservation</T>
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={disabled}
+                    onClick={() =>
+                      void change({
+                        reservation: { action: "reserve", scope: "machine", minutes },
+                      })
+                    }
+                  >
+                    <T>Reserve for me</T>
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={disabled}
+                    onClick={() =>
+                      void change({
+                        reservation: { action: "reserve", scope: "simulators", minutes },
+                      })
+                    }
+                  >
+                    <T>Hold simulators</T>
+                  </Button>
+                  {current && activeRunId ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={saving}
+                      onClick={() =>
+                        void change({
+                          reservation: {
+                            action: "reserveRun",
+                            scope: "machine",
+                            runId: activeRunId,
+                            threadId: current.threadId,
+                          },
+                        })
+                      }
+                    >
+                      <T>Reserve for this run</T>
+                    </Button>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : null}
+          <span className="text-2xs text-muted-foreground">
+            <T>Applies to new managed work. Existing jobs and external shells can still run.</T>
+          </span>
+        </div>
+      ) : null}
       {error && (
         <span role="alert" className="text-destructive">
           {error}
         </span>
       )}
-      {[queue.active, queue.waiting].map((entries, group) => {
+      {(queue ? [queue.active, queue.waiting] : []).map((entries, group) => {
         const waiting = group === 1;
         if (!entries.length && (waiting || !unqueuedDevices.length)) return null;
         const label = waiting ? gt`Waiting` : gt`Running`;

@@ -53,6 +53,7 @@ import {
   revertThreadCheckpoint,
   resumeThreadQueue,
   startThreadTurn,
+  steerWorker,
   stopThreadSession,
 } from "./commands.ts";
 
@@ -250,6 +251,31 @@ describe("V2 environment commands", () => {
           scopeId,
           checkpointId,
         },
+      ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("directs a worker without starting or queueing another turn", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      const runId = RunId.make("active-worker");
+      yield* steerWorker({
+        commandId: CommandId.make("worker-change"),
+        threadId: v2ThreadId,
+        runId,
+        text: "Use the spare machine for the next batch",
+        creationSource: "mobile",
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      expect(commands).toEqual([
+        expect.objectContaining({
+          threadId: v2ThreadId,
+          type: "message.dispatch",
+          deliveryIntent: "steer_only",
+          dispatchMode: { type: "steer_active", targetRunId: runId },
+          creationSource: "mobile",
+          text: "Use the spare machine for the next batch",
+        }),
       ]);
     }).pipe(Effect.provide(layerTestRandom)),
   );

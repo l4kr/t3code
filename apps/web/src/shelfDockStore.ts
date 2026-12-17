@@ -4,7 +4,8 @@ export const useShelfDockStore = create<{
   host: HTMLElement | null;
   height: number;
   button: HTMLElement | null;
-}>(() => ({ host: null, height: 0, button: null }));
+  reviewing: string | null;
+}>(() => ({ host: null, height: 0, button: null, reviewing: null }));
 
 export function attachShelfDockButtonHost(element: HTMLElement) {
   useShelfDockStore.setState({ button: element });
@@ -12,5 +13,15 @@ export function attachShelfDockButtonHost(element: HTMLElement) {
     if (useShelfDockStore.getState().button === element) {
       useShelfDockStore.setState({ button: null });
     }
+  };
+}
+
+export function attachReviewRow(row: HTMLElement | null) {
+  if (!row) return;
+  const reviewing = row.dataset.threadItem ?? null;
+  useShelfDockStore.setState({ reviewing });
+  return () => {
+    if (useShelfDockStore.getState().reviewing === reviewing)
+      useShelfDockStore.setState({ reviewing: null });
   };
 }

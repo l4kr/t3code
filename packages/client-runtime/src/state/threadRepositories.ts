@@ -6,6 +6,12 @@ import {
   type TaskFolder,
 } from "@t3tools/contracts";
 import type {
+  ProjectId,
+  EnvironmentId,
+  ServerSettings,
+  ThreadRepositoryAttachment,
+  ThreadRepositoryChange,
+  ProjectScript,
   CheckpointScopeId,
   OrchestrationV2Checkpoint,
   OrchestrationV2CheckpointFileTotals,
@@ -17,7 +23,14 @@ import type {
   WorkspaceFolder,
 } from "@t3tools/contracts";
 import { quoteGitPatchPath, unquoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
-import { fileBasename, isAbsolutePath } from "@t3tools/shared/path";
+import type { EnvironmentProject } from "./models.ts";
+import {
+  resolveProjectScripts,
+  projectScriptRuntimeEnv,
+  projectScriptTerminalInput,
+  setupProjectScript,
+} from "@t3tools/shared/projectScripts";
+import { fileBasename, isAbsolutePath, foldSearchText } from "@t3tools/shared/path";
 
 type ChangedFiles = OrchestrationV2Checkpoint["files"];
 
@@ -541,6 +554,7 @@ export function threadRepositorySections(input: {
   readonly pinned: ReadonlyArray<PinnedThreadRepository>;
   readonly threadCwd: string | null;
   readonly showAll: boolean;
+  readonly worktreePath?: string | null | undefined;
   readonly taskFolder?: Pick<TaskFolder, "repositories" | "root"> | null | undefined;
   /**
    * False for a thread that reaches no tracked repository: a project that tracks none, or a
@@ -562,6 +576,11 @@ export function threadRepositorySections(input: {
       add({ key: pin.repositoryPath, name: pin.name, cwd: pin.repositoryPath, origin: "pinned" });
     }
     for (const scope of input.changed) {
+      if (input.worktreePath) {
+        const relative = relativeFolderPath(input.worktreePath, scope.cwd);
+        if (relative === undefined || !isRelativePathInsideFolder(relative, input.worktreePath))
+          continue;
+      }
       add({ key: scope.repositoryPath, name: scope.name, cwd: scope.cwd, origin: "changed" });
     }
   }
@@ -842,4 +861,282 @@ export function reviewTurnDiffText(diff: Parameters<typeof turnDiffSections>[0])
     return patch.endsWith("\n") ? patch : `${patch}\n`;
   });
   return `${patches.join("")}${truncated ? "\n[truncated]" : ""}`;
+}
+
+export function attachmentPicker(
+  input: {
+    projects: ReadonlyArray<
+      Pick<
+        EnvironmentProject,
+        "id" | "environmentId" | "title" | "workspaceRoot" | "isScratch" | "archivedAt"
+      >
+    >;
+    environmentId: EnvironmentId;
+    projectId: ProjectId;
+    attachments: ReadonlyArray<ThreadRepositoryAttachment>;
+    selection: ProjectId | null;
+    query: string;
+    reason: string;
+  },
+  resolve: M = mSource,
+) {
+  const needle = foldSearchText(input.query.trim());
+  const choices = input.projects.filter(
+    (project) =>
+      project.environmentId === input.environmentId &&
+      project.id !== input.projectId &&
+      !project.isScratch &&
+      project.archivedAt == null &&
+      !input.attachments.some((entry) => entry.projectId === project.id) &&
+      foldSearchText(project.title + " " + project.workspaceRoot).includes(needle),
+  );
+  const selected = choices.find((project) => project.id === input.selection);
+  const reason = input.reason.trim();
+  const change = (action: "reference" | "edit"): ThreadRepositoryChange | null => {
+    if (
+      !selected ||
+      input.attachments.length >= TASK_FOLDER_DEFAULT_REPOSITORIES_MAX ||
+      reason.length > 320
+    )
+      return null;
+    return {
+      action,
+      projectId: selected.id,
+      reason:
+        reason ||
+        resolve(action === "edit" ? msg("Attached for editing") : msg("Attached for reference")),
+    };
+  };
+  return { choices, change };
+}
+
+export function presentThreadAttachment(
+  input: {
+    attachment: ThreadRepositoryAttachment;
+    worktreePath: string;
+    scripts: readonly ProjectScript[];
+    canRun: boolean;
+  },
+  resolve: M = mSource,
+) {
+  const { attachment: entry } = input;
+  const available = entry.available !== false && entry.threadWorktreePath === input.worktreePath;
+  const cwd = available ? entry.worktreePath : null;
+  const script = input.canRun && cwd ? setupProjectScript(input.scripts) : null;
+  const detach: ThreadRepositoryChange = {
+    action: "detach",
+    attachmentId: entry.attachmentId,
+    projectId: entry.projectId,
+  };
+  return {
+    cwd,
+    detach,
+    mode: entry.worktreePath ? resolve(msg("Worktree")) : resolve(msg("Reference only")),
+    lines: [
+      entry.attachedBy === "agent"
+        ? resolve(msg`Agent · ${{ reason: entry.reason }}`)
+        : entry.reason,
+      entry.repositoryPath,
+      ...(entry.worktreePath ? [entry.worktreePath] : []),
+      ...(entry.branch ? [resolve(msg`Created on ${{ branch: entry.branch }}`)] : []),
+      resolve(msg`Base ${{ revision: entry.baseline }}`),
+      ...(!available ? [resolve(msg("Checkout unavailable"))] : []),
+    ],
+    setup:
+      script && cwd
+        ? {
+            label: resolve(msg`Run ${{ name: script.name }}`),
+            command: script.command,
+            launch: {
+              cwd,
+              worktreePath: cwd,
+              env: projectScriptRuntimeEnv({
+                project: { cwd: entry.repositoryPath },
+                worktreePath: cwd,
+              }),
+              initialInput: projectScriptTerminalInput(script.command),
+              stopOnSettle: script.stopOnSettle ?? false,
+            },
+          }
+        : null,
+  };
+}
+
+export const initialAttachmentSelection = {
+  open: false,
+  expanded: null as string | null,
+  selection: null as ProjectId | null,
+  query: "",
+  reason: "",
+};
+export type AttachmentSetup = NonNullable<
+  ReturnType<typeof presentThreadAttachment>["setup"]
+>["launch"];
+type AttachmentRow =
+  | {
+      key: string;
+      type: "button";
+      title: string;
+      subtitle?: string;
+      disabled?: boolean;
+      selected?: boolean;
+      press: () => void;
+    }
+  | { key: string; type: "detail"; lines: string[] }
+  | {
+      key: string;
+      type: "field";
+      placeholder: string;
+      value: string;
+      change: (text: string) => void;
+    };
+
+export function threadAttachmentRows(
+  input: {
+    environmentId: EnvironmentId;
+    projectId: ProjectId;
+    worktreePath: string;
+    projects: readonly EnvironmentProject[];
+    settings: ServerSettings | undefined;
+    attachments: readonly ThreadRepositoryAttachment[];
+    draft: typeof initialAttachmentSelection;
+    change: (change: ThreadRepositoryChange) => void;
+    update: (draft: Partial<typeof initialAttachmentSelection>) => void;
+    refresh: () => void;
+    run: (launch: AttachmentSetup) => void;
+    openGit?: (section: ThreadRepositorySection) => void;
+    canChange: boolean;
+    canRun: boolean;
+  },
+  resolve: M = mSource,
+) {
+  const { draft, update, attachments, projects, environmentId, projectId, change } = input;
+  const rows: AttachmentRow[] = [];
+  for (const attachment of attachments) {
+    const { name, attachmentId: id } = attachment;
+    const expanded = draft.expanded === id;
+    const project = expanded
+      ? projects.find(
+          (p) =>
+            p.environmentId === environmentId && p.id === attachment.projectId && !p.archivedAt,
+        )
+      : undefined;
+    const detail = presentThreadAttachment(
+      {
+        attachment,
+        worktreePath: input.worktreePath,
+        canRun: input.canRun && input.canChange,
+        scripts:
+          project && input.settings
+            ? resolveProjectScripts(input.settings, project)
+            : (project?.scripts ?? []),
+      },
+      resolve,
+    );
+    rows.push({
+      key: id,
+      type: "button",
+      title: (expanded ? "▾ " : "▸ ") + name,
+      subtitle: detail.mode,
+      press: () => update({ expanded: expanded ? null : id }),
+    });
+    if (!expanded) continue;
+    rows.push({ key: id + "-details", type: "detail", lines: detail.lines });
+    const { setup, cwd } = detail;
+    const openGit = input.openGit;
+    if (cwd && openGit)
+      rows.push({
+        key: id + "-git",
+        type: "button",
+        title: resolve(msg("Git")),
+        subtitle: name,
+        press: () => openGit({ name, cwd, key: id, origin: "worktree" }),
+      });
+    if (setup) {
+      rows.push(
+        { key: id + "-command", type: "detail", lines: [setup.command] },
+        {
+          key: id + "-setup",
+          type: "button",
+          title: setup.label,
+          press: () => input.run(setup.launch),
+        },
+      );
+    }
+    if (input.canChange)
+      rows.push({
+        key: id + "-detach",
+        type: "button",
+        title: resolve(attachment.worktreePath ? msg("Detach and keep files") : msg("Detach")),
+        press: () => change(detail.detach),
+      });
+  }
+  if (input.canChange && attachments.length < TASK_FOLDER_DEFAULT_REPOSITORIES_MAX) {
+    if (draft.open) {
+      const picker = attachmentPicker(
+        { projects, environmentId, projectId, attachments, ...draft },
+        resolve,
+      );
+      rows.push({
+        key: "search",
+        type: "field",
+        value: draft.query,
+        placeholder: resolve(msg("Search projects")),
+        change: (query) => update({ query, selection: null }),
+      });
+      for (const project of picker.choices)
+        rows.push({
+          key: "add-" + project.id,
+          type: "button",
+          title: project.title,
+          subtitle: project.workspaceRoot,
+          selected: project.id === draft.selection,
+          press: () => update({ selection: project.id }),
+        });
+      if (!picker.choices.length)
+        rows.push({ key: "none", type: "detail", lines: [resolve(msg("No matching projects"))] });
+      rows.push({
+        key: "reason",
+        type: "field",
+        value: draft.reason,
+        placeholder: resolve(msg("Reason (optional)")),
+        change: (reason) => update({ reason }),
+      });
+      for (const mode of ["reference", "edit"] as const) {
+        const request = picker.change(mode);
+        rows.push({
+          key: mode,
+          type: "button",
+          title: resolve(mode === "edit" ? msg("Create isolated worktree") : msg("Reference only")),
+          disabled: !request,
+          press: () => {
+            if (request) change(request);
+          },
+        });
+      }
+      rows.push({
+        key: "cancel",
+        type: "button",
+        title: resolve(msg("Cancel")),
+        press: () => update(initialAttachmentSelection),
+      });
+    } else
+      rows.push({
+        key: "open",
+        type: "button",
+        title: resolve(msg("Attach repository…")),
+        press: () => {
+          input.refresh();
+          update({ open: true, expanded: null });
+        },
+      });
+  }
+  if (attachments.length)
+    rows.push({
+      key: "refresh",
+      type: "button",
+      title: resolve(msg("Refresh repositories")),
+      press: input.refresh,
+    });
+  return rows;
 }

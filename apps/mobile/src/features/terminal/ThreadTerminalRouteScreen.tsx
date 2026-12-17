@@ -10,6 +10,7 @@ import {
   sessionGrantsScope,
 } from "@t3tools/contracts";
 import {
+  resolveMobileTerminalFont,
   createTerminalPasteSession,
   hostPlatformFromOs,
   resolveModifiedTerminalInput,
@@ -105,6 +106,10 @@ function TerminalHeader(props: {
   readonly workspaceRoot: string;
   readonly onBack: () => void;
   readonly onCloseTerminal: () => void;
+  readonly profileLabel: string | null;
+  readonly onResetScale: () => void;
+  readonly customScale: boolean;
+  readonly onTakeControl: () => void;
   readonly onDecreaseFontSize: () => void;
   readonly onIncreaseFontSize: () => void;
   readonly onOpenNewTerminal: () => void;
@@ -150,6 +155,13 @@ function TerminalHeader(props: {
                 status: getTerminalStatusLabel(props.status, resolveMessage),
                 items: [
                   {
+                    id: "terminal-match-size",
+                    title: gt`Match terminal size to this window`,
+                    icon: "rectangle.expand.vertical",
+                    disabled: !props.canOperateTerminal,
+                    onPress: props.onTakeControl,
+                  },
+                  {
                     id: "text-size",
                     title: gt`Text size`,
                     icon: "textformat.size",
@@ -183,6 +195,18 @@ function TerminalHeader(props: {
                       },
                     ],
                   },
+                  ...(props.profileLabel
+                    ? [
+                        {
+                          id: "terminal-profile",
+                          title: gt`Shared terminal profile`,
+                          subtitle: props.profileLabel,
+                          icon: "textformat.size" as const,
+                          disabled: !props.customScale,
+                          onPress: props.onResetScale,
+                        },
+                      ]
+                    : []),
                   ...props.sessions.map((session) => ({
                     id: `terminal-session:${session.terminalId}`,
                     title: session.displayLabel,
@@ -457,10 +481,16 @@ function ThreadTerminal(props: {
     appearance,
     themeAppearance: appearanceScheme,
     themeId,
+    monoFontFamily,
     setTerminalFontSize,
     themeVariables,
   } = useAppearancePreferences();
-  const fontSize = appearance.terminalFontSize;
+  const profile = environment.presentation?.serverConfig?.settings.terminalAppearance;
+  const terminalFamily = resolveMobileTerminalFont(profile, Platform.OS, monoFontFamily);
+  const fontSize =
+    profile && !appearance.isTerminalFontSizeCustom
+      ? Math.min(MAX_TERMINAL_FONT_SIZE, profile.size)
+      : appearance.terminalFontSize;
   const terminalKey = `${selectedThread.environmentId}:${selectedThread.id}:${terminalId}`;
   const activeKnownSession =
     knownSessions?.find((session) => session.target.terminalId === terminalId) ?? null;
@@ -596,7 +626,11 @@ function ThreadTerminal(props: {
     [hostOs, selectedEnvironmentConnection?.environmentLabel],
   );
 
-  const terminalTheme = getMobileTerminalTheme(themeId, appearanceScheme);
+  const terminalTheme = getMobileTerminalTheme(
+    themeId,
+    appearanceScheme,
+    profile?.palette ?? "profile",
+  );
   const headerSubtitle = selectedThreadProject?.title ?? "";
   const terminalToolbarActions = useMemo<ReadonlyArray<TerminalToolbarAction>>(() => {
     const modifierActions: ReadonlyArray<TerminalToolbarAction> =
@@ -910,6 +944,14 @@ function ThreadTerminal(props: {
         workspaceRoot={selectedThreadProject.workspaceRoot}
         onBack={handleBack}
         onCloseTerminal={handleCloseTerminal}
+        profileLabel={
+          profile
+            ? [terminalFamily, Math.min(MAX_TERMINAL_FONT_SIZE, profile.size)].join(" · ")
+            : null
+        }
+        onResetScale={() => setTerminalFontSize(null)}
+        customScale={appearance.isTerminalFontSizeCustom}
+        onTakeControl={terminalSessionDriver.takeSizeControl}
         onDecreaseFontSize={handleDecreaseFontSize}
         onIncreaseFontSize={handleIncreaseFontSize}
         onOpenNewTerminal={handleOpenNewTerminal}
@@ -1008,6 +1050,7 @@ function ThreadTerminal(props: {
                   readOnly={!canOperateTerminal}
                   buffer={terminal.version === 0 ? null : terminal.buffer}
                   output={terminal.version === 0 ? null : terminal.output}
+                  fontFamily={terminalFamily}
                   fontSize={fontSize}
                   grid={terminal.grid}
                   isRunning={isRunning}

@@ -1,8 +1,18 @@
 import type * as NodeSqlite from "node:sqlite";
-import type { MachineQueueEntry, MachineQueueSnapshot } from "@t3tools/contracts";
+import type {
+  MachineQueueEntry,
+  MachineQueueSnapshot,
+  MachineReservation,
+  ThreadId,
+} from "@t3tools/contracts";
 
 export type QueueCommand =
-  | { action: "snapshot" }
+  | { action: "snapshot" | "diagnose" }
+  | { action: "clearUnreadable"; id: string }
+  | ({ action: "reserve" } & Omit<MachineReservation, "id">)
+  | { action: "extend" | "refresh"; id: string; expiresAt: number }
+  | { action: "end"; id: string }
+  | { action: "admit"; environmentId: string; threadId?: ThreadId | undefined; simulator?: boolean }
   | { action: "limit"; limit: number }
   | { action: "release"; owner: string; id?: string }
   | { action: "leave"; owner: string; id?: string }
@@ -10,6 +20,8 @@ export type QueueCommand =
   | {
       action: "acquire" | "join";
       id?: string;
+      manual?: boolean;
+      ancestors?: readonly ThreadId[];
       owner: string;
       request: Omit<MachineQueueEntry, "id" | "since">;
       booted: readonly string[];
@@ -23,8 +35,159 @@ interface Ticket {
 }
 
 export function transact(db: NodeSqlite.DatabaseSync, command: QueueCommand, now: number) {
-  db.exec("PRAGMA busy_timeout=1000; BEGIN IMMEDIATE");
+  db.exec(
+    command.action === "admit"
+      ? "PRAGMA busy_timeout=1000; BEGIN"
+      : "PRAGMA busy_timeout=1000; BEGIN IMMEDIATE",
+  );
   try {
+    if (command.action !== "admit") {
+      db.exec(
+        "CREATE TABLE IF NOT EXISTS reservation (id INTEGER PRIMARY KEY, state TEXT NOT NULL)",
+      );
+    }
+    const before =
+      command.action === "admit" &&
+      !db.prepare("SELECT 1 FROM sqlite_schema WHERE name='reservation'").get()
+        ? undefined
+        : db.prepare("SELECT state FROM reservation WHERE id=1").get()?.state;
+    let reservation: MachineReservation | undefined;
+    if (typeof before === "string") {
+      try {
+        reservation = JSON.parse(before);
+      } catch {
+        reservation = undefined;
+      }
+    }
+    const validId = (id: unknown) => typeof id === "string" && id.length > 0 && id === id.trim();
+    const unreadable =
+      before !== undefined &&
+      (!reservation ||
+        !Number.isSafeInteger(reservation.expiresAt) ||
+        !["machine", "simulators"].includes(reservation.scope) ||
+        !validId(reservation.id) ||
+        !validId(reservation.environmentId) ||
+        (reservation.title !== undefined && typeof reservation.title !== "string") ||
+        (reservation.untilRunEnds !== undefined && typeof reservation.untilRunEnds !== "boolean") ||
+        ((reservation.threadId !== undefined ||
+          reservation.runId !== undefined ||
+          reservation.untilRunEnds) &&
+          (!validId(reservation.threadId) || !validId(reservation.runId))));
+    if (command.action === "diagnose" || command.action === "clearUnreadable") {
+      const id =
+        unreadable && typeof before === "string"
+          ? process
+              .getBuiltinModule("node:crypto")
+              .createHash("sha256")
+              .update(before)
+              .digest("hex")
+          : null;
+      const blocked = command.action === "clearUnreadable" && (id === null || command.id !== id);
+      if (command.action === "clearUnreadable" && !blocked) {
+        db.exec(
+          "CREATE TABLE IF NOT EXISTS discarded_reservations (removed_at INTEGER NOT NULL, state TEXT NOT NULL)",
+        );
+        db.prepare(
+          "INSERT INTO discarded_reservations SELECT ?,state FROM reservation WHERE id=1",
+        ).run(now);
+        db.exec("DELETE FROM reservation WHERE id=1");
+      }
+      db.exec("COMMIT");
+      return {
+        snapshot: { simulatorLimit: 0, waiting: [], active: [] } as MachineQueueSnapshot,
+        id,
+        blocked,
+        position: null,
+      };
+    }
+    if (unreadable) throw new Error("Unreadable machine reservation");
+    if (reservation && reservation.expiresAt <= now) reservation = undefined;
+    const restricted = (
+      request: Pick<MachineQueueEntry, "environmentId" | "threadId">,
+      simulator: boolean,
+      ancestors?: readonly ThreadId[],
+    ) =>
+      reservation !== undefined &&
+      (simulator || reservation.scope === "machine") &&
+      (request.environmentId !== reservation.environmentId ||
+        (request.threadId !== reservation.threadId &&
+          (!reservation.threadId || !ancestors?.includes(reservation.threadId))));
+    const reservationResult = (blocked: boolean) => {
+      const snapshot: MachineQueueSnapshot = {
+        simulatorLimit: 0,
+        waiting: [],
+        active: [],
+        ...(reservation ? { reservation } : {}),
+      };
+      db.exec("COMMIT");
+      return {
+        snapshot,
+        blocked,
+        position: null,
+        id: null,
+      };
+    };
+    if (command.action === "admit")
+      return reservationResult(
+        command.threadId === undefined
+          ? reservation?.scope === "machine"
+          : restricted(
+              { threadId: command.threadId, environmentId: command.environmentId },
+              command.simulator === true,
+            ),
+      );
+    let blocked = false;
+    if (
+      command.action === "reserve" ||
+      command.action === "extend" ||
+      command.action === "refresh"
+    ) {
+      if (
+        !Number.isSafeInteger(command.expiresAt) ||
+        command.expiresAt <= now ||
+        command.expiresAt - now > 86_400_000
+      )
+        throw new RangeError("Invalid reservation expiry");
+      if (command.action === "reserve" && reservation === undefined) {
+        const { action: _action, ...data } = command;
+        reservation = {
+          ...data,
+          id: String(db.prepare("SELECT lower(hex(randomblob(16))) AS id").get()?.id),
+        };
+      } else if (
+        command.action === "refresh" &&
+        reservation?.untilRunEnds &&
+        reservation.id === command.id
+      ) {
+        reservation = {
+          ...reservation,
+          expiresAt: Math.max(reservation.expiresAt, command.expiresAt),
+        };
+      } else if (
+        command.action === "extend" &&
+        reservation?.id === command.id &&
+        !reservation.untilRunEnds
+      ) {
+        reservation = {
+          ...reservation,
+          expiresAt: Math.min(now + 86_400_000, reservation.expiresAt + (command.expiresAt - now)),
+        };
+      } else blocked = true;
+    } else if (command.action === "end") {
+      if (reservation?.id === command.id) reservation = undefined;
+      else blocked = true;
+    }
+    if (reservation === undefined && before !== undefined)
+      db.exec("DELETE FROM reservation WHERE id=1");
+    else if (reservation !== undefined && JSON.stringify(reservation) !== before)
+      db.prepare("INSERT OR REPLACE INTO reservation VALUES(1,?)").run(JSON.stringify(reservation));
+    if (
+      command.action === "reserve" ||
+      command.action === "end" ||
+      command.action === "refresh" ||
+      command.action === "extend"
+    )
+      return reservationResult(blocked);
     db.exec("CREATE TABLE IF NOT EXISTS queue (id INTEGER PRIMARY KEY, state TEXT NOT NULL)");
     const previous = db.prepare("SELECT state FROM queue WHERE id=1").get()?.state;
     const stored: { limit: number; tickets: Ticket[] } =
@@ -32,6 +195,16 @@ export function transact(db: NodeSqlite.DatabaseSync, command: QueueCommand, now
     const state = { limit: stored.limit, tickets: stored.tickets.filter((t) => t.expires > now) };
     const tickets = state.tickets;
     let current: Ticket | undefined;
+    const restrictedTicket = (ticket: Ticket) => {
+      const attempt =
+        ticket === current && (command.action === "acquire" || command.action === "join")
+          ? command
+          : undefined;
+      const simulator = ticket.entry.kind === "simulator";
+      return (
+        !(simulator && attempt?.manual) && restricted(ticket.entry, simulator, attempt?.ancestors)
+      );
+    };
     if (command.action === "limit") {
       if (!Number.isInteger(command.limit) || command.limit < 0 || command.limit > 16)
         throw new RangeError("Invalid simulator limit");
@@ -76,7 +249,7 @@ export function transact(db: NodeSqlite.DatabaseSync, command: QueueCommand, now
         current &&
         command.action === "acquire" &&
         !current.active &&
-        tickets.find((t) => !t.active && !held(t)) === current
+        tickets.find((t) => !t.active && !held(t) && !restrictedTicket(t)) === current
       ) {
         const used = new Set(command.booted);
         for (const t of running) if (t.entry.deviceId) used.add(t.entry.deviceId);
@@ -99,12 +272,17 @@ export function transact(db: NodeSqlite.DatabaseSync, command: QueueCommand, now
       db.prepare("INSERT OR REPLACE INTO queue VALUES(1,?)").run(serialized);
     const snapshot: MachineQueueSnapshot = {
       simulatorLimit: state.limit,
+      ...(reservation ? { reservation } : {}),
       active: state.tickets.filter((t) => t.active).map((t) => t.entry),
-      waiting: state.tickets.filter((t) => !t.active).map((t) => t.entry),
+      waiting: state.tickets
+        .filter((t) => !t.active)
+        .sort((a, b) => Number(restrictedTicket(a)) - Number(restrictedTicket(b)))
+        .map((t) => t.entry),
     };
     db.exec("COMMIT");
     return {
       snapshot,
+      blocked,
       id: current?.entry.id ?? null,
       position:
         current === undefined

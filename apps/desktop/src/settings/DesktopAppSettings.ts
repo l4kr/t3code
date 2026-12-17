@@ -39,6 +39,7 @@ export interface DesktopSettings {
   readonly linuxPasswordStore: LinuxPasswordStorePreference;
   readonly mainWindowBounds: DesktopWindowBounds | null;
   readonly mainWindowMaximized: boolean;
+  readonly popoutBounds?: DesktopWindowBounds;
   readonly runInBackground: boolean;
   readonly serverExposureMode: DesktopServerExposureMode;
   readonly tailscaleServeEnabled: boolean;
@@ -110,6 +111,7 @@ const DesktopSettingsDocument = Schema.Struct({
   localEnvironmentEnabled: optionalReadableKey(Schema.Boolean),
   linuxPasswordStore: optionalReadableKey(Schema.Unknown),
   mainWindowBounds: optionalReadableKey(Schema.NullOr(DesktopWindowBoundsDocument)),
+  popoutBounds: optionalReadableKey(DesktopWindowBoundsSchema),
   mainWindowMaximized: optionalReadableKey(Schema.Boolean),
   runInBackground: optionalReadableKey(Schema.Boolean),
   serverExposureMode: optionalReadableKey(DesktopServerExposureModeSchema),
@@ -170,6 +172,9 @@ export class DesktopAppSettings extends Context.Service<
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setLocalEnvironmentEnabled: (
       enabled: boolean,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setPopoutBounds: (
+      bounds: DesktopWindowBounds,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setMainWindowBounds: (
       bounds: DesktopWindowBounds,
@@ -247,6 +252,7 @@ function normalizeDesktopSettingsDocument(
     localEnvironmentEnabled: parsed.localEnvironmentEnabled !== false,
     linuxPasswordStore: normalizeLinuxPasswordStorePreference(parsed.linuxPasswordStore),
     mainWindowBounds,
+    ...(parsed.popoutBounds ? { popoutBounds: parsed.popoutBounds } : {}),
     mainWindowMaximized: mainWindowBounds !== null && parsed.mainWindowMaximized === true,
     runInBackground: parsed.runInBackground === true,
     serverExposureMode:
@@ -280,6 +286,7 @@ function toDesktopSettingsDocument(
   if (settings.mainWindowBounds !== null) {
     document.mainWindowBounds = settings.mainWindowBounds;
   }
+  if (settings.popoutBounds) document.popoutBounds = settings.popoutBounds;
   if (settings.mainWindowMaximized) {
     document.mainWindowMaximized = true;
   }
@@ -581,6 +588,9 @@ export const make = Effect.gen(function* () {
       );
       return yield* SynchronizedRef.setAndGet(settingsRef, settings);
     }).pipe(Effect.withSpan("desktop.settings.load")),
+    setPopoutBounds: Effect.fn("DesktopAppSettings.setPopoutBounds")((bounds) =>
+      persist((settings) => ({ ...settings, popoutBounds: bounds })),
+    ),
     setMainWindowBounds: Effect.fn("desktop.settings.setMainWindowBounds")(
       function* (bounds, isMaximized) {
         yield* Effect.annotateCurrentSpan({
@@ -670,6 +680,9 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
       return DesktopAppSettings.of({
         get: SynchronizedRef.get(settingsRef),
         load: SynchronizedRef.get(settingsRef),
+        setPopoutBounds: Effect.fn("DesktopAppSettings.setPopoutBounds")((bounds) =>
+          update((settings) => ({ ...settings, popoutBounds: bounds })),
+        ),
         setMainWindowBounds: Effect.fn("DesktopAppSettings.setMainWindowBounds")(
           function (bounds, isMaximized) {
             return update((settings) => setMainWindowBounds(settings, bounds, isMaximized));

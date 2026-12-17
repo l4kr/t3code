@@ -91,6 +91,8 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
+vi.mock("~/state/threads", () => ({}));
+
 vi.mock("~/state/projects", () => ({
   projectEnvironment: projectMocks,
 }));

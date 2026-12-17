@@ -7,6 +7,9 @@ import {
 } from "@t3tools/shared/fileLinks";
 import {
   isWorkspaceAudioPreviewPath,
+  isWorkspaceBrowserPreviewPath,
+  isWorkspaceImagePreviewPath,
+  filePreviewKind,
   isWorkspaceVideoPreviewPath,
 } from "@t3tools/shared/filePreview";
 
@@ -126,6 +129,25 @@ export function isSvgImagePreviewFile(path: string): boolean {
 
 export function isMarkdownPreviewFile(path: string): boolean {
   return /\.(?:md|mdx|markdown|mdown|mkd)$/i.test(path);
+}
+
+export function defaultViewMode(path: string | null, line: number | null): "preview" | "source" {
+  if (
+    path &&
+    line !== null &&
+    (filePreviewDelimiter({ name: path }) !== null || isMarkdownPreviewFile(path))
+  )
+    return "source";
+  return path !== null &&
+    (isMarkdownPreviewFile(path) ||
+      isWorkspaceBrowserPreviewPath(path) ||
+      isWorkspaceImagePreviewPath(path) ||
+      isVideoPreviewFile(path) ||
+      isAudioPreviewFile(path) ||
+      filePreviewKind({ name: path }) === "epub" ||
+      filePreviewDelimiter({ name: path }) !== null)
+    ? "preview"
+    : "source";
 }
 
 export function needsWorkspaceFileContents(input: {

@@ -8,6 +8,12 @@ A single l4code project can span multiple Git repositories so one thread can rea
 
 The project folder itself does not need to be a Git repository.
 
+## Bring another repository into one thread
+
+For a temporary collaboration, choose **Attach repository…** and select a project. **Reference only** lets the agent read a pinned revision. For changes, choose **Create isolated worktree**. Check the branch and base in **Attached repositories**. A running agent may need its next turn to see the new folder.
+
+Use **Detach and keep files** when the thread no longer needs the editable checkout. The changes stay in that worktree. Attaching or detaching here leaves the project configuration alone.
+
 ## Discovery and configuration
 
 l4code automatically discovers every Git repository inside the project folder—one level down, plus one level deeper inside non-repo folders (such as `src/` or `packages/`). Cloned or deleted repos update automatically; worktrees of other repos are ignored. View covered repos in **Settings → Projects → Repositories**.

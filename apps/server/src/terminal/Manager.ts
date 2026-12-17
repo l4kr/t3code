@@ -391,6 +391,7 @@ interface TerminalGrid {
 interface TerminalViewer {
   streams: number;
   grid: TerminalGrid | null;
+  controlsGrid?: boolean;
   answersQueries: boolean;
   /** Output streams that overflowed and have not resumed; such a viewer misses queries. */
   behindStreams: number;
@@ -1046,6 +1047,7 @@ function deriveSubprocessInspectResult(
   // `exec <command>` replaces the shell, leaving the command itself as the root.
   const rootIsCommand =
     platform !== "win32" &&
+    shellName !== "spawn-helper" &&
     shell !== null &&
     shellName !== null &&
     shellName !== normalizeChildCommandName(shell, platform) &&
@@ -2635,19 +2637,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return true;
   };
 
-  // The smallest attached viewer bounds each axis, so every viewer can draw the whole grid.
   const sharedViewerGrid = (sessionKey: string): TerminalGrid | null => {
-    let shared: TerminalGrid | null = null;
+    let candidate: TerminalViewer | undefined;
     for (const viewer of terminalViewers.get(sessionKey)?.values() ?? []) {
       if (!viewer.grid) continue;
-      shared = shared
-        ? {
-            cols: Math.min(shared.cols, viewer.grid.cols),
-            rows: Math.min(shared.rows, viewer.grid.rows),
-          }
-        : viewer.grid;
+      if (viewer.controlsGrid) return viewer.grid;
+      candidate ??= viewer;
     }
-    return shared;
+    if (!candidate) return null;
+    candidate.controlsGrid = true;
+    return candidate.grid;
   };
 
   /** Attached viewers own the size; a caller's own size only applies when none has reported one. */
@@ -4812,6 +4811,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const viewer =
       viewerId === undefined ? undefined : terminalViewers.get(sessionKey)?.get(viewerId);
     if (viewer) {
+      if (input.takeControl) {
+        for (const other of terminalViewers.get(sessionKey)?.values() ?? []) {
+          other.controlsGrid = other === viewer;
+        }
+      }
       viewer.grid = { cols: input.cols, rows: input.rows };
       return yield* applySharedGrid(input.threadId, input.terminalId);
     }

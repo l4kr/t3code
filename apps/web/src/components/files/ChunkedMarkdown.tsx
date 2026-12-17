@@ -228,6 +228,62 @@ function collectFragments(node: Nodes, fragments: PieceFragment[] = []): PieceFr
   return fragments;
 }
 
+function selectionPoint(root: HTMLElement, node: Node, offset: number) {
+  const element = node instanceof Element ? node : node.parentElement;
+  const row = element?.closest<HTMLElement>("[data-markdown-find-row]");
+  if (!row || !root.contains(row)) return null;
+  const prefix = root.ownerDocument.createRange();
+  prefix.selectNodeContents(row);
+  prefix.setEnd(node, offset);
+  return { row: Number(row.dataset.markdownFindRow), offset: prefix.toString().length };
+}
+
+type SelectionPoint = NonNullable<ReturnType<typeof selectionPoint>>;
+const savedSelections = createPositionMemory<{
+  start: SelectionPoint;
+  end: SelectionPoint;
+  text: string;
+} | null>(5);
+
+export function rememberMarkdownSelection(root: HTMLElement, key: string) {
+  const selection = root.ownerDocument.getSelection();
+  savedSelections.set(key, null);
+  if (!selection?.rangeCount || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  const start = selectionPoint(root, range.startContainer, range.startOffset);
+  const end = selectionPoint(root, range.endContainer, range.endOffset);
+  if (start && end) savedSelections.set(key, { start, end, text: range.toString() });
+}
+
+function restoreMarkdownSelection(root: HTMLElement, key: string) {
+  const saved = savedSelections.get(key);
+  if (!saved) return;
+  savedSelections.set(key, null);
+  const doc = root.ownerDocument;
+  const selection = doc.getSelection();
+  if (!selection?.isCollapsed) return;
+  const locate = ({ row, offset }: SelectionPoint) => {
+    const target = root.querySelector(`[data-markdown-find-row="${row}"]`);
+    if (!target) return null;
+    const walker = doc.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const length = node.textContent?.length ?? 0;
+      if (offset <= length) return { node, offset };
+      offset -= length;
+    }
+    return null;
+  };
+  const start = locate(saved.start);
+  const end = locate(saved.end);
+  if (!start || !end) return;
+  const range = doc.createRange();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  if (range.toString() !== saved.text) return;
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
 const savedPositions = createPositionMemory<{
   readonly index: number;
   readonly viewOffset: number;
@@ -515,6 +571,9 @@ export function ChunkedMarkdown(props: {
         // The panel keeps this mounted across threads; the initial index only applies on mount.
         key={positionKey}
         ref={listRef}
+        onLoad={() => {
+          if (containerRef.current) restoreMarkdownSelection(containerRef.current, positionKey);
+        }}
         data={items}
         {...(saved && {
           initialScrollIndex: {

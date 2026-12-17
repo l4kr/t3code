@@ -85,7 +85,7 @@ const picksMachine = (item: LinkRequestItem) =>
 export function LinkRequestCard(props: {
   readonly environmentId: EnvironmentId;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
-  readonly iconColor: ColorValue;
+  readonly iconColor?: ColorValue | undefined;
 }) {
   const m = useMessages();
   const { item, visibility } = props.projectedItem;
@@ -104,7 +104,14 @@ export function LinkRequestCard(props: {
           : "minus";
   return (
     <View className="mb-3 min-h-9 flex-row items-center gap-2 px-1">
-      <SymbolView name={icon} size={13} tintColor={props.iconColor} type="monochrome" />
+      <SymbolView
+        name={icon}
+        size={13}
+        {...(props.iconColor
+          ? { tintColor: props.iconColor }
+          : { tintColorClassName: "accent-icon-subtle" })}
+        type="monochrome"
+      />
       <Text className="flex-1 font-sans text-sm text-foreground-muted" numberOfLines={2}>
         {display.label}
       </Text>

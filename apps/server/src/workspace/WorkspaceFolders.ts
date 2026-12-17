@@ -3,6 +3,7 @@ import {
   type ProjectId,
   type ProjectTrackedFolder,
   type TaskFolder,
+  type ThreadId,
   type WorkspaceFolder,
   WorkspaceFoldersError,
   type WorkspaceListFoldersInput,
@@ -37,12 +38,19 @@ export interface ThreadFolder {
   readonly isGitRepository: boolean;
   /** The folder `path` is a checkout of. Absent when `path` is that folder. */
   readonly repositoryPath?: string;
+  readonly attachmentId?: string;
+  readonly attachmentBaseline?: string;
 }
 
 export interface ThreadWorkspace {
   readonly folders: ReadonlyArray<ThreadFolder>;
   /** Paths of the folders outside the thread's cwd, which an agent needs granted to reach. */
   readonly extraRoots: ReadonlyArray<string>;
+  readonly references?: ReadonlyArray<{
+    readonly name: string;
+    readonly attachmentId: string;
+    readonly baseline: string;
+  }>;
 }
 
 const EMPTY_WORKSPACE: ThreadWorkspace = { folders: [], extraRoots: [] };
@@ -57,6 +65,7 @@ export class WorkspaceFolders extends Context.Service<
      * worktrees; one in a single worktree reaches none, since the project's checkouts are shared.
      */
     readonly forThread: (input: {
+      readonly threadId?: ThreadId;
       readonly projectId: ProjectId;
       readonly worktreePath: string | null;
     }) => Effect.Effect<ThreadWorkspace, WorkspaceFoldersError>;
@@ -607,9 +616,63 @@ const make = Effect.gen(function* () {
             (cause) => new WorkspaceFoldersError({ operation: "list", detail: cause.detail }),
           ),
         );
-      return taskFolder === null
-        ? EMPTY_WORKSPACE
-        : yield* forTaskFolder(input.worktreePath, taskFolder);
+      const workspace =
+        taskFolder === null
+          ? EMPTY_WORKSPACE
+          : yield* forTaskFolder(input.worktreePath, taskFolder);
+      if (!input.threadId) return workspace;
+      const attachments = yield* taskFolders
+        .threadRepositories(input.threadId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new WorkspaceFoldersError({ operation: "list", detail: cause.detail }),
+          ),
+        );
+      if (!attachments.length) return workspace;
+      const folders: ThreadFolder[] = [...workspace.folders];
+      const extraRoots = [...workspace.extraRoots];
+      const references = [];
+      const registeredProjects = yield* projects
+        .listShells({ projectIds: attachments.map((entry) => entry.projectId) })
+        .pipe(Effect.orElseSucceed(() => []));
+      for (const entry of attachments) {
+        if (entry.threadWorktreePath !== input.worktreePath) continue;
+        const { worktreePath, repositoryPath, name, attachmentId, baseline } = entry;
+        const registeredProject = registeredProjects.find(
+          (item) => item.id === entry.projectId && item.archivedAt == null,
+        );
+        if (
+          !registeredProject ||
+          (yield* fileSystem
+            .realPath(registeredProject.workspaceRoot)
+            .pipe(Effect.orElseSucceed(() => null))) !== repositoryPath
+        )
+          continue;
+        if (worktreePath === null) {
+          references.push({ name, attachmentId, baseline });
+          continue;
+        }
+        if (
+          (yield* fileSystem.realPath(worktreePath).pipe(Effect.orElseSucceed(() => null))) !==
+          worktreePath
+        )
+          continue;
+        const registered = yield* git
+          .listWorktreePaths(repositoryPath)
+          .pipe(Effect.orElseSucceed((): string[] => []));
+        if (!registered.includes(worktreePath) || !(yield* exists(path.join(worktreePath, ".git"))))
+          continue;
+        folders.push({
+          name,
+          path: worktreePath,
+          isGitRepository: true,
+          repositoryPath,
+          attachmentId,
+          attachmentBaseline: baseline,
+        });
+        extraRoots.push(worktreePath);
+      }
+      return { folders, extraRoots, ...(references.length ? { references } : {}) };
     }
     const project = yield* readProject(input.projectId);
     const tracked = yield* foldersOf(project);

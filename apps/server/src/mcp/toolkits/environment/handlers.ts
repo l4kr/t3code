@@ -323,6 +323,67 @@ const slotCaller = (
 const gameFailure = (error: { readonly message: string }) =>
   new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message });
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
+  t3_machine_reservation: McpToolAccess.writesEnvironment((input, check) =>
+    Effect.gen(function* () {
+      const queue = yield* MachineQueue.MachineQueue;
+      if (input.action === "status")
+        return {
+          reservation: (yield* queue.reservation.pipe(Effect.mapError(gameFailure))) ?? null,
+        };
+      const { scope, caller } = yield* check;
+      const change =
+        input.action === "end" && input.id
+          ? { action: input.action, id: input.id }
+          : input.action === "extend" && input.id && input.minutes
+            ? { action: input.action, id: input.id, minutes: input.minutes }
+            : input.action === "reserve" &&
+                input.scope &&
+                input.forThisRun &&
+                caller?.activeRunId &&
+                !scope.client &&
+                !input.minutes
+              ? {
+                  action: "reserveRun" as const,
+                  scope: input.scope,
+                  threadId: caller.id,
+                  runId: caller.activeRunId,
+                }
+              : input.action === "reserve" &&
+                  input.scope &&
+                  input.minutes &&
+                  (!input.forThisRun || (caller && !scope.client))
+                ? {
+                    action: input.action,
+                    scope: input.scope,
+                    minutes: input.minutes,
+                    ...(input.forThisRun && caller ? { threadId: caller.id } : {}),
+                  }
+                : undefined;
+      if (!change)
+        return yield* gameFailure({
+          message:
+            "Reserve requires a scope and minutes, extend requires an id and minutes, end requires an id. A run reservation requires a local calling thread.",
+        });
+      if (change.action === "end" || change.action === "extend") {
+        if (!caller?.activeRunId || !scope.thread || scope.client)
+          return yield* gameFailure({
+            message: "Only the owning task on this host may change this reservation.",
+          });
+        const reservation = yield* queue
+          .controlReservation(change, {
+            environmentId: scope.environmentId,
+            threadId: caller.id,
+            runId: caller.activeRunId,
+          })
+          .pipe(Effect.mapError(gameFailure));
+        return { reservation: reservation ?? null };
+      }
+      const reservation = yield* queue
+        .configureReservation(change)
+        .pipe(Effect.mapError(gameFailure));
+      return { reservation: reservation ?? null };
+    }),
+  ),
   t3_game_slot: McpToolAccess.afterForwarding(
     McpToolAccess.writes(
       (input) =>

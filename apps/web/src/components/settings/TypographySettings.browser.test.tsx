@@ -75,6 +75,23 @@ async function dispatchEscape(input: { element(): Element }) {
 }
 
 describe("TypographySection", () => {
+  it("retains a terminal profile draft while disconnected without changing the saved settings", async () => {
+    using _storage = setup(null);
+    const previous = state.settings;
+    {
+      await using screen = await render(<TypographySection />);
+      await screen
+        .getByRole("textbox", { name: "Terminal font", exact: true })
+        .fill("Monospace draft");
+      await expect.element(screen.getByRole("button", { name: "Sync profile" })).toBeDisabled();
+    }
+    await using screen = await render(<TypographySection />);
+    await expect
+      .element(screen.getByRole("textbox", { name: "Terminal font", exact: true }))
+      .toHaveValue("Monospace draft");
+    await screen.getByRole("button", { name: "Discard draft" }).click();
+    expect(state.settings).toBe(previous);
+  });
   it("trims whitespace from font family input before saving", async () => {
     using _storage = setup(null);
     await using screen = await render(<TypographySection />);

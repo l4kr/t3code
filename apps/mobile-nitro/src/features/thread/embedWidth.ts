@@ -33,7 +33,7 @@ export function useScreenSize(): { readonly width: number; readonly height: numb
  * Horizontal insets for the thread timeline and composer: clears asymmetric safe areas (sidebar
  * and Duo vertical rail) and centers the reading column when wider than the max content width.
  */
-export function useThreadContentInsets(): {
+export function useThreadContentInsets(railWidth = 0): {
   readonly left: number;
   readonly right: number;
   readonly contentWidth: number;
@@ -44,7 +44,7 @@ export function useThreadContentInsets(): {
   return computeThreadContentInsets({
     width,
     safeLeft: insets.left,
-    safeRight: insets.right,
+    safeRight: insets.right + railWidth,
     splitExpanded,
     isAndroid: Platform.OS === "android",
   });
@@ -54,7 +54,7 @@ export function useThreadContentInsets(): {
  * The width a full-width timeline embed draws at. Web pages size themselves from it, so it is
  * known before layout rather than measured.
  */
-export function useTimelineEmbedWidth(): number {
-  const { contentWidth } = useThreadContentInsets();
+export function useTimelineEmbedWidth(railWidth = 0): number {
+  const { contentWidth } = useThreadContentInsets(railWidth);
   return Math.max(0, Math.floor(contentWidth - 2 * TIMELINE_GUTTER));
 }

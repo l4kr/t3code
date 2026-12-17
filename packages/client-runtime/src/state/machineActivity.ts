@@ -1,6 +1,11 @@
+import * as DateTime from "effect/DateTime";
+import { msg, type M } from "gt-i18n";
+import { formatBytes } from "@t3tools/shared/formatBytes";
 import {
   type EnvironmentId,
   type MachineActivity,
+  type MachineQueueSnapshot,
+  type MachineReservationChange,
   type MachineActivityDemandLevel,
   type MachineActivityPressure,
   type MachineActivityProcess,
@@ -103,6 +108,60 @@ export function processSummary(
   return processes
     .map((process) => (process.count > 1 ? `${process.name} ×${process.count}` : process.name))
     .join(", ");
+}
+
+export function machineSignals(activity: MachineActivity, resolve: M) {
+  const pressure = activity.pressure;
+  if (!pressure) return [];
+  const labels = {
+    cpu: msg("CPU contention"),
+    io: msg("Disk wait"),
+    memory: msg("Memory pressure"),
+    disk: msg("Low storage"),
+  };
+  return (["cpu", "io", "memory", "disk"] as const)
+    .filter((key) => pressure[key] !== "none")
+    .map((key) => ({ key, label: resolve(labels[key]), severe: pressure[key] === "severe" }))
+    .sort((a, b) => Number(b.severe) - Number(a.severe));
+}
+
+export function machineReadout(activity: MachineActivity, resolve: M) {
+  const unknown = resolve(msg("Unknown"));
+  const cpu = activity.hostCpuPercent;
+  const gpu = activity.gpu;
+  const waiting = activity.queue
+    ? activity.queue.waiting.length + (activity.queue.waitingRuns?.length ?? 0)
+    : null;
+  const used =
+    activity.memoryAvailableBytes === undefined
+      ? null
+      : Math.max(0, activity.memoryTotalBytes - activity.memoryAvailableBytes);
+  const resources = [
+    resolve(msg("CPU")) + " " + (cpu == null ? unknown : Math.round(cpu) + "%"),
+    resolve(msg("Memory")) +
+      " " +
+      (used == null ? unknown : formatBytes(used) + " / " + formatBytes(activity.memoryTotalBytes)),
+    resolve(msg("GPU")) +
+      " " +
+      (!gpu
+        ? unknown
+        : (gpu.utilizationPercent == null ? "" : Math.round(gpu.utilizationPercent) + "% ") +
+          formatBytes(gpu.memoryUsedBytes)),
+  ];
+  const sample =
+    activity.sampledAt === undefined
+      ? unknown
+      : DateTime.formatLocal(DateTime.makeUnsafe(activity.sampledAt), { timeStyle: "medium" });
+  return [
+    resources.join(" · "),
+    machineSignals(activity, resolve)
+      .map((signal) => signal.label)
+      .join(" · "),
+    [resolve(msg("Waiting")) + " " + (waiting ?? unknown), sample].join(" · "),
+    processSummary(activity.processes.slice(0, 3)),
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function sameSources(
@@ -356,4 +415,65 @@ export function createMachineActivityEnvironmentAtoms<R, E>(
     threadActivity,
     clearEnvironment,
   };
+}
+
+export function reservationQueue(
+  activity:
+    | Pick<
+        MachineActivity,
+        "queue" | "queueUnavailable" | "knownReservation" | "unreadableReservation"
+      >
+    | null
+    | undefined,
+) {
+  if (activity?.queueUnavailable && activity.unreadableReservation)
+    return {
+      unreadableReservation: activity.unreadableReservation,
+      reservation: undefined,
+      supportsReservations: true,
+    };
+  if (activity?.queueUnavailable)
+    return activity.knownReservation
+      ? { reservation: activity.knownReservation, supportsReservations: true }
+      : ("unknown" as const);
+  return activity?.queue?.supportsReservations ? activity.queue : undefined;
+}
+
+export function reservationActions(
+  queue:
+    | MachineQueueSnapshot
+    | Required<Pick<MachineQueueSnapshot, "supportsReservations" | "reservation">>
+    | {
+        readonly unreadableReservation: string;
+        readonly supportsReservations: boolean;
+        readonly reservation: undefined;
+      }
+    | undefined,
+): ReadonlyArray<{ title: string; input: MachineReservationChange }> {
+  if (!queue?.supportsReservations) return [];
+  if ("unreadableReservation" in queue)
+    return [
+      {
+        title: msg("End reservation"),
+        input: { action: "clearUnreadable", id: queue.unreadableReservation },
+      },
+    ];
+  const hold = queue.reservation;
+  if (hold?.untilRunEnds)
+    return [{ title: msg("End reservation"), input: { action: "end", id: hold.id } }];
+  return hold
+    ? [
+        { title: msg("Extend by one hour"), input: { action: "extend", id: hold.id, minutes: 60 } },
+        { title: msg("End reservation"), input: { action: "end", id: hold.id } },
+      ]
+    : [
+        {
+          title: msg("Reserve for one hour"),
+          input: { action: "reserve", scope: "machine", minutes: 60 },
+        },
+        {
+          title: msg("Hold simulators for one hour"),
+          input: { action: "reserve", scope: "simulators", minutes: 60 },
+        },
+      ];
 }

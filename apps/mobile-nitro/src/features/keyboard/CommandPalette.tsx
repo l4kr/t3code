@@ -1,3 +1,4 @@
+import { useHomeAsk } from "../home/useHomeAsk.ts";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -37,6 +38,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   createListDataSource,
@@ -84,7 +86,12 @@ import {
   filterCommandPaletteItems,
   nextPaletteIndex,
 } from "./commandPaletteItems.ts";
-import { type HardwareKeyboardCommand, threadJumpIndex } from "./hardwareKeyboardCommands.ts";
+import {
+  getRegisteredHardwareKeyboardCommands,
+  subscribeToHardwareKeyboardCommandRegistrations,
+  type HardwareKeyboardCommand,
+  threadJumpIndex,
+} from "./hardwareKeyboardCommands.ts";
 
 export const PALETTE_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "commandPalette",
@@ -121,6 +128,12 @@ const ACTION_ICONS: Readonly<Record<string, string>> = {
   files: "doc.text",
   terminal: "terminal",
   review: "doc.plaintext",
+  brief: "info.circle",
+  stage: "tray.and.arrow.down",
+  reply: "arrow.up",
+  settle: "checkmark",
+  later: "clock",
+  skip: "arrow.right",
   copyThreadReference: "link",
   shareWithGuest: "person.badge.plus",
   moveWorkspace: "folder",
@@ -286,6 +299,9 @@ function CommandPaletteContent() {
   const insets = useSafeArea("left", "right", "bottom");
   const isOpen = useAtomValue(commandPaletteOpenAtom);
   const query = useAtomValue(queryAtom);
+  const ask = useHomeAsk(true, query, (environmentId, threadId, title) =>
+    openTabDetail("Chats", "Thread", { environmentId, threadId, title, subtitle: m(msg("Ask")) }),
+  );
   const now = useAtomValue(openedAtAtom);
   const activeRoute = useAtomValue(activeNavigationRouteAtom);
   const presentations = [...useAtomValue(environmentPresentations.presentationsAtom).values()];
@@ -382,6 +398,10 @@ function CommandPaletteContent() {
     [search.matches],
   );
 
+  const availableCommands = useSyncExternalStore(
+    subscribeToHardwareKeyboardCommandRegistrations,
+    () => [...getRegisteredHardwareKeyboardCommands()].sort().join(","),
+  );
   const items = useMemo((): CommandPaletteItem[] => {
     const runCommand = (cmd: HardwareKeyboardCommand) => paletteCommandRunner?.(cmd);
     const actions: CommandPaletteItem[] = [
@@ -536,8 +556,18 @@ function CommandPaletteContent() {
         ["review", m(msg("Review changes")), ["diff", "git", "pull request"]],
         ["copyThreadReference", m(msg("Copy PR link or thread")), ["reference", "clipboard"]],
       ] as const;
+      const registered = new Set(availableCommands.split(","));
+      const reviewActions = [
+        ["brief", m(msg("Brief")), ["brief", "ready"]],
+        ["stage", m(msg("Stage & next")), ["stage", "ready"]],
+        ["reply", m(msg("Reply & next")), ["reply", "ready"]],
+        ["settle", m(msg("Settle & next")), ["settle", "ready"]],
+        ["later", m(msg("Later")), ["later", "ready"]],
+        ["skip", m(msg("Skip")), ["skip", "ready"]],
+      ] as const;
+      const enabled = reviewActions.filter(([id]) => registered.has(id));
       actions.push(
-        ...threadActions.map(([command, title, searchTerms]) => ({
+        ...[...threadActions, ...enabled].map(([command, title, searchTerms]) => ({
           key: command,
           kind: "action" as const,
           title,
@@ -633,6 +663,7 @@ function CommandPaletteContent() {
   }, [
     activeThread,
     activeThreadRef,
+    availableCommands,
     boringSidebarEnabled,
     canMoveWorkspace,
     shareWithGuestAllowed,
@@ -864,6 +895,16 @@ function CommandPaletteContent() {
             }}
             layout={{ flex: 1, height: 34 }}
           />
+          {ask ? (
+            <Pressable
+              onPress={() => closeWithAction(() => ask(query))}
+              layout={{ minHeight: 40, justifyContent: "center", paddingLeft: 8, paddingRight: 8 }}
+            >
+              <Text fontSize={15} color={theme.primaryText}>
+                {m(msg("Ask"))}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
         <List
           dataSource={dataSource}

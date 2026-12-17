@@ -163,6 +163,8 @@ describe("decodePreferences", () => {
       showVoiceInputInComposer: false,
       resizeImageAttachments: false,
       openThreadsAtLastUserMessage: true,
+      runningWidth: 310,
+      runningCollapsed: true,
       usageLimitsShowUsed: true,
       pinnedSkills: [{ name: "ship", background: true }, { name: "merge" }],
     } as const;

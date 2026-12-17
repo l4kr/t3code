@@ -28,6 +28,8 @@ export const taskFoldersTestProjectId = ProjectId.make("project:task-folders");
 
 /** Dynamic project and thread state the test fills in once its folders exist. */
 export interface TaskFoldersTestState {
+  activeRunId?: OrchestrationV2ThreadShell["activeRunId"];
+  runtimeMode?: OrchestrationV2ThreadShell["runtimeMode"];
   workspaceRoot: string;
   trackedFolders: ReadonlyArray<ProjectTrackedFolder>;
   thread: { worktreePath: string | null; branch: string | null } | null;
@@ -100,7 +102,10 @@ export const layerTaskFoldersWithGit = (
           Effect.sync(() =>
             [state.workspaceRoot, ...(state.otherProjectRoots ?? [])].map((workspaceRoot) => ({
               ...project(),
-              id: taskFoldersTestProjectId,
+              id:
+                workspaceRoot === state.workspaceRoot
+                  ? taskFoldersTestProjectId
+                  : ProjectId.make(workspaceRoot),
               title: workspaceRoot.split(/[\\/]/).at(-1)!,
               workspaceRoot,
               repositoryIdentity: null,
@@ -124,6 +129,9 @@ export const layerTaskFoldersWithGit = (
               ? null
               : ({
                   projectId: taskFoldersTestProjectId,
+                  activeRunId: state.activeRunId ?? null,
+                  runtimeMode: state.runtimeMode ?? "full-access",
+                  interactionMode: "default",
                   ...state.thread,
                 } as OrchestrationV2ThreadShell),
           ),

@@ -58,10 +58,23 @@ export interface ThreadListSection {
 
 const SECTIONS = [
   {
-    view: "working",
-    icon: "circle.dashed",
-    label: msg({ context: "thread list section" })`Working`,
+    view: "ready",
+    icon: "checkmark.circle",
+    label: msg({ context: "thread list section" })`Ready`,
   },
+  {
+    view: "idle",
+    icon: "tray.and.arrow.down",
+    label: msg({ context: "thread list section" })`Idle`,
+  },
+  {
+    view: "running",
+    icon: "circle.dashed",
+    label: msg({ context: "thread list section" })`Running`,
+  },
+  { view: "input", icon: "questionmark.circle.fill", label: msg("Awaiting Input") },
+  { view: "ask", icon: "questionmark.circle.fill", label: msg("Ask") },
+  { view: "waiting", icon: "clock", label: msg({ context: "thread list section" })`Waiting` },
   {
     view: "pullRequest",
     icon: PullRequestGlyph.pullRequest,
@@ -82,7 +95,11 @@ export function threadListSections(
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<ThreadListSection> {
   return SECTIONS.flatMap((section) =>
-    counts[section.view] > 0 || section.view === current
+    section.view === "ready" ||
+    section.view === "idle" ||
+    section.view === "running" ||
+    counts[section.view] > 0 ||
+    section.view === current
       ? [
           {
             view: section.view,

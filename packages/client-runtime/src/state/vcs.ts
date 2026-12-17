@@ -518,6 +518,12 @@ export function createVcsEnvironmentAtoms<R, E>(
       scheduler: vcsCommandScheduler,
       concurrency: vcsCommandConcurrency,
     }),
+    releaseQueue: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:release-queue",
+      tag: WS_METHODS.vcsReleaseQueue,
+      scheduler: vcsCommandScheduler,
+      concurrency: vcsCommandConcurrency,
+    }),
     fetchProjectReleases: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:fetch-project-releases",
       tag: WS_METHODS.vcsFetchProjectReleases,

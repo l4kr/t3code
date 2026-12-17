@@ -441,6 +441,7 @@ export interface TerminalSession {
   readonly driver: (mode: TerminalSessionMode | null) => Atom.Atom<void>;
   /** The surface measured a new grid; the shell is resized while it runs. */
   readonly reportGridSize: (size: TerminalGridSize) => void;
+  readonly takeSizeControl: () => void;
 }
 
 /**
@@ -487,12 +488,18 @@ export function createTerminalSession(
     }
   };
 
-  const sendResize = (retry = false) => {
+  const sendResize = (retry = false, takeControl = false) => {
     const registry = commandRegistry;
     if (generation === null || registry === null || !options.canOperate()) return;
     const resized = runAtomCommand(registry, atoms.resize, {
       environmentId,
-      input: { threadId, terminalId, cols: gridSize.cols, rows: gridSize.rows },
+      input: {
+        threadId,
+        terminalId,
+        cols: gridSize.cols,
+        rows: gridSize.rows,
+        ...(takeControl ? { takeControl } : {}),
+      },
     });
     shellResized = resized;
     void resized.then((result) => {
@@ -504,7 +511,7 @@ export function createTerminalSession(
         result._tag === "Failure" &&
         !isAtomCommandInterrupted(result)
       ) {
-        sendResize(true);
+        sendResize(true, takeControl);
         return;
       }
       const data = options.initialInput;
@@ -659,6 +666,9 @@ export function createTerminalSession(
       if (mode.kind === "observing") return observing;
       attached ??= makeAttached(mode.input);
       return attached;
+    },
+    takeSizeControl: () => {
+      if (gridMeasured) sendResize(false, true);
     },
     reportGridSize: (size) => {
       if (gridMeasured && size.cols === gridSize.cols && size.rows === gridSize.rows) return;

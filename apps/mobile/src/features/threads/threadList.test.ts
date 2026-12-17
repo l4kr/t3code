@@ -1,3 +1,6 @@
+import { evidenceOutput } from "./useWorkspaceSheet";
+import { AsyncResult } from "effect/reactivity";
+import { askHosts, askFromHome, askInput, createAskDrafts, askHistoryRows } from "./workspaceAsk";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import {
   areAllVisibleThreadsSelected,
@@ -31,15 +34,26 @@ import {
   EnvironmentId,
   MessageId,
   OrchestrationV2ThreadShell,
+  OrchestrationV2ProjectedTurnItem,
   ProjectId,
   ProviderInstanceId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { makeRawThreadShell, makeThreadShellFixture } from "../../test-fixtures";
+import { stageSelection } from "./releaseSelection";
+import {
+  runningRailWidth,
+  workspaceBrief,
+  advanceReview,
+  workspaceQueues,
+  nextReadyThread,
+  reviewKey,
+} from "./workspaceQueue";
 import { threadJumpTarget } from "../keyboard/threadKeyboardShortcuts";
 import {
   buildThreadListItems,
@@ -54,6 +68,7 @@ import {
 } from "./threadList";
 
 const environmentId = EnvironmentId.make("environment-1");
+const decodeTurn = Schema.decodeUnknownSync(OrchestrationV2ProjectedTurnItem);
 const decodeThreadShell = Schema.decodeUnknownSync(OrchestrationV2ThreadShell);
 
 function makeThread(
@@ -1267,6 +1282,372 @@ describe("Working section beta", () => {
     });
   const ids = (layout: ReturnType<typeof buildThreadListItems>) =>
     layout.items.map((item) => item.thread.id);
+
+  it("keeps a readable conversation and a stable right column with zero or fifteen runs", () => {
+    expect(runningRailWidth(760, false)).toBe(0);
+    expect(runningRailWidth(1000, false)).toBe(252);
+    expect(runningRailWidth(1000, true)).toBe(48);
+    expect(runningRailWidth(1280, false, 360)).toBe(360);
+    expect(runningRailWidth(920, false, 360)).toBeLessThanOrEqual(300);
+    const runs = Array.from({ length: 15 }, (_, index) =>
+      makeThread({ id: ThreadId.make("run-" + index), title: "Run", runtime: running }),
+    );
+    const queues = workspaceQueues({ threads: runs, now: NOW });
+    expect(queues.running).toHaveLength(15);
+    expect(queues.ready).toEqual([]);
+    expect(workspaceQueues({ threads: [], now: NOW }).running).toEqual([]);
+  });
+
+  it("keeps a top-level search inert until a host and prompt are confirmed, without a current thread", async () => {
+    const other = EnvironmentId.make("other");
+    const denied = EnvironmentId.make("denied");
+    const hosts = askHosts(
+      [environmentId, other, denied].map((id) => ({
+        environmentId: id,
+        environmentLabel: "Laptop",
+        isEnabled: true,
+        connectionState: "connected" as const,
+      })),
+      (id) => id !== denied,
+    );
+    expect(hosts.map((host) => host.environmentId)).toEqual([environmentId, other]);
+    expect(hosts[0]?.label).not.toBe(hosts[1]?.label);
+    const scratch = vi.fn(async (_id: EnvironmentId) =>
+      AsyncResult.success({ id: ProjectId.make("scratch") }),
+    );
+    const launch = vi.fn(async (_id: EnvironmentId, _turn: ReturnType<typeof askInput>) =>
+      AsyncResult.success(undefined),
+    );
+    const open = vi.fn();
+    const prompt = vi.fn(
+      (
+        _hosts: Readonly<typeof hosts>,
+        _initial: string,
+        _confirm: (text: string, environmentId: EnvironmentId) => Promise<void>,
+      ) => {},
+    );
+    const modelSelection = { instanceId: ProviderInstanceId.make("provider"), model: "default" };
+    const ask = {
+      hosts,
+      query: "what needs attention?",
+      prompt,
+      scratch,
+      launch,
+      open,
+      model: () => modelSelection,
+      focused: () => true,
+      uuid: () => "test-id",
+      failed: vi.fn(),
+      lock: { current: false },
+    };
+    askFromHome(ask);
+    expect(prompt.mock.calls[0]!.slice(0, 2)).toEqual([hosts, ask.query]);
+    expect(scratch).not.toHaveBeenCalled();
+    const confirm = prompt.mock.calls[0]![2];
+    await confirm("  ", other);
+    await confirm("denied", denied);
+    expect(scratch).not.toHaveBeenCalled();
+    await Promise.all([confirm("edited question", other), confirm("duplicate", environmentId)]);
+    expect(scratch).toHaveBeenCalledExactlyOnceWith(other);
+    expect(launch).toHaveBeenCalledExactlyOnceWith(
+      other,
+      expect.objectContaining({
+        modelSelection,
+        threadId: "ask-test-id",
+        message: expect.objectContaining({ text: "edited question" }),
+        bootstrap: expect.objectContaining({
+          createThread: expect.objectContaining({ projectId: "scratch", branch: null }),
+        }),
+      }),
+    );
+    expect(open).toHaveBeenCalledExactlyOnceWith(other, "ask-test-id", "edited question");
+    askFromHome({ ...ask, hosts: hosts.slice(0, 1), model: () => null });
+    await prompt.mock.calls[1]![2](ask.query, environmentId);
+    expect(ask.failed).toHaveBeenCalledOnce();
+    expect(scratch).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a dismissed Ask draft on its host and promotes questions and failures without losing the selected thread", () => {
+    const other = EnvironmentId.make("other");
+    const drafts = createAskDrafts();
+    drafts.edit(environmentId, "unsent");
+    expect(drafts.initial(other, "")).toBe("");
+    expect(drafts.initial(environmentId, "")).toBe("unsent");
+    drafts.edit(environmentId, "new draft");
+    drafts.sent(environmentId, "unsent");
+    expect(drafts.initial(environmentId, "")).toBe("new draft");
+    drafts.sent(environmentId, "new draft");
+    expect(drafts.initial(environmentId, "from search")).toBe("from search");
+    const recent = finishedAt("ask-recent", NOW);
+    const pending = { ...finishedAt("ask-pending", NOW), hasPendingUserInput: true };
+    const request = {
+      id: RuntimeRequestId.make("q"),
+      kind: "user_input" as const,
+      createdAt: DateTime.makeUnsafe(NOW),
+    };
+    const askRow = (userOnly: boolean) =>
+      askHistoryRows(
+        [
+          {
+            ...pending,
+            source: { ...pending.source, pendingRuntimeRequest: { ...request, userOnly } },
+          },
+        ],
+        environmentId,
+        undefined,
+      )[0];
+    expect(askRow(false)?.requestId).toBe(request.id);
+    expect(askRow(true)?.requestId).toBeNull();
+    expect(askRow(true)?.userOnlyId).toBe(request.id);
+    expect(askRow(false)?.userOnlyId).toBeNull();
+    const failed = {
+      ...finishedAt("ask-failed", NOW),
+      latestRun: { ...recent.latestRun!, status: "failed" as const },
+    };
+    const selected = finishedAt("ask-selected", NOW);
+    const rows = askHistoryRows(
+      [recent, failed, pending, selected, { ...pending, environmentId: other }],
+      environmentId,
+      selected.id,
+    );
+    expect(rows.map(({ thread, status }) => [thread.id, status])).toEqual([
+      [selected.id, null],
+      [pending.id, "input"],
+      [failed.id, "failed"],
+      [recent.id, null],
+    ]);
+  });
+
+  it("opens the original decision and the current command even with omitted output and a later inherited row", () => {
+    const thread = {
+      ...finishedAt("clock", NOW),
+      modelSelection: { instanceId: ProviderInstanceId.make("provider"), model: "default" },
+    };
+    const row = (id: string, data: object, visibility = "local") =>
+      decodeTurn({
+        visibility,
+        position: 0,
+        sourceThreadId: thread.id,
+        sourceItemId: id,
+        item: {
+          id,
+          threadId: thread.id,
+          runId: thread.latestRun!.runId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 0,
+          status: "completed",
+          title: null,
+          startedAt: null,
+          completedAt: DateTime.makeUnsafe(NOW),
+          updatedAt: DateTime.makeUnsafe(NOW),
+          ...data,
+        },
+      });
+    const answer = row("answer", {
+      type: "user_input_request",
+      requestId: "question",
+      questions: [{ id: "color", header: "Color", question: "Which color?", options: [] }],
+      questionAnswer: {
+        requestId: "question",
+        answers: { color: "Blue" },
+        attachmentsByQuestionId: {},
+      },
+    });
+    const command = row("check", {
+      type: "command_execution",
+      input: "vp test",
+      exitCode: 0,
+      outputOmitted: true,
+    });
+    const other = row(
+      "other",
+      { type: "command_execution", input: "echo wrong", exitCode: 1 },
+      "inherited",
+    );
+    const brief = workspaceBrief(thread, [answer, command, other], "Laptop", {
+      goal: "Goal",
+      update: "Update",
+      checks: "Checks",
+      error: "Error",
+      approval: "Approval",
+      input: "Input",
+      command: "Command",
+      decision: "Decision",
+    });
+    expect(brief.evidence.map((source) => source.row.sourceItemId)).toEqual(["answer", "check"]);
+    expect(brief.evidence[0]?.body).toContain("Blue");
+    expect(brief.evidence[1]?.fetch).toMatchObject({
+      threadId: thread.id,
+      itemId: command.sourceItemId,
+    });
+    expect(brief.text).not.toContain("echo wrong");
+    const labels = { failed: "error", missing: "missing", loading: "loading", empty: "empty" };
+    const output = row("check", {
+      type: "command_execution",
+      input: "vp test",
+      output: "passed",
+      exitCode: 0,
+    });
+    expect(evidenceOutput(brief.evidence[1]!, AsyncResult.success(output), labels)).toBe("passed");
+    expect(evidenceOutput(brief.evidence[1]!, AsyncResult.success(other), labels)).toBe("missing");
+    expect(
+      evidenceOutput(
+        brief.evidence[1]!,
+        AsyncResult.success({
+          item: { ...output.item, updatedAt: DateTime.makeUnsafe("2026-07-01") },
+        }),
+        labels,
+      ),
+    ).toBe("missing");
+  });
+
+  it("opens Ask on the selected host without inheriting the current project, draft or permissions", () => {
+    const thread = finishedAt("clock", NOW);
+    const scratch = ProjectId.make("scratch");
+    const start = askInput(
+      thread,
+      scratch,
+      "  What is running?  ",
+      () => "33bebeba-7fa8-4321-9ecc-a0be5aca863d",
+    );
+    expect(start.threadId).toBe("ask-33bebeba-7fa8-4321-9ecc-a0be5aca863d");
+    expect(start.message).toMatchObject({ text: "What is running?", attachments: [] });
+    expect(start.bootstrap.createThread).toMatchObject({
+      projectId: scratch,
+      worktreePath: null,
+      branch: null,
+      runtimeMode: "approval-required",
+    });
+    const ask = { ...thread, id: start.threadId, projectId: scratch };
+    const queues = workspaceQueues({ threads: [thread], askHistory: [ask], now: NOW });
+    expect(queues.ask).toEqual([ask]);
+    expect(queues.ready).toEqual([thread]);
+    expect(
+      workspaceQueues({
+        threads: [],
+        askHistory: [ask],
+        environmentId: EnvironmentId.make("other"),
+        now: NOW,
+      }).ask,
+    ).toEqual([]);
+  });
+
+  it("stages only inspected files and replaces only the revision reviewed for this thread", () => {
+    const thread = finishedAt("clock", NOW);
+    const fix = {
+      threadId: thread.id,
+      title: thread.title,
+      base: "a",
+      head: "b",
+      revision: "c",
+      count: 1,
+    };
+    const inspected = {
+      inspection: { base: "d", head: "e", tree: "f", files: ["one.ts", "two.ts"] },
+      queue: {
+        staged: [{ ...fix, threadId: ThreadId.make("other"), revision: "x" }, fix],
+        history: [],
+        current: null,
+      },
+    };
+    expect(stageSelection(thread, inspected)).toEqual({
+      kind: "stage",
+      threadId: thread.id,
+      title: thread.title,
+      expected: "c",
+      base: "d",
+      head: "e",
+      tree: "f",
+      files: ["one.ts", "two.ts"],
+    });
+    expect(
+      stageSelection(thread, { ...inspected, inspection: { ...inspected.inspection, files: [] } }),
+    ).toBeNull();
+    expect(stageSelection(thread, { ...inspected, inspection: null })).toBeNull();
+    expect(stageSelection(thread, inspected, ["two.ts"])?.files).toEqual(["two.ts"]);
+    expect(stageSelection(thread, inspected, [])).toBeNull();
+    expect(stageSelection(thread, inspected, ["one.ts", "missing.ts"])).toBeNull();
+  });
+
+  it("keeps reviewed results until disposition and never hides a pinned run or a child decision", () => {
+    const early = { ...finishedAt("early", "2026-06-01T01:00:00.000Z"), lastVisitedAt: NOW };
+    const late = finishedAt("late", NOW);
+    const child = {
+      ...early,
+      environmentId: EnvironmentId.make("remote"),
+      pendingUserInputAt: NOW,
+      pendingSubagentRequest: "approval" as const,
+      group: { id: "g", name: "Group" },
+    };
+    const active = threads.find((thread) => thread.id === "pinned-working")!;
+    const quiet = {
+      ...late,
+      id: ThreadId.make("quiet"),
+      source: { ...late.source, latestRunQuiet: true },
+    };
+    const all = [late, child, active, early, quiet];
+    const queues = workspaceQueues({ threads: all, now: NOW });
+    expect(queues.ready).toEqual([early, late]);
+    expect(queues.input).toEqual([child]);
+    expect(queues.running).toEqual([active]);
+    expect(queues.idle).toEqual([quiet]);
+    expect(nextReadyThread(queues.ready, late)).toBe(early);
+    expect(nextReadyThread(queues.ready, child)).toBeNull();
+    const deferred = new Set([reviewKey(early), reviewKey(child)]);
+    const after = workspaceQueues({ threads: all, now: NOW, deferred });
+    expect(after.ready).toEqual([late]);
+    expect(after.input).toEqual([child]);
+    expect(after.idle).toContain(early);
+    const remote = { ...early, source: { ...early.source, deferredRunId: early.latestRun!.runId } };
+    expect(workspaceQueues({ threads: [remote], now: NOW }).idle).toEqual([remote]);
+    expect(
+      workspaceQueues({ threads: [{ ...remote, latestRun: late.latestRun }], now: NOW }).ready,
+    ).toHaveLength(1);
+    const retry = { ...early, latestRun: late.latestRun };
+    expect(workspaceQueues({ threads: [retry], now: NOW, deferred }).ready).toEqual([retry]);
+    expect(nextReadyThread([retry], early)).toBeNull();
+  });
+
+  it("honors Later and undo from other devices for the same run without hiding new decisions", () => {
+    const thread = finishedAt("mobile", NOW);
+    const later = {
+      ...thread,
+      source: { ...thread.source, deferredRunId: thread.latestRun!.runId },
+    };
+    expect(workspaceQueues({ threads: [later], now: NOW }).idle).toEqual([later]);
+    const undo = { ...later, source: { ...later.source, deferredRunId: null } };
+    expect(
+      workspaceQueues({ threads: [undo], deferred: new Set([reviewKey(later)]), now: NOW }).ready,
+    ).toEqual([undo]);
+    const pending = { ...later, hasPendingApprovals: true };
+    expect(workspaceQueues({ threads: [pending], now: NOW }).input).toEqual([pending]);
+  });
+
+  it("never redirects a late reply, failed save or double tap to another target", async () => {
+    const current = finishedAt("first", "2026-06-01T01:00:00.000Z");
+    const next = finishedAt("next", NOW);
+    const lock = { current: false };
+    let focused = true;
+    const open = vi.fn();
+    const actions = { current, lock, open, ready: () => [current, next], focused: () => focused };
+    const pending = Promise.withResolvers<boolean>();
+    const save = vi.fn(() => pending.promise);
+    const sending = advanceReview(actions, save);
+    await advanceReview(actions, save);
+    expect(save).toHaveBeenCalledTimes(1);
+    focused = false;
+    pending.resolve(true);
+    await sending;
+    focused = true;
+    await advanceReview(actions, async () => false);
+    expect(open).not.toHaveBeenCalled();
+    await advanceReview(actions, async () => true);
+    expect(open).toHaveBeenCalledWith(next);
+  });
 
   it("keeps a group and its rows in place while a member works and new members join", () => {
     const group = { id: "g", name: "Group" };

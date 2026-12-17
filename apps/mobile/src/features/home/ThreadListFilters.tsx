@@ -21,6 +21,7 @@ export function ThreadListFilters(props: {
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onProjectChange: (projectKey: string | null) => void;
   readonly view: ThreadListView;
+  readonly onAsk?: (() => void) | undefined;
   readonly viewCounts: ThreadListViewCounts;
   readonly onViewChange: (view: ThreadListView) => void;
   readonly selectionActive?: boolean;
@@ -44,6 +45,7 @@ export function ThreadListFilters(props: {
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10, gap: 8 }}
     >
       <ThreadListSectionPills
+        onAsk={props.onAsk}
         view={props.view}
         counts={props.viewCounts}
         onViewChange={props.onViewChange}

@@ -113,10 +113,9 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   for (const session of drawerTerminalSessions) {
     const summary = session.state.summary;
     if (!project || !summary) continue;
-    const worktreePathForLaunch =
-      launchContext !== null ? launchContext.worktreePath : summary.worktreePath;
+    const worktreePathForLaunch = summary.worktreePath;
     terminalLaunchLocationsById.set(session.target.terminalId, {
-      cwd: launchContext?.cwd ?? summary.cwd,
+      cwd: summary.cwd,
       worktreePath: worktreePathForLaunch,
       runtimeEnv: projectScriptRuntimeEnv({
         project: { cwd: project.workspaceRoot },
@@ -210,7 +209,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     <Suspense fallback={null}>
       <div
         className={cn(
-          "grid shrink-0 overflow-clip",
+          "absolute inset-x-0 bottom-0 z-45 grid overflow-clip shadow-2xl",
           active ? (visible ? "grid-rows-[1fr]" : "grid-rows-[0fr]") : "hidden",
           active &&
             "[[data-panel-animations=true]_&]:transition-[grid-template-rows] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
@@ -221,6 +220,9 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
           <ThreadTerminalDrawer
             threadRef={threadRef}
             threadId={threadId}
+            projectName={project.title}
+            onHide={() => useTerminalUiStateStore.getState().setTerminalOpen(threadRef, false)}
+            branch={serverThread?.branch ?? draftThread?.branch ?? null}
             cwd={cwd}
             worktreePath={effectiveWorktreePath}
             runtimeEnv={runtimeEnv}
@@ -313,8 +315,8 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
     threadWorktreePath,
   });
   const cwd =
-    launchContext?.cwd ??
     activeSummary?.cwd ??
+    launchContext?.cwd ??
     (project ? projectScriptCwd({ project: { cwd: project.workspaceRoot }, worktreePath }) : null);
   const runtimeEnv = project
     ? projectScriptRuntimeEnv({ project: { cwd: project.workspaceRoot }, worktreePath })
@@ -334,8 +336,8 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
     });
     terminalLaunchLocationsById.set(terminalId, {
       cwd:
-        launchContext?.cwd ??
         summary?.cwd ??
+        launchContext?.cwd ??
         projectScriptCwd({
           project: { cwd: project.workspaceRoot },
           worktreePath: terminalWorktreePath,
@@ -357,6 +359,8 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
         visible={visible}
         threadRef={threadRef}
         threadId={threadRef.threadId}
+        projectName={project.title}
+        branch={serverThread?.branch ?? draftThread?.branch ?? null}
         cwd={cwd}
         worktreePath={worktreePath}
         runtimeEnv={runtimeEnv}

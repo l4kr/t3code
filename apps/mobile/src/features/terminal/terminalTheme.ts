@@ -1,3 +1,4 @@
+import { TERMINAL_PROFILE_PALETTES } from "@t3tools/contracts/settings";
 import {
   getMobileThemeColors,
   getMobileThemeVariables,
@@ -15,6 +16,8 @@ export interface TerminalTheme {
   readonly cursorForeground: string;
   readonly cursorBackground: string;
   readonly palette: TerminalPalette;
+  readonly selection?: string;
+  readonly selectedText?: string;
 }
 
 type TerminalPalette = readonly [
@@ -97,11 +100,25 @@ function getPierreTerminalTheme(scheme: TerminalAppearanceScheme): TerminalTheme
 export function getMobileTerminalTheme(
   themeId: MobileThemeId,
   scheme: TerminalAppearanceScheme,
+  terminalPalette: "profile" | "theme" = "theme",
 ): TerminalTheme {
   const base = getPierreTerminalTheme(scheme);
   const paletteId = themeId === "material-you" ? "t3-code" : themeId;
   const palette = getMobileThemeColors(paletteId, scheme);
   const colors = getMobileThemeVariables(paletteId, scheme);
+  if (terminalPalette === "profile") {
+    const dark = scheme === "dark";
+    return {
+      ...base,
+      background: dark ? "#000000" : "#ffffff",
+      foreground: dark ? "#e3e2e4" : "#000000",
+      cursorForeground: dark ? "#c7c7c7" : "#000000",
+      cursorBackground: "#ffffff",
+      palette: TERMINAL_PROFILE_PALETTES[scheme],
+      selection: dark ? "#444444" : "#b5d5ff",
+      selectedText: dark ? "#e300da" : "#000000",
+    };
+  }
   const background = themeColorToNativeColor(palette.terminalBackground);
   return {
     ...base,
@@ -122,6 +139,12 @@ export function buildGhosttyThemeConfig(theme: TerminalTheme): string {
     `cursor-text = ${theme.cursorBackground}`,
   ];
 
+  if (theme.selection && theme.selectedText) {
+    lines.push(
+      "selection-background = " + theme.selection,
+      "selection-foreground = " + theme.selectedText,
+    );
+  }
   for (const [index, color] of theme.palette.entries()) {
     lines.push(`palette = ${index}=${color}`);
   }

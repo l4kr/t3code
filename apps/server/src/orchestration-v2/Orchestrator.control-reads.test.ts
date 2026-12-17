@@ -659,6 +659,37 @@ const completeAndSnoozeThread = Effect.fn("test.completeAndSnoozeThread")(functi
   return { threadId, completedAt, snoozedUntil };
 });
 
+it.effect("deferred results follow one run across clients independently of read state", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { threadId } = yield* completeAndSnoozeThread("result-disposition", 1);
+    const before = yield* projections.getThreadShell(threadId);
+    const runId = before?.latestRunId;
+    assert.ok(runId);
+    for (const later of [true, false]) {
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        threadId,
+        commandId: CommandId.make(`disposition-${later}`),
+        resultDisposition: { runId, later },
+      });
+      const updated = yield* projections.getThreadShell(threadId);
+      assert.equal(updated?.deferredRunId, later ? runId : null);
+      assert.deepEqual(updated?.lastVisitedAt, before.lastVisitedAt);
+    }
+    const stale = yield* Effect.exit(
+      orchestrator.dispatch({
+        type: "thread.metadata.update",
+        threadId,
+        commandId: CommandId.make("stale-disposition"),
+        resultDisposition: { runId: RunId.make("other-result"), later: true },
+      }),
+    );
+    assert.equal(stale._tag, "Failure");
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("mark unread leaves a future snooze untouched", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

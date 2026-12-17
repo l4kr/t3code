@@ -540,6 +540,7 @@ const cleanupFixture = (
       Effect.provideService(PendingSettleScripts.PendingSettleScripts, {
         has: (threadId) => pendingSettleThreadIds.includes(threadId),
         isQueued: () => false,
+        claim: () => Effect.succeed(false),
         track: () => (effect) => effect,
         unstarted: [],
         enqueue: () => Effect.succeed(false),

@@ -14,6 +14,7 @@ import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useRequestSubmissions } from "./useRequestSubmissions";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
@@ -23,7 +24,11 @@ export function ThreadApproval({ entry }: { entry: ChildThreadApproval }) {
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
   const gt = useGT();
   const messages = useMessages();
-  const [responding, setResponding] = useState(false);
+  const { responding, submit } = useRequestSubmissions(
+    entry.thread.environmentId,
+    entry.thread.threadId,
+    [entry.approval],
+  );
   const [error, setError] = useState<string | null>(null);
   const { approval } = entry;
   return (
@@ -60,19 +65,20 @@ export function ThreadApproval({ entry }: { entry: ChildThreadApproval }) {
         <ComposerPendingApprovalActions
           environmentId={entry.thread.environmentId}
           requestId={approval.requestId}
-          isResponding={responding}
+          isResponding={responding.includes(approval.requestId)}
           canRespond={approval.responseCapability === "live"}
           disabled={!canRespond}
           options={approval.options}
           onRespondToApproval={async (requestId, decision) => {
-            if (!canRespond || responding) return;
-            setResponding(true);
+            if (!canRespond || approval.responseCapability !== "live") return;
             setError(null);
-            const result = await respond({
-              environmentId: entry.thread.environmentId,
-              input: { threadId: entry.thread.threadId, requestId, decision },
-            });
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+            const result = await submit(requestId, () =>
+              respond({
+                environmentId: entry.thread.environmentId,
+                input: { threadId: entry.thread.threadId, requestId, decision },
+              }),
+            );
+            if (result?._tag === "Failure" && !isAtomCommandInterrupted(result)) {
               const failure = squashAtomCommandFailure(result);
               setError(
                 failure instanceof Error
@@ -80,7 +86,6 @@ export function ThreadApproval({ entry }: { entry: ChildThreadApproval }) {
                   : gt`Failed to submit approval decision.`,
               );
             }
-            setResponding(false);
             return result;
           }}
         />

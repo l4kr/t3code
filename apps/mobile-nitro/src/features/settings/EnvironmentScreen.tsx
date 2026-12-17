@@ -1,5 +1,18 @@
+import { InstructionSettings } from "./InstructionSettings.tsx";
 import { useAtomValue } from "@effect/atom-react";
-import { AuthEnvironmentMaintainScope, sessionGrantsScope } from "@t3tools/contracts";
+import {
+  machineReadout,
+  reservationActions,
+  reservationQueue,
+} from "@t3tools/client-runtime/state/machineActivity";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { machineActivityEnvironment } from "../../state/machineActivity.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import {
+  AuthEnvironmentMaintainScope,
+  sessionGrantsScope,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -14,7 +27,7 @@ import { environmentPresentations } from "../../state/environments.ts";
 import { environmentSession } from "../../state/server.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
+import { ActionRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import { StorageSection } from "../storage/StorageSection.tsx";
 import { ProvidersSection, RoutesSection, ServerUpdateSection } from "./EnvironmentSections.tsx";
 import { ConnectionEnvironmentRow, setEnvironmentPinned } from "./EnvironmentRows.tsx";
@@ -82,6 +95,8 @@ export function EnvironmentScreen() {
         />
       </GroupedSection>
       {connected && !outdated ? <StorageSection environmentId={environmentId} /> : null}
+      {connected && !outdated ? <ReservationSection environmentId={environmentId} /> : null}
+      {connected && !outdated ? <InstructionSettings environmentId={environmentId} /> : null}
       <RoutesSection environmentId={environmentId} />
       {outdated ? (
         <ServerUpdateSection environmentId={environmentId} connected={connected} outdated />
@@ -94,5 +109,68 @@ export function EnvironmentScreen() {
         <ProvidersSection environmentId={environmentId} />
       ) : null}
     </SettingsPage>
+  );
+}
+
+function ReservationSection({ environmentId }: { environmentId: EnvironmentId }) {
+  const m = useMessages();
+  const query = machineActivityEnvironment.snapshot({ environmentId, input: {} });
+  const data = AsyncResult.getOrElse(useAtomValue(query), () => null);
+  const queue = reservationQueue(data);
+  const allowed = useAtomValue(
+    machineActivityEnvironment.configureQueue.permissionAtom(environmentId),
+  );
+  const [saving, setSaving] = useState(false);
+  if (!allowed || !queue) return null;
+  if (queue === "unknown")
+    return (
+      <GroupedSection title={[m(msg("Machine queue")), m(msg("Unknown"))].join(" · ")}>
+        <ActionRow
+          icon="arrow.clockwise"
+          title={m(msg("Retry"))}
+          onPress={() => appAtomRegistry.refresh(query)}
+        />
+      </GroupedSection>
+    );
+  const hold = queue.reservation;
+  const title =
+    "unreadableReservation" in queue
+      ? [m(msg("Machine queue")), m(msg("Unknown"))].join(" · ")
+      : hold
+        ? [
+            hold.title || m(msg("Personal use")),
+            hold.scope === "machine" ? m(msg("Machine")) : m(msg("Simulators")),
+            hold.untilRunEnds
+              ? m(msg("Until this run ends"))
+              : new Date(hold.expiresAt).toLocaleTimeString(),
+          ].join(" · ")
+        : m(msg("Machine queue"));
+  return (
+    <GroupedSection
+      title={title}
+      footer={m(
+        msg("Applies to new managed work. Existing jobs and external shells can still run."),
+      )}
+    >
+      {data ? <Note>{machineReadout(data, m)}</Note> : null}
+      {reservationActions(queue).map(({ title: actionTitle, input }) => (
+        <ActionRow
+          key={actionTitle}
+          icon="clock"
+          title={m(actionTitle)}
+          disabled={saving}
+          onPress={() => {
+            setSaving(true);
+            void runAtomCommand(appAtomRegistry, machineActivityEnvironment.configureQueue, {
+              environmentId,
+              input: { reservation: input },
+            }).finally(() => {
+              appAtomRegistry.refresh(query);
+              setSaving(false);
+            });
+          }}
+        />
+      ))}
+    </GroupedSection>
   );
 }

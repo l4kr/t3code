@@ -1,3 +1,6 @@
+import { useHomeAsk } from "../home/useHomeAsk";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { reviewScopeAtom } from "./workspaceQueue";
 import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
 import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
@@ -38,6 +41,7 @@ import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useProjects } from "../../state/entities";
 import {
   searchThreadShellsAtom,
+  environmentThreadShells,
   steadyNavigationThreadShellsAtom,
   useThreadListOnScreen,
 } from "../../state/threads";
@@ -373,12 +377,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
   const {
+    queues,
     layout: threadListLayout,
     items: threadListItems,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
+    askHistory: useAtomValue(environmentThreadShells.askThreadShellsAtom),
     threads: launchingThreads,
     pendingTasks,
     environmentId: options.selectedEnvironmentId,
@@ -496,6 +502,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       requestThreadMessageJump(scopedThreadKey(thread.environmentId, thread.id), messageId);
     }
     searchHistory.remember(searchQuery);
+    appAtomRegistry.set(reviewScopeAtom, {
+      environmentId: options.selectedEnvironmentId,
+      projectRefs: selectedProjectScope?.projectRefs,
+    });
     onSelectThread(thread);
     openSwipeableRef.current?.close();
   };
@@ -611,6 +621,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onNewThreadOnBranch={props.onNewThreadOnBranch}
             thread={thread}
             variant={item.item.variant}
+            projectIcon={item.item.projectIcon}
             outline={item.item.outline}
             groupEnd={item.item.groupEnd}
             groupActive={item.item.groupActive}
@@ -807,10 +818,18 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       }}
     />
   );
+  const ask = useHomeAsk(props);
   const sectionBar = (
     <ThreadListSectionBar
+      onAsk={ask}
       view={view}
       counts={{
+        ask: queues.ask.length,
+        ready: queues.ready.length,
+        input: queues.input.length,
+        idle: queues.idle.length,
+        running: queues.running.length,
+        waiting: queues.waiting.length,
         working: threadListLayout.workingCount,
         pullRequest: threadListLayout.pullRequestCount,
         snoozed: threadListLayout.snoozedCount,
@@ -844,17 +863,23 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 : threadSearch.failed
                   ? gt`Couldn't search thread messages`
                   : gt`No matching threads`
-              : view === "working"
-                ? gt`Nothing working`
-                : view === "pullRequest"
-                  ? gt`No threads awaiting a pull request`
-                  : view === "snoozed"
-                    ? gt`No snoozed threads`
-                    : view === "settled"
-                      ? gt`No settled threads`
-                      : selectedProjectScope !== null
-                        ? gt`No threads in ${{ project: selectedProjectScope.title }}`
-                        : gt`No threads yet`}
+              : view === "ready"
+                ? gt`Nothing ready`
+                : view === "idle"
+                  ? gt`No idle threads`
+                  : view === "input" || view === "waiting"
+                    ? gt`Nothing waiting`
+                    : view === "running" || view === "working"
+                      ? gt`Nothing working`
+                      : view === "pullRequest"
+                        ? gt`No threads awaiting a pull request`
+                        : view === "snoozed"
+                          ? gt`No snoozed threads`
+                          : view === "settled"
+                            ? gt`No settled threads`
+                            : selectedProjectScope !== null
+                              ? gt`No threads in ${{ project: selectedProjectScope.title }}`
+                              : gt`No threads yet`}
       </Text>
       {showAddEnvironment ? (
         <View className={Platform.OS === "android" ? "self-center" : "px-2"}>

@@ -252,9 +252,14 @@ function fillCellDecorations(
   if (cell.overline) context.fillRect(left, top + 1, width, 1);
 }
 
-function fontForCell(cell: GhosttyCell, fontSize: number, fontFamily: string): string {
+function fontForCell(
+  cell: GhosttyCell,
+  fontSize: number,
+  fontFamily: string,
+  bold?: boolean,
+): string {
   const style = cell.italic ? "italic" : "normal";
-  const weight = cell.bold ? "700" : "400";
+  const weight = cell.bold || bold ? "700" : "400";
   return `${style} ${weight} ${fontSize}px ${fontFamily}`;
 }
 
@@ -297,10 +302,15 @@ export function renderGhosttySnapshot(options: {
   readonly fontFamily: string;
   readonly padding: number;
   readonly forceFull: boolean;
+  readonly transparentBackground?: boolean;
   readonly cursorOn: boolean;
   readonly previousCursorY?: number | null;
   readonly focused?: boolean;
   readonly selectionBackground?: string;
+  readonly selectionForeground?: string;
+  readonly cursorForeground?: string;
+  readonly bold?: boolean;
+  readonly palette?: readonly GhosttyColor[];
   readonly hoveredLinkRange?: GhosttyCellRange | null;
   readonly originY?: number;
 }): void {
@@ -349,8 +359,12 @@ export function renderGhosttySnapshot(options: {
   if (forceFull) {
     context.save();
     context.resetTransform();
-    context.fillStyle = cssColor(snapshot.background);
-    context.fillRect(0, 0, context.canvas.width, context.canvas.height);
+    if (options.transparentBackground) {
+      context.clearRect(0, 0, context.canvas.width, context.canvas.height);
+    } else {
+      context.fillStyle = cssColor(snapshot.background);
+      context.fillRect(0, 0, context.canvas.width, context.canvas.height);
+    }
     context.restore();
   }
 
@@ -361,8 +375,12 @@ export function renderGhosttySnapshot(options: {
     const top = rowTop(rowIndex);
     const height = rowTop(rowIndex + 1) - top;
 
-    context.fillStyle = cssColor(snapshot.background);
-    context.fillRect(0, top, rowWidth, height);
+    if (options.transparentBackground) {
+      if (!forceFull) context.clearRect(0, top, rowWidth, height);
+    } else {
+      context.fillStyle = cssColor(snapshot.background);
+      context.fillRect(0, top, rowWidth, height);
+    }
 
     let backgroundStart = 0;
     while (backgroundStart < row.cells.length) {
@@ -420,7 +438,13 @@ export function renderGhosttySnapshot(options: {
         runStart += 1;
         continue;
       }
-      const runEnd = ghosttyTextRunEnd(row.cells, runStart, (cell) => sameTextStyle(cell, first));
+      const runEnd = ghosttyTextRunEnd(
+        row.cells,
+        runStart,
+        (cell) =>
+          sameTextStyle(cell, first) &&
+          (!options.selectionForeground || first.selected === cell.selected),
+      );
       const text = row.cells
         .slice(runStart, runEnd)
         .map((cell) => cell.text)
@@ -435,8 +459,17 @@ export function renderGhosttySnapshot(options: {
           height,
         );
         context.clip();
-        context.font = fontForCell(first, fontSize, fontFamily);
-        context.fillStyle = cssColor(first.foreground);
+        context.font = fontForCell(first, fontSize, fontFamily, options.bold);
+        const ansiIndex =
+          first.bold && options.palette
+            ? options.palette.findIndex((color) => ghosttyColorsEqual(color, first.foreground))
+            : -1;
+        const bright =
+          ansiIndex >= 0 && ansiIndex < 8 ? options.palette?.[ansiIndex + 8] : undefined;
+        context.fillStyle =
+          first.selected && options.selectionForeground
+            ? options.selectionForeground
+            : cssColor(bright ?? first.foreground);
         fillGhosttyRunText(
           context,
           row.cells,
@@ -463,7 +496,7 @@ export function renderGhosttySnapshot(options: {
         context.fillStyle = cssColor(cell.underlineColor);
         fillCellDecorations(context, NO_LINES, true, left, top, metrics.width, metrics);
       }
-      context.fillStyle = cssColor(cell.foreground);
+      context.fillStyle = hoveredLink ? "#005cbb" : cssColor(cell.foreground);
       fillCellDecorations(
         context,
         cell,
@@ -494,7 +527,7 @@ export function renderGhosttySnapshot(options: {
     } else {
       const cell = cells[snapshot.cursorX];
       context.fillRect(left, top, width, height);
-      context.fillStyle = cssColor(snapshot.background);
+      context.fillStyle = options.cursorForeground ?? cssColor(snapshot.background);
       if (cell?.text && !cell.invisible) {
         const powerlineShape = POWERLINE_SHAPES.get(cell.text);
         if (powerlineShape) {
@@ -509,7 +542,7 @@ export function renderGhosttySnapshot(options: {
             0,
           );
         } else {
-          context.font = fontForCell(cell, fontSize, fontFamily);
+          context.font = fontForCell(cell, fontSize, fontFamily, options.bold);
           context.textAlign = wide ? "center" : "start";
           context.save();
           context.beginPath();

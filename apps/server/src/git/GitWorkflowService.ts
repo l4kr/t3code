@@ -15,6 +15,8 @@ import {
   type VcsListRefsInput,
   type VcsListRefsResult,
   type VcsProjectReleaseStatusInput,
+  type VcsReleaseQueueInput,
+  type VcsReleaseQueueResult,
   type VcsProjectReleaseStatusResult,
   type GitManagerServiceError,
   type VcsError,
@@ -32,6 +34,7 @@ import {
 } from "@t3tools/contracts";
 
 import { trimAsciiWhitespace } from "@t3tools/contracts";
+import { makeReleaseStatusReader, changeReleaseQueue } from "./releaseQueue.ts";
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -79,6 +82,9 @@ export class GitWorkflowService extends Context.Service<
     /** The checkout's own HEAD file, inside a linked worktree's admin directory when there is one. */
     readonly headPath: (cwd: string) => Effect.Effect<string | null, never>;
     readonly gitCommonDir: (cwd: string) => Effect.Effect<string | null, never>;
+    readonly releaseQueue: (
+      input: VcsReleaseQueueInput,
+    ) => Effect.Effect<VcsReleaseQueueResult, GitManagerServiceError>;
     readonly projectReleaseStatus: (
       input: VcsProjectReleaseStatusInput & { readonly gitCommonDir?: string },
     ) => Effect.Effect<VcsProjectReleaseStatusResult, GitManagerServiceError>;
@@ -238,6 +244,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
   const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
+  const readReleaseStatus = makeReleaseStatusReader(git);
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
   const checkoutRoot = (rootPath: string) =>
@@ -645,8 +652,20 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     gitCommonDir: Effect.fn("GitWorkflowService.gitCommonDir")(function (cwd) {
       return git.gitCommonDir(cwd);
     }),
-    projectReleaseStatus: Effect.fn("GitWorkflowService.projectReleaseStatus")(function (input) {
-      return git.projectReleaseStatus(input);
+    projectReleaseStatus: Effect.fn("GitWorkflowService.projectReleaseStatus")(function* (input) {
+      const status = yield* git.projectReleaseStatus(input);
+      if (!status.targetRef) return status;
+      const queue = yield* readReleaseStatus(
+        input.gitCommonDir ?? (yield* git.gitCommonDir(input.cwd)) ?? input.cwd,
+        status.targetRef,
+        status.branch,
+      ).pipe(Effect.orElseSucceed(() => null));
+      return queue === null ? status : { ...status, releaseQueue: queue };
+    }),
+    releaseQueue: Effect.fn("GitWorkflowService.releaseQueue")(function* (input) {
+      const handle = yield* ensureGitCommand("GitWorkflowService.releaseQueue", input.cwd);
+      const cwd = handle.repository.rootPath;
+      return yield* withCheckoutLease(cwd, changeReleaseQueue(git, fileSystem, { ...input, cwd }));
     }),
     fetchProjectReleaseRefs: Effect.fn("GitWorkflowService.fetchProjectReleaseRefs")(
       function (cwd, options) {

@@ -189,6 +189,7 @@ export const layerFromProjectStore: Layer.Layer<
         // The turn can still run in its own cwd, as a single-folder thread does.
         const workspace = yield* workspaceFolders
           .forThread({
+            threadId: input.thread.id,
             projectId: input.thread.projectId,
             worktreePath: input.thread.worktreePath,
           })
@@ -201,7 +202,10 @@ export const layerFromProjectStore: Layer.Layer<
           );
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policy,
-          ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
+          ...(workspace === undefined ||
+          (workspace.folders.length === 0 && !workspace.references?.length)
+            ? {}
+            : { workspace }),
         });
       }),
     });

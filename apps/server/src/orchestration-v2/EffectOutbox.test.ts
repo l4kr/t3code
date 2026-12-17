@@ -66,6 +66,61 @@ function makeWorkerLayer(
 }
 
 it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
+  it.effect("waiting for a machine survives worker replacement without spending an attempt", () =>
+    Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const now = yield* DateTime.now;
+      const commandId = CommandId.make("command:outbox-reservation");
+      const threadId = ThreadId.make("thread:outbox-reservation");
+      const event = threadCreatedEvent("event:outbox-reservation", makeThread(threadId, now));
+      const effect = {
+        id: "effect:outbox-reservation",
+        commandId,
+        threadId,
+        request: {
+          type: "provider-turn.start" as const,
+          runId: RunId.make("run:outbox-reservation"),
+        },
+      };
+
+      const first = yield* eventSink.commitCommand({
+        commandId,
+        threadId,
+        commandType: "foundation.effect-recovery",
+        acceptedAt: now,
+        events: [event],
+        effects: [effect],
+      });
+      assert.isTrue(first.committed);
+      const waiting = yield* outbox.claimNext({ workerId: "first" });
+      assert.isTrue(Option.isSome(waiting));
+      yield* outbox.retry({
+        workerId: "first",
+        effectId: effect.id,
+        delayMs: 10_000,
+        error: "Machine reserved",
+        deferred: true,
+      });
+      const saved = Option.getOrThrow(yield* outbox.get(effect.id));
+      assert.equal(saved.attemptCount, 0);
+      assert.equal(saved.status, "pending");
+      yield* TestClock.adjust("10 seconds");
+      const executionCount = yield* Ref.make(0);
+      const layerWorker = makeWorkerLayer("recovery-worker", outbox, () =>
+        Ref.update(executionCount, (count) => count + 1),
+      );
+      yield* Effect.gen(function* () {
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        assert.isTrue(yield* worker.runOnce());
+        assert.isFalse(yield* worker.runOnce());
+      }).pipe(Effect.provide(layerWorker));
+
+      assert.equal(yield* Ref.get(executionCount), 1);
+      assert.equal(Option.getOrThrow(yield* outbox.get(effect.id)).status, "succeeded");
+    }),
+  );
+
   it.effect("keeps one durable effect across command retries and executes it once", () =>
     Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;

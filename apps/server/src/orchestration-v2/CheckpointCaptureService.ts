@@ -164,9 +164,10 @@ export const layer: Layer.Layer<
       const recordedScopes = new Map(
         context.repositoryScopes.map((recorded) => [recorded.id, recorded]),
       );
-      const captureRepository = Effect.fnUntraced(function* (
-        prepared: OrchestrationV2CheckpointScope,
-      ) {
+      const captureRepository = Effect.fnUntraced(function* ({
+        attachmentBaseline,
+        ...prepared
+      }: OrchestrationV2CheckpointScope & { readonly attachmentBaseline?: string }) {
         const recorded = recordedScopes.get(prepared.id);
         // A recorded scope keeps the run that first used it; only a renamed folder rewrites it.
         const changed =
@@ -192,6 +193,7 @@ export const layer: Layer.Layer<
           capturedAt,
           baselineCapturedAt: run.requestedAt,
           baselineRecorded: context.repositoryScopesWithBaseline.includes(target.id),
+          ...(recorded === undefined && attachmentBaseline ? { attachmentBaseline } : {}),
           ...excluded(target),
         });
         // Only a repository with something to show is recorded, so the rest cost no events,

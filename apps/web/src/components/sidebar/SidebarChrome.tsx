@@ -1,4 +1,13 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import { askNeedsAttention } from "../CommandPaletteAsk.logic";
+import { openCommandPalette } from "../../commandPaletteBus";
+import { environmentThreadShells } from "../../state/threads";
+import {
+  ArrowLeftIcon,
+  SearchIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -97,9 +106,40 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           </div>
         ) : null}
       </div>
+      <AskTrigger />
     </div>
   );
 });
+
+function AskTrigger() {
+  const gt = useGT();
+  const bindings = useAtomValue(primaryServerKeybindingsAtom);
+  const shortcut = shortcutLabelForCommand(bindings, "commandPalette.toggle");
+  const attention = useAtomValue(environmentThreadShells.askThreadShellsAtom, (threads) =>
+    threads.some(askNeedsAttention),
+  );
+  const label = attention ? gt`Search or ask · Needs attention` : gt`Search or ask`;
+  return (
+    <div className="relative z-10 shrink-0 [-webkit-app-region:no-drag]">
+      <SharedTooltipTrigger
+        render={
+          <Button
+            aria-label={label}
+            size="compact"
+            variant="ghost"
+            onClick={() => openCommandPalette()}
+          />
+        }
+        label={shortcut ? `${label} (${shortcut})` : label}
+        side="bottom"
+      >
+        <SearchIcon />
+        <T>Ask</T>
+        {attention ? <span className="size-1.5 rounded-full bg-destructive" /> : null}
+      </SharedTooltipTrigger>
+    </div>
+  );
+}
 
 export function SidebarBrandWidthProbe({
   isElectron,

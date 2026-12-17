@@ -1,3 +1,5 @@
+import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { attachedGitTarget } from "./attachedGit.ts";
 import { describe, expect, it } from "@effect/vitest";
 
 import {
@@ -9,6 +11,41 @@ import {
 
 describe("commitDraft", () => {
   const key = "env-1\u0000/repo";
+
+  it("keeps attached commits on their own worktree and rejects detached or replaced checkouts", () => {
+    const environmentId = EnvironmentId.make("host");
+    const id = ProjectId.make("project");
+    const attachment = {
+      attachmentId: "other",
+      name: "B",
+      repositoryPath: "/b",
+      worktreePath: "/b/fix",
+      projectId: id,
+      threadWorktreePath: "/a/fix",
+      baseline: "abc",
+      branch: "fix",
+      reason: "dependency",
+      attachedBy: "agent" as const,
+    };
+    const input = {
+      environmentId,
+      projects: [{ environmentId, id, workspaceRoot: "/b" }],
+      worktreePath: "/a/fix",
+      attachments: [attachment],
+      selection: { attachmentId: "other", cwd: "/b/fix" },
+    };
+    expect(attachedGitTarget(input)).toMatchObject({
+      cwd: "/b/fix",
+      projectId: id,
+      workspaceRoot: "/b",
+    });
+    expect(attachedGitTarget({ ...input, attachments: [] })).toBeNull();
+    expect(attachedGitTarget({ ...input, worktreePath: "/new" })).toBeNull();
+    expect(
+      attachedGitTarget({ ...input, attachments: [{ ...attachment, worktreePath: "/b/other" }] }),
+    ).toBeNull();
+    expect(attachedGitTarget({ ...input, environmentId: EnvironmentId.make("wrong") })).toBeNull();
+  });
 
   it("preserves excluded files when a failed feature-branch commit leaves the new branch checked out", () => {
     const excluded = new Set(["later.ts"]);

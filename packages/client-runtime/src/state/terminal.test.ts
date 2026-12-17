@@ -1543,3 +1543,20 @@ effectIt.effect(
       expect(cached.lastSequence).toBe(5);
     }),
 );
+
+it("transfers PTY sizing only for explicit requests and never takes it back on reconnect", () => {
+  const { session, attached, mount, emit, of } = setup();
+  mount(attached);
+  emit({ status: "running", version: 1 });
+  session.reportGridSize({ cols: 90, rows: 18 });
+  session.takeSizeControl();
+  expect(of("resize").at(-1)).toEqual({
+    threadId,
+    terminalId: "term-1",
+    cols: 90,
+    rows: 18,
+    takeControl: true,
+  });
+  emit({ status: "running", version: 2, generation: 2 });
+  expect(of("resize").at(-1)).toEqual({ threadId, terminalId: "term-1", cols: 90, rows: 18 });
+});

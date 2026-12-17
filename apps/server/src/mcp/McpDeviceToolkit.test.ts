@@ -681,19 +681,22 @@ describe("device targeting across hosts", () => {
       const running = ThreadId.make("thread-running");
       const waking = ThreadId.make("thread-waking");
       const released: Array<string> = [];
+      const inspected: Array<string> = [];
       return run(
         [],
-        ({ call }) =>
+        ({ call, opened }) =>
           Effect.gen(function* () {
             const result = yield* call("device_open", { deviceId: "MAC-UDID" });
-            expect(result.isError).toBe(false);
+            expect(result.isError).toBe(true);
+            expect(opened).toEqual([]);
             expect(released).toEqual([idle, gone]);
-            const { quickStart } = result.structuredContent as { quickStart: string };
-            expect(quickStart.split("\n")[0]).toBe(
-              "Threads 'Fix login' (thread-running), 'Nightly check' (thread-waking) also have this device open and may be driving it. If a command fails with DEVICE_IN_USE, open another device from device_list or wait for those threads.",
-            );
+            expect(inspected).toEqual([running]);
+            expect(text(result)).toContain("Fix login");
+            expect(text(result)).toContain("Nightly check");
+            expect(text(result)).not.toContain("agent-device.cmd");
           }),
         {
+          preferRealDevice: (picked) => Effect.succeed({ ...picked, physical: true }),
           agentClaims: (opened) =>
             Effect.succeed(
               [idle, gone, running, waking].map((holder) => ({
@@ -703,11 +706,11 @@ describe("device targeting across hosts", () => {
             ),
           releaseIdleClaim: (claim, idle) =>
             idle.pipe(
-              Effect.tap((isIdle) =>
-                Effect.sync(() => {
-                  if (isIdle) released.push(claim.threadId);
-                }),
-              ),
+              Effect.map((disposition) => {
+                if (disposition === true) released.push(claim.threadId);
+                if (disposition === "resumable") inspected.push(claim.threadId);
+                return disposition === true;
+              }),
             ),
         },
         Effect.gen(function* () {
@@ -764,6 +767,8 @@ describe("device targeting across hosts", () => {
         agentLauncher: (target) =>
           Effect.sync(() => {
             targets.push(target.deviceId);
+            expect(target.daemonSession).toBe("thread-device");
+            expect(target.exclusive).toBe(true);
             return Option.some("/state/device/targets/thread-device/agent-device");
           }),
       },

@@ -351,6 +351,113 @@ it("wraps a busy machine inside a narrow sidebar and keeps its name readable", a
   await expect.element(trigger.getByRole("meter", { name: "Disk" })).toHaveTextContent("64%");
 });
 
+it("separates I/O stalls from CPU and low storage and shows the age of a sample", async () => {
+  setup([], {
+    ...busyActivity,
+    sampledAt: 1800000000000,
+    pressure: { cpu: "none", memory: "none", io: "elevated", disk: "severe" },
+  });
+  await using screen = await render(<SidebarMachineActivity />);
+  const trigger = screen.getByRole("button", { name: /Mac/ });
+  await expect
+    .element(trigger.getByRole("meter", { name: "CPU" }))
+    .not.toHaveAttribute("data-tone");
+  await expect.element(trigger.getByText("Disk wait")).toBeVisible();
+  await trigger.click();
+  await expect.element(screen.getByText("Low storage")).toBeVisible();
+  await expect.element(screen.getByText("GPU · Unknown")).toBeVisible();
+  expect(
+    document.querySelector("time[datetime='" + new Date(1800000000000).toISOString() + "']"),
+  ).toBeTruthy();
+});
+
+it("reserves simulators without changing the existing simulator limit", async () => {
+  setup([], {
+    ...baseActivity,
+    queue: { supportsReservations: true, simulatorLimit: 2, active: [], waiting: [] },
+  });
+  mocks.configure.mockResolvedValue({ _tag: "Success" });
+  await using screen = await render(<SidebarMachineActivity />);
+  await screen.getByRole("button", { name: /Mac/ }).click();
+  await page.getByRole("button", { name: "Hold simulators" }).click();
+  await vi.waitFor(() =>
+    expect(mocks.configure).toHaveBeenCalledWith({
+      environmentId,
+      input: { reservation: { action: "reserve", scope: "simulators", minutes: 60 } },
+    }),
+  );
+});
+
+it("locks the visible run rather than whichever run is current when the command arrives", async () => {
+  setup([], {
+    ...baseActivity,
+    queue: { supportsReservations: true, simulatorLimit: 2, active: [], waiting: [] },
+  });
+  mocks.shells[threadRef.threadId] = { runtime: { activeRunId: "running-id" } };
+  mocks.configure.mockResolvedValue({ _tag: "Success" });
+  await using screen = await render(<SidebarMachineActivity />);
+  await screen.getByRole("button", { name: /Mac/ }).click();
+  await page.getByRole("button", { name: "Reserve for this run" }).click();
+  expect(mocks.configure).toHaveBeenCalledWith({
+    environmentId,
+    input: {
+      reservation: {
+        action: "reserveRun",
+        scope: "machine",
+        threadId: threadRef.threadId,
+        runId: "running-id",
+      },
+    },
+  });
+});
+
+it("releases the displayed reservation by id and never automatically terminates active devices", async () => {
+  setup([], {
+    ...baseActivity,
+    queue: {
+      supportsReservations: true,
+      reservation: { id: "hold", environmentId, scope: "machine", expiresAt: 1830137400000 },
+      waitingRuns: [gantry],
+      simulatorLimit: 2,
+      active: [],
+      waiting: [],
+    },
+  });
+  mocks.configure.mockResolvedValue({ _tag: "Success" });
+  await using screen = await render(<SidebarMachineActivity />);
+  await screen.getByRole("button", { name: /Mac/ }).click();
+  await expect.element(page.getByRole("button", { name: "Gantry" })).toBeVisible();
+  await page.getByRole("button", { name: "End reservation" }).click();
+  await vi.waitFor(() =>
+    expect(mocks.configure).toHaveBeenCalledWith({
+      environmentId,
+      input: { reservation: { action: "end", id: "hold" } },
+    }),
+  );
+  expect(mocks.open).not.toHaveBeenCalled();
+});
+
+it("ends a known reservation while the unrelated queue is unknown", async () => {
+  setup([], {
+    ...baseActivity,
+    queueUnavailable: true,
+    knownReservation: { id: "retained", environmentId, scope: "machine", expiresAt: 1830137400000 },
+  });
+  mocks.configure.mockResolvedValue({ _tag: "Success" });
+  await using screen = await render(<SidebarMachineActivity />);
+  await expect.element(screen.getByRole("img", { name: "Reserved" })).toBeVisible();
+  await expect.element(screen.getByText("Unknown")).toBeVisible();
+  await screen.getByRole("button", { name: /Mac/ }).click();
+  await expect
+    .element(page.getByRole("button", { name: "Increase simulator limit" }))
+    .not.toBeInTheDocument();
+  await page.getByRole("button", { name: "End reservation" }).click();
+  expect(mocks.configure).toHaveBeenCalledWith({
+    environmentId,
+    input: { reservation: { action: "end", id: "retained" } },
+  });
+});
+
 it("keeps both capacities visible on an idle host and turns simulators off at 0", async () => {
   setup([], {
     ...baseActivity,

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   createFilesystemEnvironmentAtoms,
+  threadToolChanges,
   resolveFilesystemReadAccess,
 } from "@t3tools/client-runtime/state/filesystem";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -11,9 +12,13 @@ import { useMessages } from "../i18n/messages.ts";
 import { formatQueryError } from "./forge.ts";
 import { environmentCatalog, environmentPresentations } from "./environments.ts";
 import { environmentSession } from "./server.ts";
+import { environmentThreadDetails, environmentThreadShells } from "./threads.ts";
 
 /** Folders on an environment's disk: a project's tracked folders and its workspace file's. */
-export const filesystemEnvironment = createFilesystemEnvironmentAtoms(connectionAtomRuntime);
+export const filesystemEnvironment = createFilesystemEnvironmentAtoms(
+  connectionAtomRuntime,
+  (ref, tool) => threadToolChanges(environmentThreadDetails, environmentThreadShells, ref, tool),
+);
 
 /** Whether this session may read the environment's files, as apps/mobile checks it. */
 export function useFilesystemReadAccess(environmentId: EnvironmentId) {

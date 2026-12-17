@@ -30,6 +30,7 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -48,6 +49,7 @@ import {
 import { withTurnStartLease, withTurnStartReservation } from "../workspace/workspaceLease.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
+import * as MachineQueue from "../activity/MachineQueue.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -116,6 +118,7 @@ export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStart
   {
     runId: RunId,
     cause: Schema.optional(Schema.Defect()),
+    waitingForMachine: Schema.optional(Schema.Literals(["waiting", "unknown"])),
     attemptId: Schema.optional(RunAttemptId),
     rootNodeId: Schema.optional(NodeId),
   },
@@ -126,9 +129,55 @@ class WorktreeSetupScriptFailedError extends Schema.TaggedError<WorktreeSetupScr
   { worktreePath: Schema.String, exitCode: Schema.NullOr(Schema.Number) },
 ) {
   override get message(): string {
-    return `Setup script exited with ${this.exitCode ?? "no exit code"} in '${this.worktreePath}'.`;
+    return this.exitCode === null
+      ? `Setup in '${this.worktreePath}' could not be confirmed. Check its terminal before retrying.`
+      : `Setup script exited with ${this.exitCode} in '${this.worktreePath}'. Check the terminal and rerun setup manually.`;
   }
 }
+
+export const runRestoredProjectSetup = Effect.fn(
+  "ProviderTurnStartService.runRestoredProjectSetup",
+)(function* (
+  restore: Pick<ThreadWorktreeRestore["Service"], "setupDone">,
+  runner: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"],
+  input: ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput & {
+    readonly canWriteCommand: Effect.Effect<boolean>;
+  },
+) {
+  const { worktreePath } = input;
+  let consumed = false;
+  const setup = yield* runner.runForThread({
+    ...input,
+    observeCompletion: {},
+    canWriteCommand: Effect.gen(function* () {
+      if (!(yield* input.canWriteCommand)) return false;
+      if (consumed) return true;
+      consumed = yield* restore.setupDone(worktreePath).pipe(
+        Effect.as(true),
+        Effect.catch((error) =>
+          Effect.logWarning("Restored setup could not be claimed", { worktreePath, error }).pipe(
+            Effect.as(false),
+          ),
+        ),
+      );
+      return consumed;
+    }),
+  });
+  if (setup.status !== "started") return yield* restore.setupDone(worktreePath);
+  if (!setup.completion)
+    return yield* new WorktreeSetupScriptFailedError({ worktreePath, exitCode: null });
+  if (setup.async) {
+    const completion = yield* setup.completion.pipe(Effect.forkDetach);
+    const written = yield* (setup.commandWritten ?? Effect.succeed(false)).pipe(
+      Effect.onInterrupt(() => Fiber.interrupt(completion)),
+    );
+    if (!written)
+      return yield* new WorktreeSetupScriptFailedError({ worktreePath, exitCode: null });
+    return;
+  }
+  const { exitCode } = yield* setup.completion;
+  if (exitCode !== 0) return yield* new WorktreeSetupScriptFailedError({ worktreePath, exitCode });
+});
 
 /** Runs that ended without completing: their provider turn may still project as running. */
 const NON_COMPLETING_TERMINAL_RUN_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
@@ -284,6 +333,9 @@ function unsettledStoppedProviderTurn(
 }
 
 export const isProviderTurnStartError = Schema.is(ProviderTurnStartError);
+const isProjectSetupOperationError = Schema.is(
+  ProjectSetupScriptRunner.ProjectSetupScriptOperationError,
+);
 const isProviderAdapterProtocolError = Schema.is(ProviderAdapter.ProviderAdapterProtocolError);
 const isProviderAdapterTurnStartError = Schema.is(ProviderAdapter.ProviderAdapterTurnStartError);
 const isProviderAdapterOpenSessionError = Schema.is(
@@ -472,6 +524,9 @@ export const layer: Layer.Layer<
     const path = yield* Path.Path;
     const projects = yield* ProjectStore.ProjectStoreV2;
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
+    const machineQueue = Option.getOrUndefined(
+      yield* Effect.serviceOption(MachineQueue.MachineQueue),
+    );
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -1333,36 +1388,43 @@ export const layer: Layer.Layer<
         // Opening the setup terminal takes its own workspace lease.
         return {
           worktreeSetup: Effect.gen(function* () {
+            let deferred: "unknown" | "waiting" | undefined;
             const setupResult = yield* Effect.result(
               worktreeRestore.runSetupOnce(
                 worktreePath,
-                Effect.gen(function* () {
-                  const setup = yield* setupScripts.runForThread({
-                    threadId: projection.thread.id,
-                    projectId: project.id,
-                    projectCwd: project.workspaceRoot,
-                    worktreePath,
-                    project,
-                    observeCompletion: {},
-                  });
-                  if (setup.status === "started" && setup.completion) {
-                    if (setup.async) {
-                      yield* setup.completion.pipe(Effect.forkDetach);
-                    } else {
-                      const { exitCode } = yield* setup.completion;
-                      if (exitCode !== 0)
-                        return yield* new WorktreeSetupScriptFailedError({
-                          worktreePath,
-                          exitCode,
-                        });
-                    }
-                  }
-                  yield* worktreeRestore.setupDone(worktreePath);
+                runRestoredProjectSetup(worktreeRestore, setupScripts, {
+                  threadId: projection.thread.id,
+                  projectId: project.id,
+                  projectCwd: project.workspaceRoot,
+                  worktreePath,
+                  project,
+                  onReservationDeferred: (state) =>
+                    Effect.sync(() => {
+                      deferred = state;
+                    }),
+                  canWriteCommand: projectionStore.getRun(projection.thread.id, run.id).pipe(
+                    Effect.map(
+                      (current) =>
+                        current?.activeAttemptId === run.activeAttemptId &&
+                        current?.status === run.status,
+                    ),
+                    Effect.orElseSucceed(() => false),
+                  ),
                 }),
                 { recreated: recreateResult.success !== undefined },
               ),
             );
             if (setupResult._tag === "Failure") {
+              const error = setupResult.failure;
+              if (isProjectSetupOperationError(error)) {
+                if (error.operation === "reservation") deferred = "waiting";
+                if (error.operation === "unknownReservation") deferred = "unknown";
+              }
+              if (deferred)
+                return yield* new ProviderTurnStartError({
+                  runId: run.id,
+                  waitingForMachine: deferred,
+                });
               yield* settleStartFailure({
                 signal: "worktree-setup-failure",
                 title: "Couldn't set up restored workspace",
@@ -1370,6 +1432,16 @@ export const layer: Layer.Layer<
                 message: setupResult.failure.message,
               });
               return;
+            }
+            if (machineQueue) {
+              const blocked = yield* machineQueue
+                .blocked(projection.thread.id)
+                .pipe(Effect.orElseSucceed(() => undefined));
+              if (blocked !== false)
+                return yield* new ProviderTurnStartError({
+                  runId: run.id,
+                  waitingForMachine: blocked === undefined ? "unknown" : "waiting",
+                });
             }
             yield* startWithWorkspaceLease(input);
           }),
@@ -3487,8 +3559,11 @@ export const layer: Layer.Layer<
         }).pipe(
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterruptsOnly(cause),
-            (cause) =>
-              Effect.fail(
+            (cause) => {
+              const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+              if (isProviderTurnStartError(error) && error.waitingForMachine)
+                return Effect.fail(error);
+              return Effect.fail(
                 new ProviderTurnStartError({
                   runId: input.runId,
                   cause: Cause.squash(cause),
@@ -3499,7 +3574,8 @@ export const layer: Layer.Layer<
                         rootNodeId: startingRun.rootNodeId,
                       }),
                 }),
-              ),
+              );
+            },
           ),
         );
       },

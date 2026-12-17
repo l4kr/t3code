@@ -1,3 +1,4 @@
+import * as TestClock from "effect/testing/TestClock";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a clone needs a remote that never answers.
@@ -11,8 +12,10 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import {
   type ManagedPolicyDocument,
+  ProjectId,
   type ProjectTrackedFolder,
   ThreadId,
+  RunId,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -787,7 +790,10 @@ it.live("starts each repository from the base branch where it has one", () =>
       state.workspaceRoot = path.join(tmp, "shop");
       state.trackedFolders = tracked(api, web);
 
+      yield* run(web, "switch", "-c", "unrelated");
+      yield* run(web, "commit", "--allow-empty", "-m", "unrelated");
       const { taskFolder } = yield* create("feature", undefined, "release");
+      yield* run(web, "switch", "main");
 
       const head = (cwd: string, ref: string) => run(cwd, "rev-parse", ref);
       assert.equal(
@@ -1584,4 +1590,303 @@ it.effect("findWorktreeThreadIds matches threads that store a symlink alias of t
     );
     assert.deepEqual(matched, [aliasOwnerId]);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "attaches a separate project once to a running single worktree and preserves both dirty checkouts on detach",
+  () =>
+    withState((state) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, tmp, run, repository, worktreeCount } = yield* fixture;
+        state.workspaceRoot = yield* repository("app");
+        const worktreePath = path.join(tmp, "current");
+        yield* run(state.workspaceRoot, "worktree", "add", "-b", "feature", worktreePath);
+        state.thread = { worktreePath, branch: "feature" };
+        const api = yield* repository("other/api");
+        state.otherProjectRoots = [api];
+        yield* fileSystem.makeDirectory(path.join(api, "docs"));
+        yield* fileSystem.writeFileString(path.join(api, "docs", "one file.md"), "Pinned");
+        yield* run(api, "add", "docs");
+        yield* run(api, "commit", "-m", "docs");
+        const baseline = yield* run(api, "rev-parse", "HEAD");
+        yield* fileSystem.writeFileString(path.join(api, "README.md"), "private edits");
+        yield* fileSystem.writeFileString(path.join(worktreePath, "draft"), "original work");
+        const marker = path.join(tmp, "hook-ran");
+        const hook = path.join(api, ".git", "hooks", "post-checkout");
+        yield* fileSystem.writeFileString(hook, `#!/bin/sh\ntouch "${marker}"\n`);
+        yield* fileSystem.chmod(hook, 0o755);
+        const folders = yield* TaskFolders.TaskFolders;
+        const store = yield* TaskFolderStore.TaskFolderStore;
+        const input = {
+          threadId,
+          projectId: ProjectId.make(api),
+          action: "edit" as const,
+          reason: "Update API for the feature",
+        };
+        yield* folders
+          .changeThreadRepository({ ...input, projectId: ProjectId.make("unknown") }, "agent")
+          .pipe(Effect.flip);
+        state.runtimeMode = "approval-required";
+        yield* folders.changeThreadRepository(input, "agent").pipe(Effect.flip);
+        state.runtimeMode = "full-access";
+        const [first, second] = yield* Effect.all(
+          [
+            folders.changeThreadRepository(input, "agent"),
+            folders.changeThreadRepository(input, "agent"),
+          ],
+          { concurrency: 2 },
+        );
+        assert.deepEqual(first, second);
+        assert.equal(first.length, 1);
+        const attached = first[0]!;
+        assert.equal(attached.baseline, baseline);
+        assert.equal(attached.reason, input.reason);
+        assert.notEqual(attached.branch, "feature");
+        assert.equal(yield* worktreeCount(api), 2);
+        assert.isFalse(yield* fileSystem.exists(marker));
+        assert.deepEqual(yield* store.threadRepositories(ThreadId.make("other")), []);
+        const readme = path.join(attached.worktreePath!, "README.md");
+        assert.equal(yield* fileSystem.readFileString(readme), "other/api\n");
+        yield* fileSystem.writeFileString(readme, "unpublished");
+        yield* folders.changeThreadRepository(
+          {
+            threadId,
+            projectId: input.projectId,
+            action: "detach",
+            attachmentId: attached.attachmentId,
+          },
+          "user",
+        );
+        assert.deepEqual(yield* store.threadRepositories(threadId), []);
+        assert.equal(
+          yield* fileSystem.readFileString(path.join(worktreePath, "draft")),
+          "original work",
+        );
+        assert.equal(
+          yield* fileSystem.readFileString(path.join(api, "README.md")),
+          "private edits",
+        );
+        assert.equal(yield* fileSystem.readFileString(readme), "unpublished");
+        assert.equal(yield* worktreeCount(api), 2);
+        const reference = yield* folders.changeThreadRepository(
+          { ...input, action: "reference" },
+          "user",
+        );
+        assert.isNull(reference[0]!.worktreePath);
+        const request = { threadId, attachmentId: reference[0]!.attachmentId, path: "README.md" };
+        assert.equal((yield* folders.readThreadRepository(request)).content, "other/api\n");
+        const folder = yield* folders.readThreadRepository({ ...request, path: "docs" }, "browse");
+        assert.deepEqual(folder.entries, [{ name: "one file.md", directory: false }]);
+        const page = yield* folders.readThreadRepository(
+          { ...request, path: "docs/one file.md" },
+          "browse",
+        );
+        assert.equal(page.content, "Pinned");
+        assert.equal(page.entries, undefined);
+        const check = {
+          attachmentId: request.attachmentId,
+          revision: baseline,
+          task: "api check",
+          target: "test",
+          kind: "check" as const,
+        };
+        yield* folders.reportWork(threadId, {
+          ...check,
+          worker: "test",
+          host: "build",
+          start: 0,
+          end: 1,
+          total: 1,
+          status: "completed",
+          message: "Passed",
+        });
+        assert.equal((yield* folders.lookupWork(threadId, check)).length, 1);
+        assert.deepEqual(
+          yield* folders.lookupWork(threadId, { ...check, attachmentId: undefined }),
+          [],
+        );
+        yield* folders.lookupWork(ThreadId.make("other"), check).pipe(Effect.flip);
+        yield* folders
+          .readThreadRepository({ ...request, threadId: ThreadId.make("other") })
+          .pipe(Effect.flip);
+        yield* folders.readThreadRepository({ ...request, path: "../README.md" }).pipe(Effect.flip);
+        yield* folders.changeThreadRepository(input, "agent").pipe(Effect.flip);
+        yield* folders
+          .changeThreadRepository(
+            {
+              threadId,
+              projectId: input.projectId,
+              action: "detach",
+              attachmentId: attached.attachmentId,
+            },
+            "user",
+          )
+          .pipe(Effect.flip);
+        assert.equal(yield* worktreeCount(api), 2);
+      }),
+    ),
+);
+
+it.live("keeps batch progress across retries and limits prior evidence to matching checks", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const folders = yield* TaskFolders.TaskFolders;
+      state.thread = { worktreePath: null, branch: null };
+      const key = {
+        task: "clock",
+        revision: "a".repeat(40),
+        target: "arm64",
+        kind: "simulation" as const,
+      };
+      const first = {
+        ...key,
+        worker: "left",
+        host: "build",
+        start: 0,
+        end: 600000,
+        total: 1000000,
+        status: "completed" as const,
+        message: "Verified first chunk",
+      };
+      const second = {
+        ...first,
+        worker: "right",
+        host: "test",
+        start: 500000,
+        end: 1000000,
+        dependsOn: ["left"],
+      };
+      yield* folders.reportWork(threadId, first);
+      yield* folders.reportWork(threadId, {
+        ...first,
+        status: "failed",
+        message: "Retry disconnected",
+      });
+      yield* folders.reportWork(threadId, { ...second, status: "running" });
+      const [job] = yield* folders.threadWork(threadId);
+      assert.equal(job?.completed, 600000);
+      assert.equal(job?.workers.length, 2);
+      assert.equal(job?.workers[0]?.message, "Retry disconnected");
+      yield* folders.reportWork(threadId, second);
+      yield* folders.reportWork(threadId, second);
+      assert.equal((yield* folders.threadWork(threadId))[0]?.completed, 1000000);
+      yield* folders.reportWork(threadId, { ...first, end: 1000001 }).pipe(Effect.flip);
+      yield* folders.reportWork(threadId, { ...first, total: 2000000 }).pipe(Effect.flip);
+      const other = ThreadId.make("other");
+      assert.deepEqual(yield* folders.threadWork(other), []);
+      const evidence = yield* folders.lookupWork(other, key);
+      assert.deepEqual(
+        evidence.map((row) => [row.threadId, row.worker, row.status]),
+        [
+          [threadId, "left", "failed"],
+          [threadId, "right", "completed"],
+        ],
+      );
+      for (const mismatch of [
+        { kind: "physical" as const },
+        { revision: "b".repeat(40) },
+        { target: "amd64" },
+        { task: "timer" },
+      ]) {
+        assert.deepEqual(yield* folders.lookupWork(other, { ...key, ...mismatch }), []);
+      }
+      state.runtimeMode = "approval-required";
+      yield* folders.lookupWork(other, key).pipe(Effect.flip);
+      yield* folders.reportWork(other, second).pipe(Effect.flip);
+    }),
+  ),
+);
+
+it.effect("budgets prior checks per live run without limiting manual evidence or progress", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const folders = yield* TaskFolders.TaskFolders;
+      state.thread = { worktreePath: null, branch: null };
+      const key = {
+        task: "clock",
+        revision: "a".repeat(40),
+        target: "mac",
+        kind: "simulation" as const,
+      };
+      const report = {
+        ...key,
+        worker: "test",
+        host: "host",
+        start: 0,
+        end: 1,
+        total: 1,
+        status: "completed" as const,
+        message: "Verified on a simulator.",
+      };
+      const inspect = (target: string) => folders.investigateWork(threadId, { ...key, target });
+      yield* inspect("mac").pipe(Effect.flip);
+      state.activeRunId = RunId.make("first");
+      yield* folders.reportWork(threadId, report);
+      const attempts = yield* Effect.all([inspect("mac"), inspect("mac")], {
+        concurrency: "unbounded",
+      });
+      assert.equal(attempts.flatMap((entry) => entry.outcomes).length, 1);
+      assert.isTrue(attempts.some((entry) => entry.next.includes("Already checked")));
+      const calls = yield* Effect.forEach(["ios", "android", "linux", "win"], inspect, {
+        concurrency: "unbounded",
+      });
+      assert.isTrue(calls.some((entry) => entry.next.includes("3 lookups")));
+      assert.match((yield* inspect("other")).next, /3 lookups.*decision/i);
+      assert.equal((yield* folders.lookupWork(threadId, key)).length, 1);
+      assert.equal((yield* folders.reportWork(threadId, report)).completed, 1);
+      state.activeRunId = RunId.make("second");
+      assert.equal((yield* inspect("mac")).outcomes.length, 1);
+      yield* TestClock.adjust("31 seconds");
+      assert.match((yield* inspect("ios")).next, /30 seconds.*decision/i);
+      state.activeRunId = RunId.make("third");
+      state.runtimeMode = "approval-required";
+      yield* inspect("mac").pipe(Effect.flip);
+    }),
+  ),
+);
+
+it.effect(
+  "bounds the UTF-8 evidence returned across different checks and keeps whole reports",
+  () =>
+    withState((state) =>
+      Effect.gen(function* () {
+        const folders = yield* TaskFolders.TaskFolders;
+        state.thread = { worktreePath: null, branch: null };
+        state.activeRunId = RunId.make("bytes");
+        const key = {
+          task: "large",
+          revision: "a".repeat(40),
+          target: "host",
+          kind: "physical" as const,
+        };
+        const message = "界".repeat(320);
+        const outputs = [];
+        for (const target of ["one", "two"]) {
+          for (let i = 0; i < 4; i++)
+            yield* folders.reportWork(ThreadId.make("worker:" + i), {
+              ...key,
+              target,
+              worker: "test",
+              host: "host",
+              start: 0,
+              end: 1,
+              total: 1,
+              status: "completed",
+              message,
+            });
+          outputs.push(yield* folders.investigateWork(threadId, { ...key, target }));
+        }
+        assert.equal(outputs[0]?.outcomes.length, 4);
+        assert.isBelow(outputs[1]!.outcomes.length, 4);
+        assert.isAtMost(Buffer.byteLength(JSON.stringify(outputs)), 8192);
+        assert.isTrue(
+          outputs.every((reply) => reply.outcomes.every((row) => row.message === message)),
+        );
+        assert.match(outputs[1]!.next, /8 KiB.*decision/i);
+        assert.match(
+          (yield* folders.investigateWork(threadId, { ...key, target: "three" })).next,
+          /8 KiB.*decision/i,
+        );
+      }),
+    ),
 );

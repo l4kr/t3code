@@ -79,7 +79,8 @@ export function buildWorkspaceInstructions(
   runtimePolicy: Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace">,
 ): string {
   const workspace = runtimePolicy.workspace;
-  if (workspace === undefined || workspace.folders.length === 0) return "";
+  if (workspace === undefined || (workspace.folders.length === 0 && !workspace.references?.length))
+    return "";
   const head = [
     "<workspace_folders>",
     "This project spans several folders. Each Git repository has its own history and branches: run Git commands inside the repository you change, and commit each one separately.",
@@ -87,11 +88,21 @@ export function buildWorkspaceInstructions(
       ? []
       : [`- Your working directory: ${folderPath(runtimePolicy.cwd)}`]),
   ];
+  if (workspace.folders.some((folder) => folder.attachmentId)) {
+    head.push(
+      "For each attached checkout, read and follow its own instructions, skills, checks and release rules within that checkout. Setup was skipped. Leave each attached repository’s source checkout untouched.",
+    );
+  }
   const tail = ["</workspace_folders>"];
   const entries = workspace.folders.map(
     (folder) =>
-      `- ${folderLabel(folder.name)} (${folder.isGitRepository ? "Git repository" : "folder"}): ${folderPath(folder.path)}`,
+      `- ${folderLabel(folder.name)} (${folder.attachmentId ? "attached checkout" : folder.isGitRepository ? "Git repository" : "folder"}): ${folderPath(folder.path)}`,
   );
+  for (const ref of workspace.references ?? []) {
+    entries.push(
+      `- ${folderLabel(ref.name)} (reference only at ${folderLabel(ref.baseline)}). Read with t3_repository_read using attachmentId ${folderLabel(ref.attachmentId)}.`,
+    );
+  }
   // Reserve room for the line that counts folders left out.
   let budget = WORKSPACE_INSTRUCTIONS_MAX_BYTES - byteLength([...head, ...tail].join("\n")) - 32;
   const shown: Array<string> = [];

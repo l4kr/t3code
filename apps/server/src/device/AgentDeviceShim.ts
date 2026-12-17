@@ -170,9 +170,14 @@ const VALUE_FLAGS: ReadonlyArray<string> = [
 // agent-device 0.21.31 refuses some bound flags per command; connect/disconnect/auth/daemon would
 // replace l4code's connection; device status reads this machine's claims. It reports a sandboxed shell and a
 // dropped tunnel alike, so check first, at --daemon-base-url if given, as agent-device prefers it.
-const launcherSource = (node: string, entryPath: string, boundArgs: ReadonlyArray<string>) =>
+const launcherSource = (
+  node: string,
+  entryPath: string,
+  boundArgs: ReadonlyArray<string>,
+  managed = false,
+) =>
   `import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 const entry = ${JSON.stringify(entryPath)};
 const bound = ${JSON.stringify(boundArgs)};
@@ -197,6 +202,18 @@ if (!informational && managed.includes(name)) {
 if (!informational && name === "device") {
   console.error("\`device status\` reads this machine's device claims, not those on the device's host, so it is not available through this command. Quote the DEVICE_IN_USE error instead.");
   process.exit(1);
+}
+if (${managed} && !informational) {
+  for (const [index, arg] of options.entries()) {
+    const [flag] = arg.split("=");
+    if (!["--platform","--serial","--udid","--config","--session","--daemon-base-url"].includes(flag)) continue;
+    const at = bound.indexOf(flag);
+    const value = flag === arg ? options[index + 1] : arg.slice(flag.length + 1);
+    if (at < 0 || bound[at + 1] !== value) {
+      console.error("Choose another device with device_open before changing targets.");
+      process.exit(1);
+    }
+  }
 }
 const skip = refused.get(name) ?? [];
 if (!informational) for (let index = 0; index + 1 < bound.length; index += 2) if (!skip.includes(bound[index]) && !options.some(arg => arg === bound[index] || arg.startsWith(bound[index] + "="))) options.push(bound[index], bound[index + 1]);
@@ -235,6 +252,31 @@ delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
 delete env.AGENT_DEVICE_CONFIG;
 const track = bound.length > 0 && !informational;
 const recording = new URL("./recording", import.meta.url);
+const shared = ${managed} && track;
+const boundary = new URL("./device-state", import.meta.url);
+const retired = new URL("./retired", import.meta.url);
+const using = new URL("./using-device", import.meta.url);
+let prior;
+if (shared) {
+  try { mkdirSync(using); } catch {
+    console.error("The device is busy or was released. Call device_open again after the current action.");
+    process.exit(1);
+  }
+  process.on("exit", () => { try { rmSync(using, { recursive: true, force: true }); } catch {} });
+  if (name !== "close" && existsSync(retired)) {
+    console.error("This inspection ended. Call device_open again.");
+    process.exit(1);
+  }
+  prior = readFileSync(boundary, "utf8");
+  if (prior === "closed") prior = "reopen";
+  const inspect = ["screenshot","snapshot"].includes(name);
+  if (!["open","apps","close","install","install-from-source"].includes(name) &&
+      (prior === "reopen" || (["inspect","inspect-link"].includes(prior) && !inspect))) {
+    console.error("Device use changed. Run open <app> and inspect a fresh snapshot before input.");
+    process.exit(1);
+  }
+  if (!["inspect","inspect-link", "reopen"].includes(prior)) writeFileSync(boundary, "active");
+}
 const mark = () => {
   if (track) try { writeFileSync(new URL("./last-use", import.meta.url), ""); } catch {}
 };
@@ -252,6 +294,17 @@ child.on("exit", code => {
       if (operation === "stop") rmSync(recording, { force: true });
     } catch {}
   }
+  if (shared && code === 0) {
+    if (name === "close") writeFileSync(boundary, "closed");
+    else if (name === "open" && prior !== "active") {
+      const link = args.some(arg => arg.includes("://"));
+      const inspect = ["reopen","inspect","inspect-link"].includes(prior);
+      writeFileSync(boundary, link ? (inspect ? "inspect-link" : "active") : (inspect ? "inspect" : "opened"));
+    }
+    else if (["snapshot","screenshot"].includes(name) && ["new","inspect","opened","ready"].includes(prior)) writeFileSync(boundary, "ready");
+    else if (["install","install-from-source"].includes(name) && ["inspect","inspect-link"].includes(prior)) writeFileSync(boundary, "reopen");
+    else if ((prior === "inspect-link" && ["snapshot","screenshot"].includes(name)) || !["reopen","inspect","inspect-link"].includes(prior)) writeFileSync(boundary, "active");
+  }
   process.exitCode = code ?? 1;
 });
 `;
@@ -264,6 +317,12 @@ export const launcherInUse = Effect.fn("AgentDeviceShim.launcherInUse")(function
   const path = yield* Path.Path;
   const dir = path.dirname(launcher);
   if (yield* fs.exists(path.join(dir, "recording"))) return true;
+  return yield* usedSince(dir, since);
+});
+
+const usedSince = Effect.fn("AgentDeviceShim.usedSince")(function* (dir: string, since: number) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const last = yield* fs.stat(path.join(dir, "last-use")).pipe(
     Effect.catchIf(
       (error) => error.reason._tag === "NotFound",
@@ -273,19 +332,57 @@ export const launcherInUse = Effect.fn("AgentDeviceShim.launcherInUse")(function
   return last !== null && Option.exists(last.mtime, (time) => time.getTime() >= since);
 });
 
+export const retireAtDeviceBoundary = Effect.fn("AgentDeviceShim.retireAtDeviceBoundary")(
+  function* (launcher: string, since: number | null) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = path.dirname(launcher);
+    const lock = path.join(dir, "using-device");
+    return yield* Effect.acquireUseRelease(
+      fs.makeDirectory(lock),
+      () =>
+        Effect.gen(function* () {
+          if (yield* fs.exists(path.join(dir, "recording"))) return false;
+          if (since !== null) {
+            const current = yield* fs.readFileString(path.join(dir, "device-state"));
+            if (current !== "ready" && current !== "closed") return false;
+            if (yield* usedSince(dir, since)) return "recent" as const;
+          }
+          yield* fs.writeFileString(path.join(dir, "retired"), "");
+          return true;
+        }),
+      () => fs.remove(lock, { force: true, recursive: true }).pipe(Effect.ignore),
+    ).pipe(Effect.orElseSucceed(() => false));
+  },
+);
+
 /** Writes a launcher into `dir` and returns the executable agents run. */
 const writeLauncher = Effect.fn("AgentDeviceShim.writeLauncher")(function* (input: {
   readonly dir: string;
   readonly entryPath: string;
   readonly boundArgs: ReadonlyArray<string>;
+  readonly managed?: boolean;
+  readonly revalidate?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const node = yield* resolveNodeExecutable("Device automation");
   yield* fs.makeDirectory(input.dir, { recursive: true });
+  if (input.managed) {
+    const state = path.join(input.dir, "device-state");
+    const retired = path.join(input.dir, "retired");
+    if (yield* fs.exists(retired)) {
+      yield* fs.writeFileString(state, "reopen");
+      yield* fs.remove(retired, { force: true });
+    } else if (!(yield* fs.exists(state)))
+      yield* fs.writeFileString(state, input.revalidate ? "reopen" : "new");
+  }
   const launcherPath = path.join(input.dir, "agent-device-launcher.mjs");
-  yield* fs.writeFileString(launcherPath, launcherSource(node, input.entryPath, input.boundArgs));
+  yield* fs.writeFileString(
+    launcherPath,
+    launcherSource(node, input.entryPath, input.boundArgs, input.managed),
+  );
   if (platform === "win32") {
     const script = `@echo off\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\nif not exist "${node}" (echo ${STALE_RUNTIME} 1>&2 & exit /b 1)\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n"${node}" "${launcherPath}" %*\r\n`;
     const scriptPath = path.join(input.dir, "agent-device.cmd");
@@ -319,12 +416,16 @@ export const bindAgentDeviceLauncher = Effect.fn("AgentDeviceShim.bind")(functio
   readonly stateDir: string;
   readonly session: string;
   readonly targetArgs: ReadonlyArray<string>;
+  readonly managed?: boolean;
+  readonly revalidate?: boolean;
 }) {
   const path = yield* Path.Path;
   return yield* writeLauncher({
     dir: path.join(input.stateDir, TARGETS_DIR, input.session),
     entryPath: input.entryPath,
     boundArgs: input.targetArgs,
+    managed: input.managed === true,
+    revalidate: input.revalidate === true,
   });
 });
 

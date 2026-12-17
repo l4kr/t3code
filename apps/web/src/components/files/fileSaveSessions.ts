@@ -75,7 +75,7 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
   const recover = (target: FileSaveTarget, coordinator: FileSaveCoordinator) => {
     if (!deps.canPersist(target)) return;
     const unsaved = deps.readUnsaved(target);
-    if (unsaved !== null) coordinator.change(unsaved);
+    if (unsaved !== null) coordinator.recover(unsaved);
   };
 
   const create = (key: string, target: FileSaveTarget): FileSaveSession => {

@@ -185,6 +185,7 @@ export function PendingApprovalCard(props: {
     AuthSettingsWriteScope,
   );
   const responding = useAtomValue(respondingRequestsAtom)[approval.requestId] === true;
+  const [closed, setClosed] = useState(false);
   const [explanationOpen, setExplanationOpen] = useState(false);
   const options: ReadonlyArray<ProviderApprovalOption> = approval.options ?? [
     { decision: "accept", label: m(msg("Allow once")) },
@@ -200,9 +201,16 @@ export function PendingApprovalCard(props: {
   const detail = !pushHooks && approval.detail ? approvalTextParts(approval.detail) : null;
   const detailText = (parts: ReadonlyArray<{ readonly text: string }>) =>
     parts.map((part) => part.text).join("");
+  if (closed)
+    return <Button label={m(msg("Approval needed"))} onPress={() => setClosed(false)} compact />;
   return (
     <Card>
-      <Eyebrow>{m(msg("Approval needed"))}</Eyebrow>
+      <View
+        layout={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+      >
+        <Eyebrow>{m(msg("Approval needed"))}</Eyebrow>
+        <Button label={m(msg("Close"))} tone="text" onPress={() => setClosed(true)} compact />
+      </View>
       <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
         {pushHooks ? m(PUSH_HOOKS_APPROVAL_QUESTION) : (approval.appName ?? approval.requestKind)}
       </Text>
@@ -331,6 +339,7 @@ export function PendingUserInputCard(props: {
   readonly canOperate: boolean;
   readonly onStop: (() => void) | null;
   readonly composerShowsStop: boolean;
+  readonly standalone?: boolean;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -419,7 +428,13 @@ export function PendingUserInputCard(props: {
             const hint = question.multiSelect ? m(msg("Select all that apply")) : null;
             return (
               <View key={question.id} layout={{ gap: 8, paddingTop: 4 }}>
-                <MessageMarkdown threadRef={props.threadRef} text={question.question} />
+                {props.standalone ? (
+                  <Text color={theme.foreground} fontSize={15} numberOfLines={0}>
+                    {question.question}
+                  </Text>
+                ) : (
+                  <MessageMarkdown threadRef={props.threadRef} text={question.question} />
+                )}
                 {question.header.trim() && question.header.trim() !== question.question.trim() ? (
                   <Text fontSize={14} fontWeight="medium" color={theme.secondary}>
                     {question.header}
@@ -488,7 +503,13 @@ export function PendingUserInputCard(props: {
                         </View>
                         {option.preview ? (
                           <View layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>
-                            <MessageMarkdown threadRef={props.threadRef} text={option.preview} />
+                            {props.standalone ? (
+                              <Text color={theme.foreground} fontSize={15} numberOfLines={0}>
+                                {option.preview}
+                              </Text>
+                            ) : (
+                              <MessageMarkdown threadRef={props.threadRef} text={option.preview} />
+                            )}
                           </View>
                         ) : null}
                       </View>
@@ -530,11 +551,11 @@ export function PendingUserInputCard(props: {
           layout={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
           style={{ background: theme.subtle, cornerRadius: 22 }}
         >
-          <Icon name="chevron.down" size={16} color={theme.icon} />
+          <Icon name="xmark" size={16} color={theme.icon} />
           <MenuOverlay
             items={[]}
             onSelect={NOOP_SELECT}
-            accessibilityTitle={m(msg("Collapse user input"))}
+            accessibilityTitle={m(msg("Close"))}
             onPress={() => setCollapsed(true)}
           />
         </View>
@@ -547,7 +568,7 @@ export function PendingUserInputCard(props: {
             onPress={() => void submitUserInput(props.threadRef, request)}
           />
         </View>
-        {stop}
+        {props.composerShowsStop ? null : stop}
       </View>
       {request.dismissible ? (
         <Button

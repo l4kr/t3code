@@ -174,6 +174,8 @@ export const nestedScopePaths = Effect.fn("CheckpointService.nestedScopePaths")(
   return nested as NestedScopePaths;
 });
 
+type RepositoryScope = OrchestrationV2CheckpointScope & { readonly attachmentBaseline?: string };
+
 export interface CheckpointServiceV2Shape {
   readonly prepareRootRunScope: (input: {
     readonly threadId: ThreadId;
@@ -192,13 +194,13 @@ export interface CheckpointServiceV2Shape {
     readonly rootScope: OrchestrationV2CheckpointScope;
     readonly projectId: ProjectId;
     readonly worktreePath: string | null;
-  }) => Effect.Effect<ReadonlyArray<OrchestrationV2CheckpointScope>>;
+  }) => Effect.Effect<ReadonlyArray<RepositoryScope>>;
   /** As `repositoryScopes`, but null when the folders cannot be read: a rewind must not guess. */
   readonly repositoryScopesIfReadable: (input: {
     readonly rootScope: OrchestrationV2CheckpointScope;
     readonly projectId: ProjectId;
     readonly worktreePath: string | null;
-  }) => Effect.Effect<ReadonlyArray<OrchestrationV2CheckpointScope> | null>;
+  }) => Effect.Effect<ReadonlyArray<RepositoryScope> | null>;
   readonly nestedScopePaths: (
     scopes: ReadonlyArray<Pick<OrchestrationV2CheckpointScope, "id" | "cwd">>,
   ) => Effect.Effect<NestedScopePaths>;
@@ -251,6 +253,7 @@ export interface CheckpointServiceV2Shape {
     readonly capturedAt: DateTime.Utc;
     readonly baselineCapturedAt: DateTime.Utc;
     readonly baselineRecorded: boolean;
+    readonly attachmentBaseline?: string;
     readonly excludePaths?: ReadonlyArray<string>;
   }) => Effect.Effect<
     Option.Option<{
@@ -1065,7 +1068,10 @@ export const layer: Layer.Layer<
     const repositoryScopesIfReadable: CheckpointServiceV2Shape["repositoryScopesIfReadable"] =
       Effect.fn("CheckpointService.repositoryScopes")(
         function* (input) {
-          const workspace = yield* workspaceFolders.forThread(input);
+          const workspace = yield* workspaceFolders.forThread({
+            ...input,
+            threadId: input.rootScope.threadId,
+          });
           const submodules = yield* workspaceFolders.submodules({
             ...input,
             folders: workspace.folders,
@@ -1076,7 +1082,9 @@ export const layer: Layer.Layer<
               idAllocator.allocate
                 .checkpointScope({
                   threadId: input.rootScope.threadId,
-                  name: `repository:${folder.repositoryPath ?? folder.path}`,
+                  name: folder.attachmentId
+                    ? `attachment:${folder.attachmentId}`
+                    : `repository:${folder.repositoryPath ?? folder.path}`,
                 })
                 .pipe(
                   Effect.map(
@@ -1093,6 +1101,9 @@ export const layer: Layer.Layer<
                         advancesAppRunCount: false,
                         cwd: folder.path,
                         label: folder.name,
+                        ...(folder.attachmentBaseline
+                          ? { attachmentBaseline: folder.attachmentBaseline }
+                          : {}),
                         repositoryPath: folder.repositoryPath ?? folder.path,
                         createdAt: input.rootScope.createdAt,
                       }) satisfies OrchestrationV2CheckpointScope,
@@ -1161,7 +1172,15 @@ export const layer: Layer.Layer<
             .resolveCleanHead(cwd)
             .pipe(Effect.orElseSucceed(() => null));
           const stored = repositoryStates.get(id);
-          const known = stored?.ordinal === baselineOrdinal ? stored : undefined;
+          const known =
+            stored?.ordinal === baselineOrdinal
+              ? stored
+              : input.attachmentBaseline && !input.baselineRecorded
+                ? {
+                    cleanHead: input.attachmentBaseline,
+                    seenAt: Math.floor(DateTime.toEpochMillis(input.baselineCapturedAt) / 1000),
+                  }
+                : undefined;
           const cleanAtStart = known?.cleanHead ?? null;
           const unchanged = { changed: false as const, cleanHead };
           if (cleanHead !== null && cleanAtStart === cleanHead) return unchanged;

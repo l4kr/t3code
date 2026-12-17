@@ -571,7 +571,7 @@ export interface GhosttyTerminalSurfaceOptions {
   readonly onBinary: (data: string) => void;
   /** The terminal's own answers to queries from the PTY (DA, DSR, DECRQM), never typed input. */
   readonly onReply: (data: string) => void;
-  readonly onResize: (cols: number, rows: number) => void;
+  readonly onResize: (cols: number, rows: number, takeControl?: boolean) => void;
   readonly onSelectionChange: () => void;
   readonly beforeKey: (event: KeyboardEvent) => boolean;
   readonly onLinkActivate: (text: string, event: MouseEvent) => void;
@@ -749,6 +749,7 @@ export class GhosttyTerminalSurface {
     canvas.setAttribute("aria-hidden", "true");
 
     const input = document.createElement("textarea");
+    input.readOnly = true;
     input.className = "t3-ghostty-input";
     input.autocapitalize = "off";
     input.autocomplete = "off";
@@ -778,7 +779,9 @@ export class GhosttyTerminalSurface {
     };
     mount.replaceChildren(canvas, input, scrollbar);
 
-    const context = canvas.getContext("2d", { alpha: false });
+    const context = canvas.getContext("2d", {
+      alpha: mount.dataset?.terminalPalette !== undefined,
+    });
     if (!context) throw new Error("Canvas 2D is unavailable");
     context.fillStyle = `rgb(${options.theme.background.r}, ${options.theme.background.g}, ${options.theme.background.b})`;
     context.fillRect(0, 0, canvas.width, canvas.height);
@@ -826,6 +829,7 @@ export class GhosttyTerminalSurface {
         stopObservingI18n,
       );
       surface.fit();
+      input.readOnly = false;
       return surface;
     } catch (error) {
       stopObservingI18n();
@@ -953,6 +957,11 @@ export class GhosttyTerminalSurface {
     }
     this.applyFontMetrics();
   };
+
+  takeSizeControl(): void {
+    if (this.hasSize && !this.disposed)
+      this.options.onResize(this.measuredCols, this.measuredRows, true);
+  }
 
   resendSize(): void {
     this.resizeNotified = false;
@@ -2280,10 +2289,22 @@ export class GhosttyTerminalSurface {
       padding: CONTENT_PADDING,
       originY: this.originY,
       forceFull: this.forceFullRender,
+      transparentBackground:
+        this.mount.dataset?.terminalPalette === "profile" &&
+        ghosttyColorsEqual(this.snapshot.background, this.theme.background),
       cursorOn: this.cursorOn,
+      ...(this.theme.bold !== undefined
+        ? { bold: this.theme.bold, palette: this.theme.palette ?? [] }
+        : {}),
       previousCursorY: this.renderedCursorY,
       focused: this.focused,
       hoveredLinkRange: this.hoveredLink?.range ?? null,
+      ...(this.theme.selectionForeground !== undefined
+        ? { selectionForeground: this.theme.selectionForeground }
+        : {}),
+      ...(this.theme.cursorForeground !== undefined
+        ? { cursorForeground: this.theme.cursorForeground }
+        : {}),
       ...(this.theme.selectionBackground !== undefined
         ? { selectionBackground: this.theme.selectionBackground }
         : {}),

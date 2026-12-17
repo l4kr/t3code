@@ -1,3 +1,8 @@
+import { useHomeAsk } from "./useHomeAsk";
+import { Chip } from "../../components/ui/Chip";
+import { environmentThreadShells } from "../../state/threads";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { reviewScopeAtom } from "../threads/workspaceQueue";
 import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
 import { useGT, useMessages } from "gt-react-native";
 
@@ -260,6 +265,7 @@ function renderHomeScrollView(props: ScrollViewProps) {
 
 export function HomeScreen(props: HomeScreenProps) {
   const gt = useGT();
+  const ask = useHomeAsk(props);
   const rowLayout = useThreadRowLayout();
   const threadSwipes = useThreadSwipes();
   const m = useMessages();
@@ -531,11 +537,13 @@ export function HomeScreen(props: HomeScreenProps) {
   const pendingOrder = usePendingThreadOrder();
   const {
     layout: threadListLayout,
+    queues,
     items: threadListItems,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
+    askHistory: useAtomValue(environmentThreadShells.askThreadShellsAtom),
     threads: props.threads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
@@ -578,6 +586,10 @@ export function HomeScreen(props: HomeScreenProps) {
     if (messageId) {
       requestThreadMessageJump(scopedThreadKey(thread.environmentId, thread.id), messageId);
     }
+    appAtomRegistry.set(reviewScopeAtom, {
+      environmentId: props.selectedEnvironmentId,
+      projectRefs: scopedProjectGroup?.projectRefs,
+    });
     onSelectThread(thread);
   };
   const visibleThreads = threadListItems.flatMap((item) =>
@@ -588,12 +600,18 @@ export function HomeScreen(props: HomeScreenProps) {
   const { workingCount, pullRequestCount, snoozedCount, settledCount } = threadListLayout;
   const viewCounts = useMemo(
     () => ({
+      ask: queues.ask.length,
+      ready: queues.ready.length,
+      input: queues.input.length,
+      idle: queues.idle.length,
+      running: queues.running.length,
+      waiting: queues.waiting.length,
       working: workingCount,
       pullRequest: pullRequestCount,
       snoozed: snoozedCount,
       settled: settledCount,
     }),
-    [workingCount, pullRequestCount, snoozedCount, settledCount],
+    [queues, workingCount, pullRequestCount, snoozedCount, settledCount],
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors filtered visible thread availability up to HomeRouteScreen's Android header filter menu
   useEffect(() => {
@@ -621,6 +639,7 @@ export function HomeScreen(props: HomeScreenProps) {
   });
   const homeListItems = insertThreadListShelfSpacer(threadListItems);
   const hasAnyThreads =
+    queues.ask.length > 0 ||
     props.threads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
     threadListLayout.settledCount > 0 ||
@@ -815,6 +834,7 @@ export function HomeScreen(props: HomeScreenProps) {
         onNewThreadOnBranch={props.onNewThreadOnBranch}
         thread={thread}
         variant={item.item.variant}
+        projectIcon={item.item.projectIcon}
         outline={item.item.outline}
         groupEnd={item.item.groupEnd}
         groupActive={item.item.groupActive}
@@ -982,6 +1002,11 @@ export function HomeScreen(props: HomeScreenProps) {
                 }
                 variant="plain"
               />
+              {ask ? (
+                <View className="mt-4 items-center">
+                  <Chip icon="plus" label={gt`Ask`} onPress={ask} />
+                </View>
+              ) : null}
               {emptyState.loading ? (
                 <View className="mt-4 items-center">
                   <AppActivityIndicator colorClassName="accent-icon-muted" />
@@ -995,9 +1020,10 @@ export function HomeScreen(props: HomeScreenProps) {
     );
   }
 
-  const androidSectionBar =
-    Platform.OS === "android" ? (
+  const sectionBar =
+    Platform.OS === "android" || !workspace ? (
       <ThreadListSectionBar
+        onAsk={ask}
         view={props.view}
         counts={viewCounts}
         onViewChange={props.onViewChange}
@@ -1005,10 +1031,12 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     ) : null;
   const topSpacer =
-    Platform.OS === "ios" ? undefined : (
+    Platform.OS === "ios" ? (
+      sectionBar
+    ) : (
       <>
         <HomeTopContentSpacer />
-        {androidSectionBar}
+        {sectionBar}
       </>
     );
 
@@ -1017,6 +1045,7 @@ export function HomeScreen(props: HomeScreenProps) {
       {topSpacer}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
+          onAsk={ask}
           gutter={sidebarSurface ? 8 : 0}
           environments={props.environments}
           projects={pickableProjectGroups(
@@ -1070,13 +1099,21 @@ export function HomeScreen(props: HomeScreenProps) {
     ) : props.view !== "inbox" ? (
       <EmptyState
         title={
-          props.view === "working"
-            ? gt`Nothing working`
-            : props.view === "pullRequest"
-              ? gt`No threads awaiting a pull request`
-              : props.view === "snoozed"
-                ? gt`No snoozed threads`
-                : gt`No settled threads`
+          props.view === "ask"
+            ? gt`No threads yet`
+            : props.view === "ready"
+              ? gt`Nothing ready`
+              : props.view === "idle"
+                ? gt`No idle threads`
+                : props.view === "input" || props.view === "waiting"
+                  ? gt`Nothing waiting`
+                  : props.view === "running" || props.view === "working"
+                    ? gt`Nothing working`
+                    : props.view === "pullRequest"
+                      ? gt`No threads awaiting a pull request`
+                      : props.view === "snoozed"
+                        ? gt`No snoozed threads`
+                        : gt`No settled threads`
         }
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
@@ -1108,7 +1145,7 @@ export function HomeScreen(props: HomeScreenProps) {
       <View className={containerClassName}>
         <ScreenContent surface="screen">
           <HomeTopContentSpacer />
-          {androidSectionBar}
+          {sectionBar}
           <View
             className="flex-1 items-center justify-center px-4"
             style={{ paddingBottom: insets.bottom }}

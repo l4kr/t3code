@@ -1,4 +1,12 @@
-import { ProjectId, TaskFolder, TaskFolderError, TaskFolderRepository } from "@t3tools/contracts";
+import {
+  ThreadRepositoryAttachment,
+  type ThreadId,
+  ProjectId,
+  TaskFolder,
+  TaskFolderError,
+  TaskFolderRepository,
+} from "@t3tools/contracts";
+import { makeThreadWork } from "./ThreadWork.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -19,6 +27,18 @@ export class TaskFolderStore extends Context.Service<
   {
     /** The task folder that is, or contains, `target`. */
     readonly findContaining: (target: string) => Effect.Effect<TaskFolder | null, TaskFolderError>;
+    readonly work: Effect.Success<typeof makeThreadWork>;
+    readonly threadRepositories: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<ThreadRepositoryAttachment>, TaskFolderError>;
+    readonly attach: (
+      threadId: ThreadId,
+      attachment: ThreadRepositoryAttachment,
+    ) => Effect.Effect<void, TaskFolderError>;
+    readonly detach: (
+      threadId: ThreadId,
+      attachmentId: string,
+    ) => Effect.Effect<void, TaskFolderError>;
     readonly list: Effect.Effect<ReadonlyArray<TaskFolder>, TaskFolderError>;
     readonly put: (taskFolder: TaskFolder) => Effect.Effect<void, TaskFolderError>;
     readonly remove: (root: string) => Effect.Effect<void, TaskFolderError>;
@@ -145,7 +165,35 @@ const make = Effect.gen(function* () {
     writing,
   );
 
+  const attachmentJson = Schema.fromJsonString(ThreadRepositoryAttachment);
+  const encodeAttachment = Schema.encodeEffect(attachmentJson);
+  const readAttachments = SqlSchema.findAll({
+    Request: Schema.String,
+    Result: Schema.Struct({ attachment: attachmentJson }),
+    execute: (threadId) => sql`
+      SELECT attachment_json AS attachment FROM thread_repositories
+      WHERE thread_id = ${threadId} ORDER BY rowid
+    `,
+  });
   return TaskFolderStore.of({
+    work: yield* makeThreadWork,
+    threadRepositories: Effect.fn("TaskFolderStore.threadRepositories")(function* (threadId) {
+      const rows = yield* readAttachments(threadId).pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError(failed),
+      );
+      return rows.map(({ attachment }) => attachment);
+    }),
+    attach: Effect.fn("TaskFolderStore.attach")(function* (threadId, attachment) {
+      const encoded = yield* encodeAttachment(attachment);
+      yield* sql`INSERT INTO thread_repositories (thread_id, project_id, attachment_id, attachment_json)
+        VALUES (${threadId}, ${attachment.projectId}, ${attachment.attachmentId}, ${encoded})`;
+    }, Effect.mapError(failed)),
+    detach: Effect.fn("TaskFolderStore.detach")(function* (threadId, attachmentId) {
+      yield* sql`DELETE FROM thread_repositories WHERE thread_id = ${threadId} AND attachment_id = ${attachmentId}`.pipe(
+        Effect.mapError(failed),
+      );
+    }),
     findContaining,
     list: listRows(undefined).pipe(Effect.mapError(failed)),
     put,

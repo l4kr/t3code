@@ -1,3 +1,11 @@
+import { useHomeAsk } from "./useHomeAsk.ts";
+import {
+  dailyRows,
+  dailyViews,
+  deferredReviewsAtom,
+  workspaceQueues,
+  type DailyView,
+} from "../../../../mobile/src/features/threads/workspaceQueue.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type {
@@ -208,7 +216,7 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 // Card and slim rows are different view trees; separate cell types let UIKit reuse a cell that
 // already holds the right one, so React updates it instead of rebuilding it mid-scroll.
 type Rows = {
-  chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
+  chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton>; readonly version: string };
   group: {
     readonly heading: ThreadListGroupHeading;
     readonly sharedWakeLabelText: string | undefined;
@@ -294,7 +302,7 @@ function threadRowCellType(
 }
 
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
-  chips: (left, right) => left.key === right.key,
+  chips: (left, right) => left.data.version === right.data.version,
   group: (left, right) =>
     threadGroupHeadingsEqual(left.data.heading, right.data.heading) &&
     left.data.sharedWakeLabelText === right.data.sharedWakeLabelText &&
@@ -704,6 +712,7 @@ function ChatsContent() {
     environmentLabelById: searchEnvironmentLabelById,
   });
 
+  const [daily, setDaily] = useState<DailyView | null>("ready");
   const [openSection, setOpenSection] = useState<ThreadListSection | null>(null);
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
   const [selection, setSelection] = useState<ThreadSelectionState>(IDLE_THREAD_SELECTION);
@@ -719,7 +728,7 @@ function ChatsContent() {
   const layoutTime = threadListLayoutTime({ threads, now, searchQuery: query });
   const workingShelfEnabled = preferences.workingShelfEnabled;
   const boringSidebarEnabled = preferences.boringSidebarEnabled;
-  const activeReorderDisabled = workingShelfEnabled || boringSidebarEnabled;
+  const activeReorderDisabled = daily !== null || workingShelfEnabled || boringSidebarEnabled;
   const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
   const { projectFolders, folderScopeByKey } = useMemo(() => {
     if (!boringSidebarEnabled) {
@@ -829,7 +838,22 @@ function ChatsContent() {
       ),
     [countUnloadedSettled, threads, olderSettledScopes],
   );
-  const layout = useMemo(
+  const askHistory = useAtomValue(environmentThreadShells.askThreadShellsAtom);
+  const deferred = useAtomValue(deferredReviewsAtom);
+  const queues = useMemo(
+    () =>
+      workspaceQueues({
+        threads,
+        askHistory,
+        environmentId: environmentFilter === "all" ? null : environmentFilter,
+        projectRefs,
+        now: layoutTime,
+        deferred,
+        isWorking: inbox.isWorking,
+      }),
+    [threads, askHistory, environmentFilter, projectRefs, layoutTime, deferred, inbox.isWorking],
+  );
+  const baseLayout = useMemo(
     () =>
       buildThreadListItems({
         pendingOrder,
@@ -879,6 +903,23 @@ function ChatsContent() {
       isListedSettled,
       unloadedSettledCount,
     ],
+  );
+  const layout = useMemo(
+    () =>
+      daily === null || searching
+        ? baseLayout
+        : {
+            ...baseLayout,
+            items: dailyRows(queues[daily], daily),
+            groupHeadings: [],
+            projectFolders: null,
+            workingShelfHeaderIndex: null,
+            pullRequestShelfHeaderIndex: null,
+            snoozedShelfHeaderIndex: null,
+            settledShelfHeaderIndex: null,
+            hiddenSettledCount: 0,
+          },
+    [daily, searching, baseLayout, queues],
   );
   const sectionLayout = useMemo(
     () =>
@@ -934,6 +975,7 @@ function ChatsContent() {
         ? null
         : new Set(projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`));
     const foldedQuery = searchQuery.toLocaleLowerCase();
+    if (!searching && daily !== null && daily !== "running") return [];
     return allPendingTasks.filter(
       (task) =>
         (environmentFilter === "all" || task.environmentId === environmentFilter) &&
@@ -941,7 +983,7 @@ function ChatsContent() {
           scopedProjectKeys.has(`${task.environmentId}:${task.projectId}`)) &&
         (foldedQuery === "" || task.title.toLocaleLowerCase().includes(foldedQuery)),
     );
-  }, [allPendingTasks, environmentFilter, projectRefs, searchQuery]);
+  }, [daily, searching, allPendingTasks, environmentFilter, projectRefs, searchQuery]);
   const snoozeLabelNow = `${now.slice(0, 16)}:00.000Z`;
   const items = useMemo(
     () =>
@@ -1088,10 +1130,64 @@ function ChatsContent() {
   const hasVisibleThreads = visibleThreads.length > 0;
   const { sectionCounts } = layout;
   const sectionTabs = useMemo(
-    () => threadListSectionTabs(sectionCounts, openSection, m),
-    [sectionCounts, openSection, m],
+    () =>
+      threadListSectionTabs(sectionCounts, openSection, m).filter(
+        (section) => daily === null || section.view !== "working",
+      ),
+    [daily, sectionCounts, openSection, m],
+  );
+  const startAsk = useHomeAsk(focused, query, (environmentId, threadId, title) =>
+    selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
+      environmentId,
+      threadId,
+      title,
+      subtitle: m(msg("Ask")),
+    }),
+  );
+  const askChip = useMemo<ChipButton | null>(
+    () =>
+      startAsk
+        ? {
+            id: "new-ask",
+            label: m(msg("Ask")),
+            icon: "plus",
+            onPress: startAsk,
+          }
+        : null,
+    [m, startAsk],
   );
   const { rowChips, rowChipsKey } = useMemo(() => {
+    const names = {
+      ask: m(msg("Ask")),
+      input: m(msg("Awaiting Input")),
+      ready: m(msg({ context: "thread list section" })`Ready`),
+      idle: m(msg({ context: "thread list section" })`Idle`),
+      running: m(msg({ context: "thread list section" })`Running`),
+      waiting: m(msg({ context: "thread list section" })`Waiting`),
+    };
+    const icons = {
+      ask: "questionmark.circle.fill",
+      input: "questionmark.circle.fill",
+      ready: "checkmark.circle",
+      idle: "tray.and.arrow.down",
+      running: "circle.dashed",
+      waiting: "clock",
+    };
+    const tabs = dailyViews
+      .filter(
+        (view) => (view !== "ask" && view !== "input") || queues[view].length > 0 || daily === view,
+      )
+      .map((view) => ({
+        id: `daily-${view}`,
+        label: `${names[view]} ${queues[view].length}`,
+        icon: icons[view],
+        active: daily === view,
+        onPress: () => {
+          setOpenSection(null);
+          setDaily(daily === view ? null : view);
+          setQuery("");
+        },
+      }));
     const groups: ReadonlyArray<FilterGroup | ChipButton> = hasVisibleThreads
       ? [
           ...listChips,
@@ -1105,10 +1201,21 @@ function ChatsContent() {
         ]
       : listChips;
     return {
-      rowChips: groups,
-      rowChipsKey: `${chipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
+      rowChips: [...(askChip ? [askChip] : []), ...tabs, ...groups],
+      rowChipsKey: `${askChip?.label ?? ""}:${daily}:${tabs.map((tab) => tab.label).join("|")}:${chipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
     };
-  }, [listChips, chipsKey, hasVisibleThreads, m, selectionMode, cancelSelection, startMultiSelect]);
+  }, [
+    askChip,
+    daily,
+    queues,
+    listChips,
+    chipsKey,
+    hasVisibleThreads,
+    m,
+    selectionMode,
+    cancelSelection,
+    startMultiSelect,
+  ]);
 
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
@@ -1145,6 +1252,10 @@ function ChatsContent() {
     }
     return lines;
   }, [delegatedTasksByParent, labelByEnvironmentId, machineByEnvironmentId]);
+  const reviewScope = useMemo(
+    () => ({ environmentId: environmentFilter === "all" ? null : environmentFilter, projectRefs }),
+    [environmentFilter, projectRefs],
+  );
   const contextFor = useCallback(
     (item: ThreadListThreadRow): ThreadRowContext => {
       const { thread, pinned } = item.item;
@@ -1153,6 +1264,7 @@ function ChatsContent() {
       const operate = operateScopes.get(environmentId);
       const projectKey = `${environmentId}:${thread.projectId}`;
       return {
+        reviewScope,
         project: projectByKey.get(projectKey) ?? null,
         projectIconFallbacks: projectIconFallbacksByKey.get(projectKey),
         canOperate: operate?.canOperate ?? false,
@@ -1195,6 +1307,7 @@ function ChatsContent() {
       };
     },
     [
+      reviewScope,
       projectByKey,
       projectIconFallbacksByKey,
       operateScopes,
@@ -1337,6 +1450,7 @@ function ChatsContent() {
   );
 
   const hasAnyThreads =
+    askHistory.length > 0 ||
     threads.some((thread) => thread.archivedAt === null) ||
     allPendingTasks.length > 0 ||
     layout.settledCount > 0 ||
@@ -1381,8 +1495,23 @@ function ChatsContent() {
     return thread ? { environmentId: thread.environmentId, projectId: thread.projectId } : null;
   }, [selectedThreadKey, threads]);
 
-  const { title: emptyTitle, detail: emptyDetail } = listEmpty;
-  const sectionsHoldThreads = searchQuery === "" && sectionTabs.length > 0;
+  const { title: emptyTitle, detail: emptyDetail } =
+    daily !== null && searchQuery === ""
+      ? {
+          title:
+            daily === "ready"
+              ? m(msg("Nothing ready"))
+              : daily === "idle"
+                ? m(msg("No idle threads"))
+                : daily === "input" || daily === "waiting"
+                  ? m(msg("Nothing waiting"))
+                  : daily === "running"
+                    ? m(msg("Nothing working"))
+                    : m(msg("No threads yet")),
+          detail: "",
+        }
+      : listEmpty;
+  const sectionsHoldThreads = searchQuery === "" && daily === null && sectionTabs.length > 0;
 
   // Chats stays mounted under a thread. Submit rows only when Chats is visible. A layout effect
   // hands rows known at mount to the list in the commit that mounts it; the list applies them in
@@ -1392,15 +1521,21 @@ function ChatsContent() {
     // Android keeps Environment/Project filters in the header's funnel menu like apps/mobile.
     const shownChips =
       Platform.OS === "android"
-        ? rowChips.filter((chip) => "id" in chip && chip.id === "recalled-search")
+        ? rowChips.filter(
+            (chip) =>
+              "id" in chip &&
+              (chip.id === "new-ask" ||
+                chip.id === "recalled-search" ||
+                chip.id.startsWith("daily-")),
+          )
         : rowChips;
     const chips =
       environmentCount > 0 && shownChips.length > 0
         ? [
             {
               type: "chips" as const,
-              key: `chips:${recalledQuery ?? ""}:${rowChipsKey}`,
-              data: { groups: shownChips },
+              key: "chips",
+              data: { groups: shownChips, version: `${recalledQuery ?? ""}:${rowChipsKey}` },
             },
           ]
         : [];
@@ -1778,7 +1913,9 @@ function ChatsContent() {
           sidebarPane={inSidebar}
           {...(emptyState.showsAddEnvironment
             ? { action: { label: m(msg("Add environment")), onPress: openAddEnvironment } }
-            : {})}
+            : askChip
+              ? { action: { label: askChip.label, onPress: askChip.onPress } }
+              : {})}
         />
       )}
       <ThreadListSectionPopover

@@ -49,6 +49,8 @@ describe("chat canvas model", () => {
         reserveDetailsLane,
       });
     const docked = model(true);
+    expect(docked.detailsCardMode).toBe("popover");
+    expect(docked.detailsCardPlacement).toBeNull();
     const dockLeft = docked.preferredDetailsCard!.x;
     expect(docked.layout.chat.left + docked.layout.chat.width).toBeLessThan(dockLeft);
     const open = model(false);

@@ -391,13 +391,7 @@ const desktopRenders = (tabId: string) => {
   }
   return desktopTabs.has(tabId);
 };
-const shownDesktopTabs = new (class extends Set<string> {
-  override add(tabId: string) {
-    super.add(tabId);
-    desktopDetaches.emit("shown", tabId);
-    return this;
-  }
-})();
+const shownDesktopTabs = new Set<string>();
 const releasedDesktopTabs: Array<string> = [];
 const desktopConnections: Array<{
   endpoint: string;
@@ -457,16 +451,6 @@ const dependencies = Layer.mergeAll(
     ),
     isAttached: (key) => Effect.sync(() => desktopRenders(key.tabId)),
     isShown: (key) => shownDesktopTabs.has(key.tabId),
-    awaitShown: (key, timeout) =>
-      shownDesktopTabs.has(key.tabId)
-        ? Effect.succeed(true)
-        : Effect.callback<boolean>((resume) => {
-            const onShown = (tabId: string) => {
-              if (tabId === key.tabId) resume(Effect.succeed(true));
-            };
-            desktopDetaches.on("shown", onShown);
-            return Effect.sync(() => desktopDetaches.off("shown", onShown));
-          }).pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.succeed(false) })),
     loadFailure: () => undefined,
     endpoint: (key) =>
       Effect.acquireRelease(Effect.succeed(`ws://desktop/${key.tabId}`), () =>
@@ -3484,29 +3468,32 @@ it.effect(
     ).pipe(Effect.provide(layer)),
 );
 
-it.effect("preview_open reports a tab it shows as visible once the client attaches", () =>
+it.effect("preview_open lists the tab without forcing a viewer and reports later viewing", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const browser = yield* ServerBrowser.ServerBrowser;
       const broker = yield* Broker.PreviewAutomationBroker;
       const manager = yield* Manager.PreviewManager;
-      const events = yield* manager.subscribeEvents;
       yield* Effect.yieldNow;
-      // Like a real client, the stream attaches asynchronously after the reveal request arrives.
-      yield* Effect.gen(function* () {
-        let event;
-        do event = yield* PubSub.take(events);
-        while (event.type !== "navigated" || !event.snapshot.revealRequest);
-        yield* browser.attachViewer(viewerInput(event.tabId, false)).pipe(Effect.forkScoped);
-      }).pipe(Effect.forkScoped);
-
       const opened = yield* broker.invoke<PreviewAutomationStatus>({
         scope,
         operation: "open",
         input: { reuseExistingTab: false, open: true },
       });
-
-      expect(opened.visible).toBe(true);
+      expect(opened.visible).toBe(false);
+      const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
+      expect(sessions).toMatchObject([
+        { tabId: opened.tabId, reveal: true, revealRequest: { force: false } },
+      ]);
+      const tabId = PreviewTabId.make(sessions[0]!.tabId);
+      yield* browser.attachViewer(viewerInput(tabId, false));
+      const status = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        tabId,
+        operation: "status",
+        input: {},
+      });
+      expect(status.visible).toBe(true);
     }),
   ).pipe(Effect.provide(layer)),
 );

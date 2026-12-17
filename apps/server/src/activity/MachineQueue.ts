@@ -6,6 +6,8 @@ import {
   LOCAL_DEVICE_HOST_ID,
   MachineActivityError,
   MachineQueueSnapshot,
+  type MachineReservationChange,
+  type MachineReservation,
   type OrchestrationV2LinkedSender,
   type ThreadId,
   type EnvironmentId,
@@ -36,6 +38,7 @@ import {
 
 const Result = Schema.Struct({
   snapshot: MachineQueueSnapshot,
+  blocked: Schema.Boolean,
   id: Schema.NullOr(Schema.String),
   position: Schema.NullOr(Schema.Int),
 });
@@ -110,6 +113,28 @@ export class MachineQueue extends Context.Service<
   MachineQueue,
   {
     readonly snapshot: Effect.Effect<MachineQueueSnapshot, MachineActivityError>;
+    readonly registerWait: (threadId: ThreadId) => () => void;
+    readonly reservation: Effect.Effect<MachineReservation | undefined, MachineActivityError>;
+    readonly unreadableReservation: Effect.Effect<string | undefined, MachineActivityError>;
+    readonly controlReservation: (
+      change: Extract<MachineReservationChange, { action: "end" | "extend" }>,
+      caller: {
+        readonly environmentId: EnvironmentId;
+        readonly threadId: ThreadId;
+        readonly runId: string;
+      },
+    ) => Effect.Effect<MachineReservation | undefined, MachineActivityError>;
+    readonly ancestorsOf: (
+      id: ThreadId,
+    ) => Effect.Effect<readonly ThreadId[], MachineActivityError>;
+    readonly configureReservation: (
+      change: MachineReservationChange,
+    ) => Effect.Effect<MachineReservation | undefined, MachineActivityError>;
+    readonly blocked: (
+      threadId?: ThreadId,
+      ready?: DeviceReadiness,
+      simulator?: boolean,
+    ) => Effect.Effect<boolean, MachineActivityError>;
     readonly setSimulatorLimit: (limit: number) => Effect.Effect<void, MachineActivityError>;
     readonly acquireSimulator: (input: {
       threadId: ThreadId;
@@ -117,6 +142,7 @@ export class MachineQueue extends Context.Service<
       ready: DeviceReadiness;
       booted: readonly DeviceSummary[];
       waitMs?: number | undefined;
+      manual?: boolean;
     }) => Effect.Effect<SimulatorLease, DeviceHostUnavailableError | DeviceQueuedError>;
     readonly hostSnapshot: (
       ready: DeviceReadiness,
@@ -199,6 +225,26 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
       }
     }).pipe(Effect.ensuring(Effect.sync(() => watching.delete(id))), Effect.forkIn(scope));
   });
+  const ancestorsOf = Effect.fn("MachineQueue.ancestorsOf")(function* (id: ThreadId) {
+    const ancestors: ThreadId[] = [];
+    const seen = new Set([id]);
+    let cursor = id;
+    while (seen.size <= 64) {
+      const thread = yield* getThreadShell(cursor).pipe(Effect.mapError(unavailable));
+      if (!thread || thread.archivedAt !== null || thread.deletedAt !== null) break;
+      const parent =
+        thread.lineage.relationshipToParent === "subagent"
+          ? thread.lineage.parentThreadId
+          : thread.delegatedFrom?.environmentId === environmentId
+            ? thread.delegatedFrom.threadId
+            : null;
+      if (!parent || seen.has(parent)) break;
+      seen.add(parent);
+      ancestors.push(parent);
+      cursor = parent;
+    }
+    return ancestors;
+  });
   const game: MachineQueue["Service"]["game"] = Effect.fn("MachineQueue.game")(
     function* (sender, namespace, input) {
       const owner = ownerKey("game", namespace, sender.environmentId, sender.threadId);
@@ -214,21 +260,30 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
           ? { status: "granted" as const, position: 0, leaseId: ticket.id }
           : released;
       }
+      const ancestors =
+        sender.environmentId === environmentId ? yield* ancestorsOf(sender.threadId) : [];
       const request = { ...sender, title: sender.title.slice(0, 160), kind: "game" as const };
       const until = (yield* Clock.currentTimeMillis) + (input.waitMs ?? QUEUE_WAIT_MS);
-      let ticket = yield* local({ action: "join", owner, request, booted: [] });
+      let ticket = yield* local({ action: "join", owner, request, ancestors, booted: [] });
       const id = ticket.id!;
       const wait = Effect.gen(function* () {
         while (ticket.id && ticket.position !== 0) {
           if (ticket.position === 1 && ticket.snapshot.active.length === 0) {
             const ids = yield* bootedIds;
-            ticket = yield* local({ action: "acquire", id, owner, request, booted: ids });
+            ticket = yield* local({
+              action: "acquire",
+              id,
+              owner,
+              request,
+              ancestors,
+              booted: ids,
+            });
             if (!ticket.id || ticket.position === 0) return;
           }
           const left = until - (yield* Clock.currentTimeMillis);
           if (left <= 0) return;
           yield* Effect.sleep(Math.min(left, 1500));
-          ticket = yield* local({ action: "join", id, owner, request, booted: [] });
+          ticket = yield* local({ action: "join", id, owner, request, ancestors, booted: [] });
         }
       });
       // An interrupted call keeps its place: a restarting server's waits resume, and release leaves.
@@ -241,6 +296,141 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
 
   const storeFor = (ready: DeviceReadiness) =>
     ready.hostId === LOCAL_DEVICE_HOST_ID ? local : remoteStore(ready);
+  const lookup = (threadId: ThreadId) =>
+    getThreadShell(threadId).pipe(Effect.mapError(unavailable));
+  const reconcile = Effect.fn("MachineQueue.reconcile")(function* (result: Result) {
+    const owner = result.snapshot.reservation;
+    if (!owner?.threadId || owner.environmentId !== environmentId) return result;
+    const thread = yield* lookup(owner.threadId);
+    if (
+      !thread ||
+      thread.archivedAt !== null ||
+      thread.deletedAt !== null ||
+      thread.activeRunId !== owner.runId
+    ) {
+      return yield* local({ action: "end", id: owner.id });
+    }
+    const now = yield* Clock.currentTimeMillis;
+    if (owner.untilRunEnds && owner.expiresAt - now < 120000) {
+      return yield* local({ action: "refresh", id: owner.id, expiresAt: now + 300000 });
+    }
+    return result;
+  });
+  const reservation = local({ action: "admit", environmentId }).pipe(
+    Effect.flatMap(reconcile),
+    Effect.map((result) => result.snapshot.reservation),
+  );
+  const waiting = new Map<symbol, ThreadId>();
+  const snapshot = Effect.gen(function* () {
+    const result = yield* local({ action: "snapshot" });
+    const current =
+      (yield* reconcile(result)) === result
+        ? result.snapshot
+        : (yield* local({ action: "snapshot" })).snapshot;
+    if (!waiting.size || current.reservation?.scope !== "machine") return current;
+    return { ...current, waitingRuns: [...new Set(waiting.values())] };
+  });
+  const configureReservation = Effect.fn("MachineQueue.configureReservation")(function* (
+    change: MachineReservationChange,
+  ) {
+    if (change.action === "clearUnreadable") {
+      const result = yield* local(change);
+      if (result.blocked)
+        return yield* new MachineActivityError({
+          reason: "The reservation changed. Refresh the machine queue.",
+        });
+      return undefined;
+    }
+    const expiresAt =
+      (yield* Clock.currentTimeMillis) +
+      (change.action === "end"
+        ? 0
+        : change.action === "reserveRun"
+          ? 300000
+          : change.minutes * 60000);
+    const conflict = new MachineActivityError({
+      reason: "The reservation changed. Refresh the machine queue.",
+    });
+    if (change.action === "end" || change.action === "extend") {
+      const result = yield* local(
+        change.action === "end" ? change : { action: "extend", id: change.id, expiresAt },
+      );
+      if (result.blocked) return yield* conflict;
+      return result.snapshot.reservation;
+    }
+    if (yield* reservation) return yield* conflict;
+    const thread = change.threadId ? yield* lookup(change.threadId) : null;
+    if (
+      change.threadId &&
+      (!thread?.activeRunId ||
+        thread.archivedAt ||
+        thread.deletedAt ||
+        (change.action === "reserveRun" && change.runId !== thread.activeRunId))
+    )
+      return yield* new MachineActivityError({
+        reason: "Choose a running thread on this machine.",
+      });
+    const result = yield* local({
+      action: "reserve",
+      scope: change.scope,
+      environmentId,
+      expiresAt,
+      ...(change.action === "reserveRun" ? { untilRunEnds: true } : {}),
+      ...(thread?.activeRunId
+        ? { threadId: thread.id, title: thread.title.slice(0, 160), runId: thread.activeRunId }
+        : {}),
+    });
+    if (result.blocked) return yield* conflict;
+    return result.snapshot.reservation;
+  });
+  const controlReservation: MachineQueue["Service"]["controlReservation"] = Effect.fn(
+    "MachineQueue.controlReservation",
+  )(function* (change, caller) {
+    const denied = new MachineActivityError({
+      reason:
+        "Only the owning task on this host may change this reservation. Personal reservations can be changed in machine activity.",
+    });
+    if (caller.environmentId !== environmentId) return yield* denied;
+    const thread = yield* lookup(caller.threadId);
+    if (
+      !thread ||
+      thread.archivedAt !== null ||
+      thread.deletedAt !== null ||
+      thread.activeRunId !== caller.runId ||
+      thread.linkOrigin ||
+      (thread.delegatedFrom && thread.delegatedFrom.environmentId !== environmentId)
+    )
+      return yield* denied;
+    const current = yield* reservation;
+    if (
+      !current?.threadId ||
+      current.id !== change.id ||
+      current.environmentId !== environmentId ||
+      (current.threadId !== caller.threadId &&
+        !(yield* ancestorsOf(caller.threadId)).includes(current.threadId))
+    )
+      return yield* denied;
+    return yield* configureReservation(change);
+  });
+  const blocked = Effect.fn("MachineQueue.blocked")(function* (
+    threadId?: ThreadId,
+    ready?: DeviceReadiness,
+    simulator = false,
+  ) {
+    const store = ready ? storeFor(ready) : local;
+    const admission = { action: "admit", threadId, environmentId, simulator } as const;
+    let result = yield* store(admission);
+    if (
+      store === local &&
+      result.snapshot.reservation?.threadId &&
+      (yield* reconcile(result)) !== result
+    )
+      result = yield* local(admission);
+    const owner = result.snapshot.reservation;
+    if (!threadId || !result.blocked || owner?.environmentId !== environmentId || !owner.threadId)
+      return result.blocked;
+    return !(yield* ancestorsOf(threadId)).includes(owner.threadId);
+  });
   const hostSnapshot: MachineQueue["Service"]["hostSnapshot"] = (ready) =>
     storeFor(ready)({ action: "snapshot" }).pipe(Effect.map(({ snapshot }) => snapshot));
   const withdraw: MachineQueue["Service"]["withdraw"] = ({ threadId, device, ready }) =>
@@ -256,7 +446,7 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
   const simulatorUsers = new Map<string, number>();
   const acquireSimulator: MachineQueue["Service"]["acquireSimulator"] = Effect.fn(
     "MachineQueue.acquireSimulator",
-  )(function* ({ threadId, device, ready, booted, waitMs }) {
+  )(function* ({ threadId, device, ready, booted, waitMs, manual = false }) {
     const hostId = device.hostId;
     const store = storeFor(ready);
     const deviceId = device.platform === "android" ? device.name : device.id;
@@ -275,15 +465,21 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
     let waited = false;
     const failed = (cause: unknown) =>
       new DeviceHostUnavailableError({ hostId, reason: unavailable().message, cause });
+    const ancestors = manual ? [] : yield* ancestorsOf(threadId).pipe(Effect.mapError(failed));
     const leave = store({ action: "leave", owner }).pipe(Effect.ignore);
     const wait = Effect.gen(function* () {
       while (true) {
         const ids = listing
           .filter((d) => d.booted && !d.physical)
           .map((d) => (d.platform === "android" ? d.name : d.id));
-        const result = yield* store({ action: "acquire", owner, request, booted: ids }).pipe(
-          Effect.mapError(failed),
-        );
+        const result = yield* store({
+          action: "acquire",
+          owner,
+          request,
+          ancestors,
+          manual,
+          booted: ids,
+        }).pipe(Effect.mapError(failed));
         if (result.position !== 0 && result.snapshot.simulatorLimit === 0) {
           yield* leave;
           return yield* new DeviceHostUnavailableError({
@@ -326,11 +522,15 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
           });
         }
         waited = true;
-        const keepPlace = store({ action: "join", id, owner, request, booted: [] }).pipe(
-          Effect.ignore,
-          Effect.delay("20 seconds"),
-          Effect.forever,
-        );
+        const keepPlace = store({
+          action: "join",
+          id,
+          owner,
+          request,
+          ancestors,
+          manual,
+          booted: [],
+        }).pipe(Effect.ignore, Effect.delay("20 seconds"), Effect.forever);
         listing = (yield* Effect.sleep("2 seconds").pipe(
           Effect.andThen(ready.devices.list),
           (list) => Effect.scoped(Effect.forkScoped(keepPlace).pipe(Effect.andThen(list))),
@@ -343,7 +543,22 @@ export const makeWithHost = Effect.fn("MachineQueue.makeWithHost")(function* (
   });
 
   return MachineQueue.of({
-    snapshot: local({ action: "snapshot" }).pipe(Effect.map((r) => r.snapshot)),
+    snapshot,
+    registerWait: (threadId) => {
+      const key = Symbol();
+      waiting.set(key, threadId);
+      return () => {
+        waiting.delete(key);
+      };
+    },
+    reservation,
+    unreadableReservation: local({ action: "diagnose" }).pipe(
+      Effect.map((result) => result.id ?? undefined),
+    ),
+    controlReservation,
+    ancestorsOf,
+    configureReservation,
+    blocked,
     setSimulatorLimit: Effect.fn("MachineQueue.setSimulatorLimit")((limit: number) =>
       local({ action: "limit", limit }).pipe(Effect.asVoid),
     ),
@@ -367,6 +582,13 @@ export const layer = Layer.effect(
       rows.pipe(
         Effect.map((all) => findDevices(all).map((d) => d.id)),
         Effect.mapError(unavailable),
+      ),
+    );
+    yield* forkParked(
+      queue.reservation.pipe(
+        Effect.ignore,
+        Effect.repeat(Schedule.spaced("30 seconds")),
+        Effect.asVoid,
       ),
     );
     if ((yield* HostProcess.Platform) !== "darwin") return queue;

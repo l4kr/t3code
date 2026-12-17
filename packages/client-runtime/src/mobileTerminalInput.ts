@@ -164,3 +164,27 @@ export function createTerminalPasteSession(): TerminalPasteSession {
     },
   };
 }
+
+const NATIVE_FONTS = {
+  meslo: "MesloLGS-NF-Regular",
+  menlo: { bold: "Menlo-Bold", regular: "Menlo-Regular" },
+  couriernew: { bold: "CourierNewPS-BoldMT", regular: "CourierNewPSMT" },
+} as const;
+
+export function resolveMobileTerminalFont(
+  profile: { readonly family: string; readonly bold: boolean } | null | undefined,
+  platform: string,
+  fallback: string,
+) {
+  for (const candidate of profile?.family.split(",") ?? []) {
+    const name = candidate
+      .trim()
+      .replace(/^["']|["']$/gu, "")
+      .replace(/[ _-]/gu, "")
+      .toLowerCase();
+    if (/^meslolgs(nf|nerdfont(mono)?)?(regular|bold)?$/u.test(name)) return NATIVE_FONTS.meslo;
+    if (platform === "ios" && (name === "menlo" || name === "couriernew"))
+      return NATIVE_FONTS[name][profile?.bold ? "bold" : "regular"];
+  }
+  return fallback;
+}

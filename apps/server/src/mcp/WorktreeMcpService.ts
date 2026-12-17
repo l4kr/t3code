@@ -1,7 +1,16 @@
 import {
   CommandId,
   type GitCommandError,
+  type ThreadReleaseAction,
+  type VcsReleaseQueueResult,
   type TaskFolderError,
+  type ThreadRepositoryChange,
+  type ThreadWorkReport,
+  type ThreadWorkKey,
+  type ThreadWorkOutcome,
+  type ThreadRepositoryAttachment,
+  type ThreadRepositoryRead,
+  type ThreadRepositoryContent,
   MessageId,
   type ProjectId,
   WorktreeMcpFailure,
@@ -36,10 +45,36 @@ import type { McpInvocationScope, McpThreadInvocationScope } from "./McpInvocati
 export class WorktreeMcpService extends Context.Service<
   WorktreeMcpService,
   {
+    readonly reportWork: (
+      scope: McpInvocationScope,
+      input: ThreadWorkReport,
+    ) => Effect.Effect<{ completed: number; total: number }, WorktreeMcpFailure>;
+    readonly lookupWork: (
+      scope: McpInvocationScope,
+      input: ThreadWorkKey,
+    ) => Effect.Effect<
+      { outcomes: ReadonlyArray<ThreadWorkOutcome>; next: string },
+      WorktreeMcpFailure
+    >;
+    readonly changeRepository: (
+      scope: McpInvocationScope,
+      input: ThreadRepositoryChange,
+    ) => Effect.Effect<
+      { repositories: ReadonlyArray<ThreadRepositoryAttachment> },
+      WorktreeMcpFailure
+    >;
+    readonly readRepository: (
+      scope: McpInvocationScope,
+      input: ThreadRepositoryRead,
+    ) => Effect.Effect<ThreadRepositoryContent, WorktreeMcpFailure>;
     readonly handoff: (
       scope: McpInvocationScope,
       input: WorktreeMcpHandoffInput,
     ) => Effect.Effect<WorktreeMcpHandoffResult, WorktreeMcpFailure>;
+    readonly releaseQueue: (
+      scope: McpInvocationScope,
+      input: ThreadReleaseAction,
+    ) => Effect.Effect<VcsReleaseQueueResult, WorktreeMcpFailure>;
     readonly status: (
       scope: McpInvocationScope,
     ) => Effect.Effect<WorktreeMcpStatusResult, WorktreeMcpFailure>;
@@ -101,6 +136,11 @@ const make = Effect.gen(function* () {
       : Effect.fail(
           failure("capability_denied", "This MCP credential does not grant worktree capabilities."),
         );
+
+  const requireWorkAccess = (scope: McpInvocationScope) =>
+    scope.runtimeModeCeiling !== undefined && scope.runtimeModeCeiling !== "full-access"
+      ? Effect.fail(failure("capability_denied", "This operation requires full access."))
+      : requireCapability(scope);
 
   const loadThread = (scope: McpThreadInvocationScope) =>
     threadManagement.getThreadRecords(scope.thread.threadId, []).pipe(
@@ -542,7 +582,14 @@ const make = Effect.gen(function* () {
         yield* vcsStatusBroadcaster.refreshAfterCheckout(worktreePath);
       }
 
+      const repositories =
+        worktreePath === null
+          ? []
+          : yield* taskFolders
+              .threadRepositories(scope.thread.threadId)
+              .pipe(asOperationFailed("Unable to read attachments"));
       const result: WorktreeMcpStatusResult = {
+        ...(repositories.length ? { repositories } : {}),
         attached: worktreePath !== null,
         worktreePath,
         branch: checkedOutBranch ?? recordedBranch,
@@ -564,7 +611,114 @@ const make = Effect.gen(function* () {
     return yield* gitWorkflow.listRefs({ ...refs, cwd });
   });
 
-  return WorktreeMcpService.of({ handoff, status, listRefs });
+  return WorktreeMcpService.of({
+    handoff,
+    status,
+    listRefs,
+    releaseQueue: Effect.fn("WorktreeMcpService.releaseQueue")(function* (
+      caller,
+      { action, attachmentId },
+    ) {
+      yield* requireCapability(caller);
+      const scope = yield* requireThreadScope(caller);
+      const { thread } = yield* loadThread(scope);
+      if (
+        scope.thread.subagent ||
+        thread.linkOrigin ||
+        TaskFolders.projectCommandsForAgent(thread.linkOrigin, thread, maxRuntimeMode) !==
+          "permitted" ||
+        (caller.runtimeModeCeiling && caller.runtimeModeCeiling !== "full-access")
+      )
+        return yield* failure(
+          "capability_denied",
+          "Release queue access requires an authorized local full-access thread.",
+        );
+      const project = yield* loadProject(scope, thread.projectId);
+      const threadId = scope.thread.threadId;
+      let cwd = thread.worktreePath ?? project.workspaceRoot;
+      if (attachmentId !== undefined) {
+        const entries = yield* taskFolders
+          .threadRepositories(threadId)
+          .pipe(asOperationFailed("Cannot inspect attached repositories"));
+        const editable = entries.find(
+          (entry) =>
+            entry.attachmentId === attachmentId &&
+            entry.threadWorktreePath === thread.worktreePath &&
+            entry.available !== false,
+        );
+        if (!editable?.worktreePath)
+          return yield* failure(
+            "capability_denied",
+            "Choose an available editable repository attached to this thread.",
+          );
+        cwd = editable.worktreePath;
+      }
+      if (action.kind === "status" || action.kind === "release" || action.kind === "unstage") {
+        const status = yield* vcsStatusBroadcaster
+          .refreshProjectReleases({ cwd })
+          .pipe(asOperationFailed("Cannot inspect the release queue"));
+        const queue = status.releaseQueue;
+        if (!queue) return yield* failure("operation_failed", "No release queue is available.");
+        if (action.kind === "status") return { queue, inspection: null };
+        if (
+          action.kind === "release"
+            ? queue.current?.threadId !== threadId
+            : !queue.staged.some(
+                (item) => item.threadId === threadId && item.revision === action.revision,
+              )
+        )
+          return yield* failure(
+            "capability_denied",
+            "Only the originating thread may remove its own change or lock.",
+          );
+      }
+      return yield* vcsStatusBroadcaster
+        .releaseQueue({
+          cwd,
+          action:
+            action.kind === "stage"
+              ? { ...action, threadId }
+              : action.kind === "prepare"
+                ? { ...action, threadId, owner: scope.environmentId }
+                : action,
+        })
+        .pipe(asOperationFailed("Cannot update the release queue"));
+    }),
+    reportWork: Effect.fn("WorktreeMcpService.reportWork")(function* (caller, input) {
+      yield* requireWorkAccess(caller);
+      const scope = yield* requireThreadScope(caller);
+      return yield* taskFolders
+        .reportWork(scope.thread.threadId, input)
+        .pipe(asOperationFailed("Cannot record progress"));
+    }),
+    lookupWork: Effect.fn("WorktreeMcpService.lookupWork")(function* (caller, input) {
+      yield* requireWorkAccess(caller);
+      const scope = yield* requireThreadScope(caller);
+      if (scope.thread.subagent)
+        return yield* failure(
+          "capability_denied",
+          "Return the blocker to the parent thread. It can check prior outcomes or surface the unresolved decision.",
+        );
+      return yield* taskFolders
+        .investigateWork(scope.thread.threadId, input)
+        .pipe(asOperationFailed("Cannot inspect prior work"));
+    }),
+    changeRepository: Effect.fn("WorktreeMcpService.changeRepository")(function* (caller, input) {
+      yield* requireWorkAccess(caller);
+      const scope = yield* requireThreadScope(caller);
+      const repositories = yield* taskFolders
+        .changeThreadRepository({ ...input, threadId: scope.thread.threadId }, "agent")
+        .pipe(asOperationFailed("Cannot change repository"));
+      return { repositories };
+    }),
+    readRepository: Effect.fn("WorktreeMcpService.readRepository")(function* (caller, input) {
+      yield* requireCapability(caller);
+      const scope = yield* requireThreadScope(caller);
+      return yield* taskFolders
+        .readThreadRepository({ ...input, threadId: scope.thread.threadId })
+        .pipe(asOperationFailed("Cannot read repository"));
+    }),
+  });
 });
 
 export const layer: Layer.Layer<

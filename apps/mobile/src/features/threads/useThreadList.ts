@@ -14,6 +14,8 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import { useAtomValue } from "@effect/atom-react";
+import { dailyRows, deferredReviewsAtom, isDailyView, workspaceQueues } from "./workspaceQueue";
 import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
@@ -167,6 +169,7 @@ function observeInbox(
  */
 export function useThreadList(input: {
   readonly threads: LayoutInput["threads"];
+  readonly askHistory?: readonly EnvironmentThreadShell[];
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly environmentId: EnvironmentId | null;
   readonly projectRefs: LayoutInput["projectRefs"];
@@ -197,7 +200,9 @@ export function useThreadList(input: {
   // Rows hold resolved text, so two builds of an unchanged row compare equal; a language switch rebuilds them.
   const messages = useMessages();
   const { threads, workingShelfEnabled, projectFolders = null, view = "inbox" } = input;
-  const activeReorderDisabled = workingShelfEnabled || projectFolders !== null;
+  const daily = isDailyView(view) && input.searchQuery.trim() === "" ? view : null;
+  const listView = isDailyView(view) ? "inbox" : view;
+  const activeReorderDisabled = daily !== null || workingShelfEnabled || projectFolders !== null;
   const layoutTime = useMemo(
     () => threadListLayoutTime({ threads, now: input.now, searchQuery: input.searchQuery }),
     [threads, input.now, input.searchQuery],
@@ -303,7 +308,29 @@ export function useThreadList(input: {
     visibleCount: input.searchQuery.trim().length === 0 ? input.settledLimit : 0,
   });
   const { isListed, unloadedCount } = olderSettledShelf;
-  const layout = useMemo(
+  const deferred = useAtomValue(deferredReviewsAtom);
+  const queues = useMemo(
+    () =>
+      workspaceQueues({
+        threads,
+        askHistory: input.askHistory,
+        environmentId: input.environmentId,
+        projectRefs: input.projectRefs,
+        now: layoutTime,
+        deferred,
+        isWorking: inbox.isWorking,
+      }),
+    [
+      threads,
+      input.askHistory,
+      input.environmentId,
+      input.projectRefs,
+      layoutTime,
+      deferred,
+      inbox.isWorking,
+    ],
+  );
+  const baseLayout = useMemo(
     () =>
       buildThreadListItems({
         pendingOrder: input.pendingOrder,
@@ -333,7 +360,7 @@ export function useThreadList(input: {
         settledShelfExpanded: input.settledShelfExpanded,
         selectedThreadKey: input.selectedThreadKey,
         toggledGroupKeys: input.toggledGroupKeys,
-        view,
+        view: listView,
         isListedSettled: isListed,
         unloadedSettledCount: unloadedCount(
           threads.filter(
@@ -371,11 +398,28 @@ export function useThreadList(input: {
       input.settledShelfExpanded,
       input.selectedThreadKey,
       input.toggledGroupKeys,
-      view,
+      listView,
       isListed,
       unloadedCount,
       scopes,
     ],
+  );
+  const layout = useMemo(
+    () =>
+      daily === null
+        ? baseLayout
+        : {
+            ...baseLayout,
+            items: dailyRows(queues[daily], daily),
+            groupHeadings: [],
+            projectFolders: null,
+            workingShelfHeaderIndex: null,
+            pullRequestShelfHeaderIndex: null,
+            snoozedShelfHeaderIndex: null,
+            settledShelfHeaderIndex: null,
+            hiddenSettledCount: 0,
+          },
+    [daily, baseLayout, queues],
   );
   const olderSettledFailed = useOlderSettledShelfGrowth(
     olderSettledShelf,
@@ -383,7 +427,7 @@ export function useThreadList(input: {
   );
   const contentOnlyThreadKeys = useKeySet([...layout.contentOnlyThreadKeys].sort().join("\n"));
   const pendingTasks = useMemo(() => {
-    if (view !== "inbox") return [];
+    if (listView !== "inbox" || (daily !== null && daily !== "running")) return [];
     const scopedProjectKeys =
       input.projectRefs == null
         ? null
@@ -400,7 +444,14 @@ export function useThreadList(input: {
           )) &&
         (searchQuery.length === 0 || pendingTask.title.toLocaleLowerCase().includes(searchQuery)),
     );
-  }, [view, input.projectRefs, input.searchQuery, input.pendingTasks, input.environmentId]);
+  }, [
+    daily,
+    listView,
+    input.projectRefs,
+    input.searchQuery,
+    input.pendingTasks,
+    input.environmentId,
+  ]);
   const visibleReorderMask = visibleReorderSupportMask(
     layout.items,
     input.pinReorderEnvironmentIds,
@@ -457,7 +508,7 @@ export function useThreadList(input: {
     input.shelfPreferencesLoaded,
     messages,
   ]);
-  return { layout, items, contentOnlyThreadKeys, olderSettledShelf, olderSettledFailed };
+  return { layout, queues, items, contentOnlyThreadKeys, olderSettledShelf, olderSettledFailed };
 }
 
 const EMPTY_PROJECT_SCOPES: ReadonlyMap<string, HomeProjectScope> = new Map();

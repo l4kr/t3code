@@ -892,3 +892,28 @@ export function deriveThreadSubagentsOverview(input: {
     settledCount,
   };
 }
+
+export function remoteWorkerInterrupt(
+  task: Pick<OrchestrationV2Subagent, "remoteChild" | "status">,
+  shell: {
+    environmentId: EnvironmentId;
+    id: ThreadId;
+    activeRunId: OrchestrationV2ThreadShell["activeRunId"];
+  } | null,
+) {
+  const remote = task.remoteChild;
+  if (
+    !remote?.runId ||
+    remote.stoppedThere ||
+    !isOrchestrationV2WorkActive(task.status) ||
+    !shell ||
+    shell.environmentId !== remote.environmentId ||
+    shell.id !== remote.threadId ||
+    shell.activeRunId !== remote.runId
+  )
+    return null;
+  return {
+    environmentId: remote.environmentId,
+    input: { threadId: remote.threadId, runId: remote.runId },
+  };
+}

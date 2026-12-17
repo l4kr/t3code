@@ -1,11 +1,11 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { AuthFilesystemReadScope, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
 import {
   buildMenuItems,
   type GitActionMenuItem,
   getGitActionDisabledReason,
 } from "@t3tools/client-runtime/state/vcs";
 import { msg, plural, part, select } from "gt-i18n";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -25,6 +25,10 @@ import {
   termKind,
   useThreadGit,
 } from "./threadGit.ts";
+import { useEnvironmentScope } from "../../../state/server.ts";
+import { ThreadAttachments } from "./ThreadAttachments.tsx";
+import { ProjectMergesSection, useProjectReleases } from "./ProjectMergesSection.tsx";
+import { ReleaseQueueSection } from "./ReleaseQueueSection.tsx";
 import { statusSummary } from "./useThreadGitMenu.ts";
 
 const ITEM_ICONS: Record<GitActionMenuItem["icon"], string> = {
@@ -54,14 +58,14 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
   };
   const environmentId = inspector?.environmentId ?? routeParams.environmentId;
   const threadId = inspector?.threadId ?? routeParams.threadId;
-  const [threadRef] = useState(() => ({
-    environmentId,
-    threadId,
-  }));
-  const git = useThreadGit(threadRef);
+  const threadRef = useMemo(() => ({ environmentId, threadId }), [environmentId, threadId]);
+  const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const attachment = inspector ? undefined : routeParams.attachment;
+  const git = useThreadGit(threadRef, attachment);
+  const gitRoute = attachment ? { ...threadRef, attachment } : threadRef;
   const { status, target } = git;
   const busy = git.operationLabel !== null;
-  const isRepo = status?.isRepo ?? true;
+  const isRepo = status?.isRepo ?? !attachment;
   const [refreshing, setRefreshing] = useState(false);
 
   const items = (
@@ -113,7 +117,7 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
     }
     if (!git.canWrite) return;
     if (item.dialogAction === "commit") {
-      openFromInspector(() => navigation.push("GitCommit", threadRef));
+      openFromInspector(() => navigation.push("GitCommit", gitRoute));
       return;
     }
     const action = item.dialogAction === "push" ? "push" : "create_pr";
@@ -132,12 +136,20 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
   };
 
   const behind = status?.behindCount ?? 0;
+  const releases = useProjectReleases(environmentId, isRepo ? (target?.cwd ?? null) : null);
+  const releaseTag = releases?.latestReleaseTag ?? null;
+  const merges =
+    releases && releaseTag !== null ? (
+      <ProjectMergesSection key="merges" releases={releases} tag={releaseTag} />
+    ) : null;
   const worktreePath = target?.worktreePath ?? null;
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar
         title={{
-          text: status?.refName ?? git.shell?.branch ?? m(msg("Detached HEAD")),
+          text: attachment
+            ? [git.attached?.name ?? attachment.cwd, status?.refName].filter(Boolean).join(" · ")
+            : (status?.refName ?? git.shell?.branch ?? m(msg("Detached HEAD"))),
           subtitle: git.operationLabel ?? statusSummary(status, m),
         }}
         actions={{
@@ -196,23 +208,64 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
             ]}
           </GroupedSection>
         ) : null}
-        <GroupedSection key="navigate">
-          <GroupedRow
-            icon="text.bubble"
-            title={m(msg("Review changes"))}
-            subtitle={m(msg("Inspect changes, uncommitted edits, and turn diffs"))}
-            disabled={busy || !isRepo}
-            chevron
-            onPress={() => {
-              if (inspector?.onReviewChanges !== undefined) {
-                openFromInspector(inspector.onReviewChanges);
-              } else if (inspector !== undefined) {
-                openFromInspector(() => navigation.push("ThreadReview", threadRef));
-              } else {
-                navigation.replace("ThreadReview", threadRef);
-              }
-            }}
+        {releases?.releaseQueue && target && git.shell && git.canWrite ? (
+          <ReleaseQueueSection
+            key={environmentId + threadId + target.cwd}
+            thread={git.shell}
+            {...(git.attached
+              ? { name: git.attached.name, projectId: git.attached.projectId }
+              : {})}
+            cwd={target.cwd}
+            workspaceRoot={target.workspaceRoot}
+            canLaunch={git.canChangeBranch}
+            fallback={merges}
           />
+        ) : (
+          merges
+        )}
+        {!attachment && canReadFiles && worktreePath && git.shell ? (
+          <ThreadAttachments
+            canWrite={git.canWrite}
+            canLaunch={git.canChangeBranch}
+            key={JSON.stringify([environmentId, threadId, worktreePath])}
+            thread={git.shell}
+            worktreePath={worktreePath}
+            openGit={(section) =>
+              openFromInspector(() =>
+                navigation.push("GitOverview", {
+                  ...threadRef,
+                  attachment: { attachmentId: section.key, cwd: section.cwd },
+                }),
+              )
+            }
+            openTerminal={(terminalId) =>
+              openFromInspector(() => {
+                const params = { environmentId, threadId, terminalId };
+                if (inspector) navigation.push("ThreadTerminal", params);
+                else navigation.replace("ThreadTerminal", params);
+              })
+            }
+          />
+        ) : null}
+        <GroupedSection key="navigate">
+          {attachment ? null : (
+            <GroupedRow
+              icon="text.bubble"
+              title={m(msg("Review changes"))}
+              subtitle={m(msg("Inspect changes, uncommitted edits, and turn diffs"))}
+              disabled={busy || !isRepo}
+              chevron
+              onPress={() => {
+                if (inspector?.onReviewChanges !== undefined) {
+                  openFromInspector(inspector.onReviewChanges);
+                } else if (inspector !== undefined) {
+                  openFromInspector(() => navigation.push("ThreadReview", threadRef));
+                } else {
+                  navigation.replace("ThreadReview", threadRef);
+                }
+              }}
+            />
+          )}
           <GroupedRow
             icon="point.topleft.down.curvedto.point.bottomright.up"
             title={m(msg("Branches & worktrees"))}
@@ -223,7 +276,7 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
             }
             disabled={busy || !isRepo}
             chevron
-            onPress={() => openFromInspector(() => navigation.push("GitBranches", threadRef))}
+            onPress={() => openFromInspector(() => navigation.push("GitBranches", gitRoute))}
           />
         </GroupedSection>
         {worktreePath === null ? null : (

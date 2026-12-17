@@ -77,7 +77,48 @@ export const MachineQueueEntry = Schema.Struct({
 });
 export type MachineQueueEntry = typeof MachineQueueEntry.Type;
 
+const ReservationScope = Schema.Literals(["machine", "simulators"]);
+const ReservationMinutes = PositiveInt.check(Schema.isLessThanOrEqualTo(1440));
+
+export const MachineReservationChange = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literal("reserveRun"),
+    scope: ReservationScope,
+    threadId: ThreadId,
+    runId: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("reserve"),
+    scope: ReservationScope,
+    threadId: Schema.optionalKey(ThreadId),
+    minutes: ReservationMinutes,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("extend"),
+    id: TrimmedNonEmptyString,
+    minutes: ReservationMinutes,
+  }),
+  Schema.Struct({ action: Schema.Literal("end"), id: TrimmedNonEmptyString }),
+  Schema.Struct({ action: Schema.Literal("clearUnreadable"), id: TrimmedNonEmptyString }),
+]);
+export type MachineReservationChange = typeof MachineReservationChange.Type;
+
+export const MachineReservation = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  environmentId: TrimmedNonEmptyString,
+  scope: ReservationScope,
+  threadId: Schema.optionalKey(ThreadId),
+  title: Schema.optionalKey(Schema.String),
+  runId: Schema.optionalKey(TrimmedNonEmptyString),
+  untilRunEnds: Schema.optionalKey(Schema.Boolean),
+  expiresAt: NonNegativeInt,
+});
+export type MachineReservation = typeof MachineReservation.Type;
+
 export const MachineQueueSnapshot = Schema.Struct({
+  supportsReservations: Schema.optionalKey(Schema.Boolean),
+  waitingRuns: Schema.optionalKey(Schema.Array(ThreadId)),
+  reservation: Schema.optionalKey(MachineReservation),
   simulatorLimit: SimulatorLimit,
   active: Schema.Array(MachineQueueEntry),
   waiting: Schema.Array(MachineQueueEntry),
@@ -86,6 +127,9 @@ export type MachineQueueSnapshot = typeof MachineQueueSnapshot.Type;
 
 export const MachineActivity = Schema.Struct({
   queue: Schema.optionalKey(MachineQueueSnapshot),
+  queueUnavailable: Schema.optionalKey(Schema.Boolean),
+  knownReservation: Schema.optionalKey(MachineReservation),
+  unreadableReservation: Schema.optionalKey(TrimmedNonEmptyString),
   cpuCount: PositiveInt,
   memoryTotalBytes: NonNegativeInt,
   memoryAvailableBytes: Schema.optionalKey(NonNegativeInt),

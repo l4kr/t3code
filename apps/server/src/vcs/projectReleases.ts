@@ -4,7 +4,7 @@ export const DEFAULT_PROJECT_RELEASE_COMMIT_LIMIT = 50;
 export const PROJECT_RELEASE_TAG_GLOB = "v[0-9]*";
 
 const SAFE_GIT_REF_SEGMENT = /^[A-Za-z0-9._/-]+$/;
-const RELEVANT_REF_ROOTS = new Set(["heads", "remotes", "tags"]);
+const RELEVANT_REF_ROOTS = new Set(["heads", "remotes", "tags", "l4code"]);
 
 function isSafeRefValue(value: unknown): value is string {
   if (typeof value !== "string") return false;
@@ -41,6 +41,7 @@ export function isRelevantProjectReleaseRefPath(relativePath: string): boolean {
   if (normalized.length === 0) return true;
   if (normalized.endsWith(".lock")) return false;
   const firstSegment = normalized.split("/")[0] ?? "";
+  if (normalized === "notes/l4code/releases") return true;
   return RELEVANT_REF_ROOTS.has(firstSegment);
 }
 

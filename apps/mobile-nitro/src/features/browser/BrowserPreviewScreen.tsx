@@ -1,10 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { normalizePreviewUrl, previewPdfAssetUrl } from "@t3tools/shared/preview";
+import {
+  normalizePreviewUrl,
+  previewPdfAssetUrl,
+  resolvePreviewTab,
+} from "@t3tools/shared/preview";
 import { msg } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
-import { View } from "nitro-ui-renderer";
+import { Text, View } from "nitro-ui-renderer";
 
 import { m as resolveNow, useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
@@ -16,7 +20,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { alert } from "../../ui/uikit.ts";
 import { BrowserChrome, browserInk, RoundButton } from "./BrowserChrome.tsx";
 import { BrowserTabMenu } from "./BrowserTabMenu.tsx";
-import { browserTabTitle, browserTabUrl, latestBrowserTab } from "./browserTabs.ts";
+import { browserTabTitle, browserTabUrl } from "./browserTabs.ts";
 import { openLocalPreview } from "./openLocalPreview.ts";
 import {
   type PreviewPictureInPictureState,
@@ -58,7 +62,7 @@ export function BrowserPreviewScreen(props?: {
   const [canControl, setCanControl] = useState(false);
   const streamRef = useRef<PreviewStreamRef>(null);
   const { tabs, loaded } = useThreadServerBrowserTabs({ environmentId, threadId, enabled: true });
-  const tab = tabs.find((entry) => entry.tabId === selectedTabId) ?? latestBrowserTab(tabs);
+  const tab = resolvePreviewTab(tabs, selectedTabId);
   const pdfUri =
     tab?.navStatus._tag === "Success" ? previewPdfAssetUrl(tab.navStatus.url, httpBaseUrl) : null;
   const tabId = tab?.tabId ?? null;
@@ -78,14 +82,17 @@ export function BrowserPreviewScreen(props?: {
     if (detail) alert(resolveNow(msg("Picture in picture is unavailable")), detail);
   };
   const selectTab = (next: string) => {
+    if (next === selectedTabId) return;
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
+    setStreaming(false);
+    setCanControl(false);
     setSelectedTabId(next);
   };
   const live = (focused && foreground) || pictureInPicture.active;
-  const ready = streaming && canControl;
+  const ready = tab !== null && streaming && canControl;
   const command: PreviewStreamRef["command"] = (input) => streamRef.current?.command(input);
   const showPictureInPicture =
-    pictureInPicture.supported && (pictureInPicture.active || pdfUri === null);
+    tab !== null && pictureInPicture.supported && (pictureInPicture.active || pdfUri === null);
   const { ink, scheme } = browserInk(theme.sheet);
 
   return (
@@ -109,7 +116,7 @@ export function BrowserPreviewScreen(props?: {
         },
         trailing: (
           <>
-            {inspector !== undefined ? (
+            {inspector !== undefined && tab ? (
               <RoundButton
                 icon="arrow.up.left.and.arrow.down.right"
                 ink={ink}
@@ -125,7 +132,7 @@ export function BrowserPreviewScreen(props?: {
                 onPress={() => streamRef.current?.togglePictureInPicture()}
               />
             ) : null}
-            {tabs.length > 1 ? (
+            {tabs.length > (tab ? 1 : 0) ? (
               <RoundButton icon="square.on.square" ink={ink} scheme={scheme}>
                 <MenuOverlay
                   accessibilityTitle={m(msg({ context: "browser tabs menu" })`Tabs`)}
@@ -182,7 +189,13 @@ export function BrowserPreviewScreen(props?: {
         )
       ) : (
         <View layout={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-          {focused && foreground ? <ActivityIndicator /> : null}
+          {loaded && selectedTabId !== null ? (
+            <Text fontSize={14} color={theme.muted}>
+              {m(msg("This tab was closed."))}
+            </Text>
+          ) : focused && foreground ? (
+            <ActivityIndicator />
+          ) : null}
         </View>
       )}
     </BrowserChrome>

@@ -1,6 +1,5 @@
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
@@ -25,9 +24,9 @@ it.effect("protects unknown desktop visibility until an explicit hidden report a
       yield* channel.awaitAttached({ threadId: key.threadId, tabId: "sentinel-1" }, "5 seconds");
       expect(channel.isShown(key)).toBe(false);
 
-      const shown = yield* channel.awaitShown(key, "5 seconds").pipe(Effect.forkChild);
       yield* send({ type: "shown", ...key, shown: true });
-      expect(yield* Fiber.join(shown)).toBe(true);
+      yield* send({ type: "attached", threadId: key.threadId, tabId: "sentinel-2" });
+      yield* channel.awaitAttached({ threadId: key.threadId, tabId: "sentinel-2" }, "5 seconds");
       expect(channel.isShown(key)).toBe(true);
 
       yield* send({ type: "shown", ...key, shown: false });

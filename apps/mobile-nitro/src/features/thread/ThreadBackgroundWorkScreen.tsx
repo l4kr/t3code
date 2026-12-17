@@ -234,7 +234,13 @@ export function BackgroundWorkLines(props: {
       );
     }
   };
-  const showBackground = props.showBackground && background !== null;
+  const showBackground =
+    (props.showBackground || background?.waiting === true) && background !== null;
+  const [onlyBackground] = background?.items ?? [];
+  const child =
+    background?.items.length === 1 && onlyBackground?.childThreadId
+      ? { threadId: onlyBackground.childThreadId, title: onlyBackground.label }
+      : null;
   const stopControl = { pending, canOperate: props.canOperate, onStop: () => void runStop() };
 
   return (
@@ -254,7 +260,8 @@ export function BackgroundWorkLines(props: {
           icon={background.waiting ? "person.2" : "terminal"}
           title={background.title}
           stop={stopControl}
-          onClose={props.onClose}
+          onClose={props.showBackground ? props.onClose : null}
+          child={child}
         />
       ) : null}
     </>
@@ -271,6 +278,7 @@ function BackgroundWorkLine(props: {
     readonly onStop: () => void;
   } | null;
   readonly onClose: (() => void) | null;
+  readonly child?: { readonly threadId: ThreadId; readonly title: string } | null;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -299,6 +307,15 @@ function BackgroundWorkLine(props: {
       <Pressable
         onPress={() => {
           props.onClose?.();
+          if (props.child) {
+            navigation.push("Thread", {
+              environmentId: props.threadRef.environmentId,
+              threadId: props.child.threadId,
+              title: props.child.title,
+              subtitle: "",
+            });
+            return;
+          }
           navigation.push("ThreadBackgroundWork", props.threadRef);
         }}
         layout={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}

@@ -40,7 +40,7 @@ export function GitBranchesScreen() {
     environmentId: params.environmentId,
     threadId: params.threadId,
   }));
-  const git = useThreadGit(threadRef);
+  const git = useThreadGit(threadRef, params.attachment);
   const { target } = git;
   const cwd = target?.cwd ?? null;
   const busy = git.operationLabel !== null;
@@ -125,37 +125,39 @@ export function GitBranchesScreen() {
             }}
           />
         </View>
-        <View key="worktree" layout={{ gap: 12 }}>
-          <GroupedSection title={m(msg("New worktree"))}>
-            <FieldRow
-              key={currentBranch ?? ""}
-              placeholder="main"
-              defaultValue={worktreeBaseBranch}
-              onChange={setBaseOverride}
+        {params.attachment ? null : (
+          <View key="worktree" layout={{ gap: 12 }}>
+            <GroupedSection title={m(msg("New worktree"))}>
+              <FieldRow
+                key={currentBranch ?? ""}
+                placeholder="main"
+                defaultValue={worktreeBaseBranch}
+                onChange={setBaseOverride}
+              />
+              <FieldRow
+                placeholder="feature/mobile-thread"
+                defaultValue=""
+                onChange={setWorktreeBranch}
+              />
+            </GroupedSection>
+            <Button
+              label={m(msg("Create worktree"))}
+              icon="square.split.2x1"
+              tone="primary"
+              fullWidth
+              disabled={!allowed || baseBranch.length === 0 || worktreeBranch.trim().length === 0}
+              onPress={() => {
+                const newBranch = worktreeBranch.trim();
+                if (target === null || baseBranch.length === 0 || newBranch.length === 0) return;
+                dismissKeyboard();
+                void createThreadWorktree(target, {
+                  baseBranch,
+                  newBranch,
+                }).then(finish);
+              }}
             />
-            <FieldRow
-              placeholder="feature/mobile-thread"
-              defaultValue=""
-              onChange={setWorktreeBranch}
-            />
-          </GroupedSection>
-          <Button
-            label={m(msg("Create worktree"))}
-            icon="square.split.2x1"
-            tone="primary"
-            fullWidth
-            disabled={!allowed || baseBranch.length === 0 || worktreeBranch.trim().length === 0}
-            onPress={() => {
-              const newBranch = worktreeBranch.trim();
-              if (target === null || baseBranch.length === 0 || newBranch.length === 0) return;
-              dismissKeyboard();
-              void createThreadWorktree(target, {
-                baseBranch,
-                newBranch,
-              }).then(finish);
-            }}
-          />
-        </View>
+          </View>
+        )}
         <GroupedSection
           key="existing"
           title={m(msg("Existing branches"))}

@@ -13,6 +13,7 @@ import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
+import { ReleaseQueueButton } from "../chat/ReleaseQueue";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -184,6 +185,14 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       </button>
       {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
       <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
+        {!group.isScratch ? (
+          <ReleaseQueueButton
+            environmentId={group.environmentId}
+            projectId={group.id}
+            cwd={group.workspaceRoot}
+            title={group.displayName}
+          />
+        ) : null}
         <SharedTooltipTrigger
           render={
             <Button
@@ -227,6 +236,14 @@ export function SidebarDockProjectHeading(props: { group: SidebarProjectSnapshot
       >
         {group.displayName}
       </span>
+      {!group.isScratch ? (
+        <ReleaseQueueButton
+          environmentId={group.environmentId}
+          projectId={group.id}
+          cwd={group.workspaceRoot}
+          title={group.displayName}
+        />
+      ) : null}
     </li>
   );
 }

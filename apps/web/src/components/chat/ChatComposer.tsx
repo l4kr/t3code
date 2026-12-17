@@ -300,7 +300,8 @@ import {
   PlayIcon,
   ReplyIcon,
 } from "lucide-react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useLocation } from "@tanstack/react-router";
+import { useShelfDockStore } from "../../shelfDockStore";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
 import { Button } from "../ui/button";
@@ -1130,6 +1131,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const getComposerDraft = useComposerDraftStore((store) => store.getComposerDraft);
   const setComposerDraftReplyTo = useComposerDraftStore((store) => store.setReplyTo);
   const navigate = useNavigate();
+  const intervention = useLocation({ select: (location) => location.state.intervention });
+  const returnTo =
+    activeThreadId &&
+    intervention?.target === scopedThreadKey(scopeThreadRef(environmentId, activeThreadId))
+      ? intervention.returnTo
+      : null;
+  const reviewing = useShelfDockStore((state) => state.reviewing);
+  const readyForReply =
+    activeThreadId !== null &&
+    reviewing === scopedThreadKey(scopeThreadRef(environmentId, activeThreadId));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts or releases server attachment uploads as upload capability, limits and draft attachments change
   useEffect(() => {
@@ -5046,6 +5057,38 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     {composerControls}
                   </div>
+                  {returnTo ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      onClick={() =>
+                        void navigate({
+                          to: "/$environmentId/$threadId",
+                          params: buildThreadRouteParams(returnTo),
+                        })
+                      }
+                    >{gt`Back`}</Button>
+                  ) : null}
+                  {(returnTo || readyForReply) &&
+                  routeKind === "server" &&
+                  hasMessageToSend &&
+                  !isSendBusy &&
+                  !composerSendHeld &&
+                  !activePendingProgress &&
+                  !pendingPrimaryAction &&
+                  canOperateThread &&
+                  !primaryActionSendDisabledReason &&
+                  !primaryActionEnvironmentUnavailable ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => submitComposer(undefined, undefined, "next")}
+                    >
+                      {returnTo ? gt`Send & back` : gt`Reply & next`}
+                    </Button>
+                  ) : null}
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
                     key={`${environmentId}:${activeThreadId ?? "new"}`}

@@ -1,3 +1,7 @@
+import {
+  reviewScopeAtom,
+  type ReviewScope,
+} from "../../../../mobile/src/features/threads/workspaceQueue.ts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
@@ -507,6 +511,7 @@ function DelegatedTaskLines(props: {
 
 /** What a row reads beyond its list item; rows re-render when any of it changes. */
 export interface ThreadRowContext {
+  readonly reviewScope: ReviewScope;
   readonly project: EnvironmentProject | null;
   /** Projects whose icons the row tries, in order, when its own checkout has none. */
   readonly projectIconFallbacks: ReadonlyArray<EnvironmentProject> | undefined;
@@ -1731,6 +1736,7 @@ function ThreadListRowView(props: ThreadRowData) {
   const resourceDemand = hostPressure === null ? liveResourceDemand : null;
   const projectTitle = project?.title ?? "";
   const openThread = () => {
+    appAtomRegistry.set(reviewScopeAtom, context.reviewScope);
     rememberActiveThreadSearch();
     const release = warmThread({ environmentId: thread.environmentId, threadId: thread.id });
     selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
@@ -1920,7 +1926,7 @@ function ThreadListRowView(props: ThreadRowData) {
         ) : (
           <>
             {selectionCheckbox}
-            {inFolder || project === null ? null : (
+            {(inFolder && item.item.projectIcon !== true) || project === null ? null : (
               <ProjectFavicon
                 environmentId={thread.environmentId}
                 projectTitle={projectTitle}
@@ -1928,7 +1934,7 @@ function ThreadListRowView(props: ThreadRowData) {
                 faviconPath={project.faviconPath}
                 projectIcon={project.projectIcon}
                 size={PROJECT_ICON_SIZE}
-                opacity={context.selected && snoozedRow ? 1 : SLIM_ICON_OPACITY}
+                opacity={inFolder || (context.selected && snoozedRow) ? 1 : SLIM_ICON_OPACITY}
                 {...(context.projectIconFallbacks === undefined
                   ? {}
                   : { fallbackProjects: context.projectIconFallbacks })}

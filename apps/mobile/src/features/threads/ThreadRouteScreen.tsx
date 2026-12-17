@@ -1227,6 +1227,8 @@ function ThreadRouteContent(
       terminalId: targetTerminalId,
     });
   };
+  const canOpenTerminal =
+    Boolean(selectedThreadProject?.workspaceRoot) && (canReadTerminal || canOperateTerminal);
   const threadGitControlProps = {
     environmentId: environmentIdRaw ?? "",
     threadId: threadId ?? "",
@@ -1240,8 +1242,7 @@ function ThreadRouteContent(
     tracksRepositories: (selectedThreadProject?.trackedFolders?.length ?? 0) > 0,
     gitStatus: gitStatus.data,
     gitOperationLabel: gitState.gitOperationLabel,
-    canOpenTerminal:
-      Boolean(selectedThreadProject?.workspaceRoot) && (canReadTerminal || canOperateTerminal),
+    canOpenTerminal,
     canOperateTerminal,
     canOpenFiles: Boolean(selectedThreadProject?.workspaceRoot),
     projectScripts: selectedThreadProject
@@ -1587,6 +1588,16 @@ function ThreadRouteContent(
               onReturnToThread={props.onReturnToThread}
             />
           )
+        }
+        onOpenFiles={
+          props.inspectorPresentation || selectedThreadCwd === null
+            ? undefined
+            : handleOpenFilesInspector
+        }
+        releaseCwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
+        onOpenGit={props.inspectorPresentation ? undefined : handleOpenGitInspector}
+        onOpenTerminal={
+          !props.inspectorPresentation && canOpenTerminal ? () => handleOpenTerminal() : undefined
         }
         canOperateThread={canOperateThread}
         selectedThread={selectedThreadWithDraftSettings ?? selectedThread}

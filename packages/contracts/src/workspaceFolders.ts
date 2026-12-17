@@ -84,7 +84,53 @@ export const TaskFolder = Schema.Struct({
 });
 export type TaskFolder = typeof TaskFolder.Type;
 
+export const ThreadRepositoryAttachment = Schema.Struct({
+  attachmentId: TrimmedNonEmptyString,
+  projectId: ProjectId,
+  threadWorktreePath: NonBlankString,
+  repositoryPath: NonBlankString,
+  name: TrimmedNonEmptyString,
+  baseline: TrimmedNonEmptyString,
+  branch: Schema.NullOr(TrimmedNonEmptyString),
+  worktreePath: Schema.NullOr(NonBlankString),
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(320)),
+  available: Schema.optional(Schema.Boolean),
+  attachedBy: Schema.Literals(["agent", "user"]),
+});
+export type ThreadRepositoryAttachment = typeof ThreadRepositoryAttachment.Type;
+
+export const ThreadRepositoryChange = Schema.Struct({
+  projectId: ProjectId,
+  action: Schema.Literals(["edit", "reference", "detach"]),
+  reason: Schema.optional(ThreadRepositoryAttachment.fields.reason),
+  attachmentId: Schema.optional(TrimmedNonEmptyString),
+});
+export type ThreadRepositoryChange = typeof ThreadRepositoryChange.Type;
+
+export const WorkspaceChangeThreadRepositoryInput = Schema.Struct({
+  threadId: ThreadId,
+  ...ThreadRepositoryChange.fields,
+});
+export type WorkspaceChangeThreadRepositoryInput = typeof WorkspaceChangeThreadRepositoryInput.Type;
+
+export const WorkspaceReadThreadRepositoryInput = Schema.Struct({
+  threadId: ThreadId,
+  attachmentId: TrimmedNonEmptyString,
+  path: Schema.optional(NonBlankString.check(Schema.isMaxLength(1024))),
+});
+
+export const WorkspaceReadThreadRepositoryResult = Schema.Struct({
+  baseline: TrimmedNonEmptyString,
+  content: Schema.String,
+  truncated: Schema.Boolean,
+  entries: Schema.optional(
+    Schema.Array(Schema.Struct({ name: Schema.String, directory: Schema.Boolean })),
+  ),
+});
+export type WorkspaceReadThreadRepositoryResult = typeof WorkspaceReadThreadRepositoryResult.Type;
+
 export const WorkspaceTaskFolderInput = Schema.Struct({
+  threadId: Schema.optional(ThreadId),
   /** A thread's `worktreePath`, or any path inside its task folder. */
   worktreePath: TrimmedNonEmptyString,
 });
@@ -93,6 +139,8 @@ export type WorkspaceTaskFolderInput = typeof WorkspaceTaskFolderInput.Type;
 export const WorkspaceTaskFolderResult = Schema.Struct({
   /** Null for a thread whose worktree is a single checkout. */
   taskFolder: Schema.NullOr(TaskFolder),
+  attachments: Schema.optional(Schema.Array(ThreadRepositoryAttachment)),
+  canBrowseRevisions: Schema.optional(Schema.Boolean),
 });
 export type WorkspaceTaskFolderResult = typeof WorkspaceTaskFolderResult.Type;
 
@@ -160,3 +208,60 @@ export class WorkspaceFoldersError extends Schema.TaggedError<WorkspaceFoldersEr
     return this.detail;
   }
 }
+
+const WorkLabel = TrimmedNonEmptyString.check(Schema.isMaxLength(100));
+const UnitCount = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isLessThanOrEqualTo(1_000_000_000_000),
+);
+export const ThreadWorkKey = Schema.Struct({
+  attachmentId: Schema.optional(
+    TrimmedNonEmptyString.annotate({
+      description:
+        "Use this thread's attachmentId for work in another repository. Omit for the primary project.",
+    }),
+  ),
+  task: WorkLabel,
+  revision: TrimmedNonEmptyString.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)),
+  target: WorkLabel,
+  kind: Schema.Literals(["simulation", "physical", "computation", "check"]),
+});
+export type ThreadWorkKey = typeof ThreadWorkKey.Type;
+
+const ThreadWorker = Schema.Struct({
+  worker: WorkLabel,
+  host: WorkLabel,
+  status: Schema.Literals(["running", "blocked", "failed", "completed", "cancelled"]),
+  start: UnitCount,
+  end: UnitCount,
+  message: TrimmedNonEmptyString.check(Schema.isMaxLength(320)),
+  dependsOn: Schema.optional(Schema.Array(WorkLabel).check(Schema.isMaxLength(8))),
+});
+
+export const ThreadWorkReport = Schema.Struct({
+  ...ThreadWorkKey.fields,
+  ...ThreadWorker.fields,
+  total: UnitCount,
+});
+export type ThreadWorkReport = typeof ThreadWorkReport.Type;
+
+export const ThreadWork = Schema.Struct({
+  projectId: ProjectId,
+  ...ThreadWorkKey.fields,
+  threadId: ThreadId,
+  total: UnitCount,
+  completed: UnitCount,
+  workers: Schema.Array(
+    Schema.Struct({ ...ThreadWorker.fields, updatedAt: TrimmedNonEmptyString }),
+  ),
+});
+export type ThreadWork = typeof ThreadWork.Type;
+export const ThreadWorkOutcome = Schema.Struct({
+  projectId: ProjectId,
+  threadId: ThreadId,
+  completed: UnitCount,
+  total: UnitCount,
+  ...ThreadWorker.fields,
+  updatedAt: TrimmedNonEmptyString,
+});
+export type ThreadWorkOutcome = typeof ThreadWorkOutcome.Type;

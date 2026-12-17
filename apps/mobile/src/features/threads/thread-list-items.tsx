@@ -1354,6 +1354,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly groupActive?: boolean;
   readonly thread: EnvironmentThreadShell;
   readonly variant: ThreadListVariant;
+  readonly projectIcon?: boolean | undefined;
   readonly hasQueuedMessages?: boolean;
   readonly snoozed?: boolean;
   readonly pinned?: boolean;
@@ -2607,8 +2608,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           ) : (
             <>
               {selectionCheckbox}
-              {!inFolder && props.project ? (
-                <View className={selected && snoozedRow ? undefined : "opacity-40"}>
+              {(!inFolder || props.projectIcon === true) && props.project ? (
+                <View className={inFolder || (selected && snoozedRow) ? undefined : "opacity-40"}>
                   <ProjectFavicon
                     environmentId={thread.environmentId}
                     faviconPath={props.project.faviconPath}

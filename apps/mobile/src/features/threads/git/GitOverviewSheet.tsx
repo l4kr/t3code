@@ -14,7 +14,7 @@ import {
 } from "@t3tools/client-runtime/state/vcs";
 import type { ThreadRepositorySection } from "@t3tools/client-runtime/state/thread-repositories";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { AuthFilesystemReadScope, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../../lib/changeRequestTerm";
 import {
@@ -56,7 +56,10 @@ import { useSelectedThreadWorktree } from "../../../state/use-selected-thread-wo
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { vcsEnvironment } from "../../../state/vcs";
 import { menuItemIconName, statusSummary } from "./gitSheetComponents";
+import { ReleaseQueueSection } from "./ReleaseQueueSection";
 import { ProjectMergesSection } from "./ProjectMergesSection";
+import { useEnvironmentScope } from "../../../state/session";
+import { ThreadAttachments } from "./ThreadAttachments";
 import { ThreadRepositoryRows } from "./ThreadRepositoryRows";
 import {
   LinkedPullRequestRow,
@@ -159,11 +162,18 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
   const projectRepositoryCount = selectedThreadProject?.trackedFolders?.length ?? 0;
   const trackedRepositoryCount = isRepo || repository !== undefined ? 0 : projectRepositoryCount;
   // A worktree thread reaches tracked repositories only through its own task folder.
+  const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const ownWorktree =
+    canReadFiles &&
+    repository === undefined &&
+    selectedThread?.id === threadId &&
+    selectedThread.environmentId === environmentId &&
+    selectedThreadWorktreePath !== null;
   const taskFolderQuery = useEnvironmentQuery(
-    selectedThread !== null && selectedThreadWorktreePath !== null && projectRepositoryCount > 0
+    ownWorktree && projectRepositoryCount > 0
       ? filesystemEnvironment.taskFolder({
           environmentId: selectedThread.environmentId,
-          input: { worktreePath: selectedThreadWorktreePath },
+          input: { threadId, worktreePath: selectedThreadWorktreePath },
         })
       : null,
   );
@@ -519,9 +529,44 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
       ) : null}
 
       {isRepo && projectReleases.data ? (
-        <ProjectMergesSection releases={projectReleases.data} />
+        projectReleases.data.releaseQueue &&
+        selectedThread &&
+        selectedThreadCwd &&
+        selectedThreadProject &&
+        canWriteSourceControl ? (
+          <ReleaseQueueSection
+            key={environmentId + threadId + selectedThreadCwd}
+            queue={projectReleases.data.releaseQueue}
+            thread={selectedThread}
+            cwd={selectedThreadCwd}
+            workspaceRoot={selectedThreadProject.workspaceRoot}
+            canLaunch={canChangeThreadBranch}
+          />
+        ) : (
+          <ProjectMergesSection releases={projectReleases.data} />
+        )
       ) : null}
 
+      {ownWorktree ? (
+        <ThreadAttachments
+          canWrite={canWriteSourceControl}
+          canLaunch={canChangeThreadBranch}
+          key={JSON.stringify([environmentId, threadId, selectedThreadWorktreePath])}
+          thread={selectedThread}
+          worktreePath={selectedThreadWorktreePath}
+          openGit={openRepository}
+          openTerminal={(terminalId) =>
+            presentRoute(() =>
+              navigation.dispatch(
+                (presentation === "sheet" ? StackActions.replace : StackActions.push)(
+                  "ThreadTerminal",
+                  { environmentId, threadId, terminalId },
+                ),
+              ),
+            )
+          }
+        />
+      ) : null}
       {listsRepositories ? (
         <ThreadRepositoryRows
           threadRef={threadRef}

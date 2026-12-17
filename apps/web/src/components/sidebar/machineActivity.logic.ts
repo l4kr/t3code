@@ -16,22 +16,14 @@ export const machineShare = (cpuPercent: number, cpuCount: number) =>
 
 export type PressureTone = "warning" | "error" | null;
 
-const PRESSURE_RANK = { none: 0, elevated: 1, severe: 2 } as const;
-
 const pressureTone = (level: HostPressureLevel | undefined): PressureTone =>
   level === "severe" ? "error" : level === "elevated" ? "warning" : null;
 
 export function machineSummary(activity: MachineActivity) {
   const pressure = activity.pressure;
-  const cpuLevel =
-    pressure === undefined
-      ? undefined
-      : PRESSURE_RANK[pressure.io] > PRESSURE_RANK[pressure.cpu]
-        ? pressure.io
-        : pressure.cpu;
   return {
     cpuPercent: activity.hostCpuPercent ?? null,
-    cpuTone: pressureTone(cpuLevel),
+    cpuTone: pressureTone(pressure?.cpu),
     memoryUsedBytes:
       activity.memoryAvailableBytes === undefined
         ? null

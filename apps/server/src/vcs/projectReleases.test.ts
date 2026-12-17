@@ -96,7 +96,7 @@ describe("projectReleases pure helpers", () => {
     });
   });
 
-  it("filters ref watch events to branch, remote, and tag refs only", () => {
+  it("watches branch, remote, tag and release evidence refs", () => {
     expect(isRelevantProjectReleaseRefPath("heads/main")).toBe(true);
     expect(isRelevantProjectReleaseRefPath("remotes/origin/main")).toBe(true);
     expect(isRelevantProjectReleaseRefPath("tags/v1.0.0")).toBe(true);
@@ -105,6 +105,7 @@ describe("projectReleases pure helpers", () => {
     expect(isRelevantProjectReleaseRefPath("t3/checkpoints/thread-1")).toBe(false);
     expect(isRelevantProjectReleaseRefPath("stash")).toBe(false);
     expect(isRelevantProjectReleaseRefPath("notes/commits")).toBe(false);
+    expect(isRelevantProjectReleaseRefPath("notes/l4code/releases")).toBe(true);
   });
 });
 

@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -499,4 +500,37 @@ it.effect(
       );
       yield* orchestrator.awaitActiveSteerDelivery(interrupted.threadId);
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("only steers the selected worker run and never cancels a secret request", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const seeded = yield* seedRunningTurn("worker-redirect", true);
+    const card = TurnItemId.make("turn-item:secret:redirect");
+    yield* seeded.record("open:redirect", seeded.rootNodeId, card);
+    const steer = (text: string, targetRunId: RunId) =>
+      orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("redirect-" + text),
+        threadId: seeded.threadId,
+        messageId: MessageId.make("message:redirect-" + text),
+        text,
+        attachments: [],
+        dispatchMode: { type: "steer_active", targetRunId },
+        deliveryIntent: "steer_only",
+        createdBy: "user",
+        creationSource: "web",
+      });
+    yield* Effect.flip(steer("/compact", seeded.runId));
+    yield* Effect.flip(steer("stale", RunId.make("stale")));
+    yield* steer("redirect", seeded.runId);
+    assert.equal((yield* seeded.readCard(card))?.secretStatus, "pending");
+    const first = yield* outbox.firstSteer(
+      seeded.threadId,
+      MessageId.make("message:redirect-redirect"),
+    );
+    assert.deepInclude(Option.getOrThrow(first).request, { steerOnly: true });
+    assert.equal((yield* orchestrator.getThreadProjection(seeded.threadId)).runs.length, 1);
+  }).pipe(Effect.provide(layerTest)),
 );

@@ -1,5 +1,4 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   setPendingUserInputCustomAnswer,
@@ -11,30 +10,29 @@ import {
   userInputDraftKey,
   type ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { ArrowUpRightIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   usePendingUserInputAnswers,
   usePendingUserInputQuestionIndex,
 } from "../../questionAttachments";
-import { useQuietThreadProjection, useThreadError, useThreadStatus } from "../../state/entities";
+import {
+  useServerConfigs,
+  useQuietThreadProjection,
+  useThreadError,
+  useThreadStatus,
+} from "../../state/entities";
 import { useEnvironmentScope } from "../../state/session";
-import { threadEnvironment } from "../../state/threads";
-import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
-import { Textarea } from "../ui/textarea";
+import { QuestionAnswerInput } from "./QuestionAnswerInput";
 import { ThreadApproval } from "./ChildThreadApprovals";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
-import { usePendingUserInputDraft } from "./usePendingThreadRequests";
+import { usePendingUserInputDraft, useUserInputResponse } from "./usePendingThreadRequests";
 
 function QuestionForm({
   threadRef,
@@ -48,11 +46,16 @@ function QuestionForm({
   onClose: () => void;
 }) {
   const gt = useGT();
-  const messages = useMessages();
   const permitted = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
-  const respond = useOrchestrationCommand(threadEnvironment.respondToUserInput, {
-    reportFailure: false,
+  const [error, setError] = useState<string | null>(null);
+  const { onRespondToUserInput, respondingUserInputRequestIds } = useUserInputResponse({
+    environmentId: threadRef.environmentId,
+    activeThreadId: threadRef.threadId,
+    pendingUserInputs: [prompt],
+    composerDraftTarget: threadRef,
+    setThreadError: (_, message) => setError(message),
   });
+  const sending = respondingUserInputRequestIds.includes(prompt.requestId);
   const key = userInputDraftKey(threadRef.environmentId, threadRef.threadId, prompt.requestId);
   const {
     activePendingDraftAnswers: answers,
@@ -62,7 +65,7 @@ function QuestionForm({
     environmentId: threadRef.environmentId,
     activeThreadId: threadRef.threadId,
     activePendingUserInput: prompt,
-    supportsQuestionAttachments: false,
+    supportsQuestionAttachments: useServerConfigs().has(threadRef.environmentId),
   });
   const setIndex = (index: number) => usePendingUserInputQuestionIndex.setState({ [key]: index });
   const setAnswer = (id: string, answer: PendingUserInputDraftAnswer) => {
@@ -70,38 +73,19 @@ function QuestionForm({
       [key]: { ...current[key], [id]: answer },
     }));
   };
-  const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
-  const inFlight = useRef(false);
   if (!progress?.activeQuestion) return null;
   const { activeQuestion: question, questionIndex: index } = progress;
   const disabled = !permitted || sending || prompt.responseCapability === "not_resumable";
   const advance = async () => {
-    if (disabled || inFlight.current || !progress.canAdvance) return;
+    if (disabled || !progress.canAdvance) return;
     if (!progress.isLastQuestion) {
       setIndex(index + 1);
       return;
     }
     if (!resolved) return;
-    inFlight.current = true;
-    setSending(true);
     setError(null);
-    const result = await respond({
-      environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId, requestId: prompt.requestId, answers: resolved },
-    });
-    if (result._tag === "Success") {
-      onClose();
-      return;
-    }
-    inFlight.current = false;
-    setSending(false);
-    if (!isAtomCommandInterrupted(result)) {
-      setError(
-        thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
-          messages(msg("Failed to submit user input.")),
-      );
-    }
+    const result = await onRespondToUserInput(prompt.requestId, resolved);
+    if (result?._tag === "Success") onClose();
   };
   return (
     <div className="flex flex-col gap-3">
@@ -124,25 +108,21 @@ function QuestionForm({
         />
       </div>
       {question.allowCustomAnswer !== false ? (
-        <Textarea
+        <QuestionAnswerInput
           key={question.id}
-          aria-label={gt`Type your answer`}
-          placeholder={gt`Type your answer`}
-          rows={2}
-          value={progress.customAnswer}
+          questionId={question.id}
+          threadRef={threadRef}
+          prompt={prompt}
           disabled={disabled}
-          onChange={(event) => {
-            const value = event.currentTarget.value;
+          progress={progress}
+          onChange={(value) =>
             setAnswer(
               question.id,
               setPendingUserInputCustomAnswer(question, answers[question.id], value),
-            );
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            void advance();
-          }}
+            )
+          }
+          onAdvance={() => void advance()}
+          onError={setError}
         />
       ) : null}
       {error ? (

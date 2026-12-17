@@ -1,3 +1,4 @@
+import { WorkspaceDetail, WorkspaceIdentity } from "./WorkspaceIdentity";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -54,6 +55,7 @@ import {
   CircleDotDashedIcon,
   ClockIcon,
   FolderGit2Icon,
+  InfoIcon,
   GitBranchIcon,
   PinIcon,
   PinOffIcon,
@@ -895,7 +897,15 @@ type SidebarThreadRowProps = {
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
-  variant: "card" | "slim" | "folder" | "folder-multiline" | "outline" | "shelf";
+  variant:
+    | "card"
+    | "workspace-compact"
+    | "workspace"
+    | "slim"
+    | "folder"
+    | "folder-multiline"
+    | "outline"
+    | "shelf";
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -942,6 +952,7 @@ type SidebarThreadRowProps = {
   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
   onThreadActivate: (threadRef: ScopedThreadRef) => void;
   onRowActivate?: (threadRef: ScopedThreadRef) => void;
+  onBrief?: ((key: string) => void) | undefined;
   onStartRename: (threadRef: ScopedThreadRef, title: string) => void;
   onRenameTitleChange: (title: string) => void;
   onCommitRename: (threadRef: ScopedThreadRef, title: string) => void;
@@ -1143,13 +1154,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     props.wokeAt,
     gt,
   );
-  const shouldRecede = shouldRecedeThreadListRow({
-    status,
-    isUnread,
-    isWoke,
-    isActive: props.isActive,
-    isSelected,
-  });
+  const shouldRecede =
+    variant !== "workspace-compact" &&
+    variant !== "workspace" &&
+    shouldRecedeThreadListRow({
+      status,
+      isUnread,
+      isWoke,
+      isActive: props.isActive,
+      isSelected,
+    });
   const isWokeStatus = topStatus?.icon === "woke";
   const statusNeedsYou =
     topStatus?.icon === "input" ||
@@ -1790,7 +1804,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // Under Fit, a wrapped title takes a second line only when it needs one. Same height reserves it,
   // and so does the top line, where hover controls narrow the title and would make it rewrap.
   const titleGrows = titleWraps && titleLine !== "top" && props.layout.keepLines.length === 0;
-  const inFolderVariant = variant !== "card" && variant !== "slim";
+  const inFolderVariant =
+    variant !== "card" &&
+    variant !== "workspace-compact" &&
+    variant !== "workspace" &&
+    variant !== "slim";
   // Folder and outline rows sit under a heading and draw the title themselves: the title's line
   // keeps its other items, and every other line joins one line under it.
   // An outline row ends the line under its title with its pull request and provider icon.
@@ -1879,6 +1897,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
 
   if (variant !== "card") {
+    const workspace = variant === "workspace" || variant === "workspace-compact";
     const outline = variant === "outline";
     const multiline = variant === "folder-multiline" || outline;
     const inFolder = variant === "folder" || variant === "shelf" || multiline;
@@ -1979,9 +1998,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               className={cn(
                 rowSurfaceClassName,
                 outline && skipOffscreenClassName,
-                multiline
-                  ? "flex flex-col justify-center px-2.5 py-1.5"
-                  : "flex h-9 items-center gap-2.5 px-2.5",
+                workspace
+                  ? cn(
+                      "flex flex-col justify-center px-2",
+                      variant === "workspace" ? "h-12" : "h-8",
+                    )
+                  : multiline
+                    ? "flex flex-col justify-center px-2.5 py-1.5"
+                    : "flex h-9 items-center gap-2.5 px-2.5",
                 outline ? "ps-3" : inFolder && "ps-9",
               )}
               onClick={handleClick}
@@ -1995,8 +2019,27 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           }
         >
           {/* `contents` keeps one-line rows a single flex row. */}
-          <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {inFolder ? null : (
+          <div
+            className={
+              workspace
+                ? "flex h-5 min-w-0 items-center gap-2"
+                : multiline
+                  ? "flex h-6 min-w-0 items-center gap-2.5"
+                  : "contents"
+            }
+          >
+            {workspace ? (
+              <WorkspaceIdentity
+                info={
+                  props.project
+                    ? {
+                        project: props.project,
+                        ...(projectIconFallbacks ? { fallbackProjects: projectIconFallbacks } : {}),
+                      }
+                    : undefined
+                }
+              />
+            ) : inFolder ? null : (
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
@@ -2026,6 +2069,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : null}
             {pinIndicator}
             {hostPressureIcon}
+            {props.onBrief ? (
+              <button
+                type="button"
+                aria-label={gt`Brief`}
+                className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 group-any-hover/sidebar-row:opacity-100 hover:text-foreground focus-visible:opacity-100"
+                onPointerDown={handleActionPointerDown}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onBrief?.(threadKey);
+                }}
+              >
+                <InfoIcon className="size-3.5" />
+              </button>
+            ) : null}
             {variant === "slim" && props.section === "working" && shows("subagents")
               ? subagentsBadge
               : null}
@@ -2043,6 +2100,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 className={cn(
                   "relative ml-auto flex h-6 shrink-0 items-center justify-end",
                   !outline && !folderMultiline && "min-w-8",
+                  props.onBrief && showSettleButton && showSnoozeButton && "min-w-12",
                   folderMultiline && !topStatus && "-ml-2.5",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
@@ -2180,7 +2238,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         }
                       >
                         <CheckIcon className="size-3.5" />
-                        <T>Settle</T>
+                        {props.onBrief ? null : <T>Settle</T>}
                       </SharedTooltipTrigger>
                     ) : null}
                   </span>
@@ -2190,7 +2248,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
-          {folderMultiline ? (
+          {variant === "workspace" ? (
+            <div className="ps-7">
+              <WorkspaceDetail
+                thread={thread}
+                project={props.projectDisplayName ?? props.project?.title}
+              />
+            </div>
+          ) : folderMultiline ? (
             <div className="mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs">
               <span className="shrink-0 tabular-nums">{activityTime}</span>
               {folderBranch}

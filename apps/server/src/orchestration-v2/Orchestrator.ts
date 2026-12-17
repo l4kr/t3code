@@ -4043,8 +4043,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) {
         continue;
       }
+      const firstSteer = Option.getOrUndefined(
+        yield* effectOutbox.firstSteer(threadId, message.id),
+      )?.request;
+      const steer = firstSteer?.type === "provider-turn.steer" ? firstSteer : undefined;
       // Stop drops a steer it reached; say so, as the adapter does for steers it still held.
-      if (yield* projectionStore.hasRunInterruptRequest(threadId, run.id)) {
+      if (steer?.steerOnly || (yield* projectionStore.hasRunInterruptRequest(threadId, run.id))) {
         const now = yield* DateTime.now;
         yield* writeSystemEvents([
           {
@@ -4079,7 +4083,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "system_notice" as const,
               status: "completed" as const,
               title: "Steer delivery not confirmed",
-              message: `The agent did not confirm reading your steer before Stop. It may not have been delivered. Resend it if needed: "${message.text}"`,
+              message: steer?.steerOnly
+                ? "The worker finished before confirming your message. Check the result before sending it again."
+                : `The agent did not confirm reading your steer before Stop. It may not have been delivered. Resend it if needed: "${message.text}"`,
               startedAt: now,
               completedAt: now,
               updatedAt: now,
@@ -4090,10 +4096,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       // The message's first steer effect recorded which runs were queued before it was sent; a
       // queued message that was promoted also stays behind only the runs queued before its own.
-      const firstSteer = Option.getOrUndefined(
-        yield* effectOutbox.firstSteer(threadId, message.id),
-      )?.request;
-      const steer = firstSteer?.type === "provider-turn.steer" ? firstSteer : undefined;
       const afterRunOrdinal = Math.max(
         0,
         Math.min(
@@ -5534,6 +5536,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
     }
+    if (command.type === "thread.metadata.update" && command.resultDisposition) {
+      const current = yield* projectionStore
+        .getThreadShell(command.threadId)
+        .pipe(mapDispatchError(command));
+      if (
+        current?.latestRunId !== command.resultDisposition.runId ||
+        current.latestRunCompletedAt == null
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "This result is no longer current.",
+        });
+      }
+    }
     if (command.type === "thread.metadata.update" && command.limitRecovery != null) {
       const projection = yield* loadProjectionForCommand(
         command,
@@ -5872,6 +5889,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
+            ...(command.resultDisposition
+              ? {
+                  deferredRunId: command.resultDisposition.later
+                    ? command.resultDisposition.runId
+                    : null,
+                }
+              : {}),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&
@@ -7572,6 +7596,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }),
     );
 
+    const steerOnly =
+      input.command.type === "message.dispatch" && input.command.deliveryIntent === "steer_only";
+    if (
+      steerOnly &&
+      (steeringPolicy !== "active_steering" ||
+        selectionChanged ||
+        input.projection.runtimeRequests.some((request) => request.status === "pending"))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: input.command.commandId,
+        commandType: input.command.type,
+        cause: "This worker cannot take a message during the current operation.",
+      });
+    }
     if (steeringPolicy === "active_steering") {
       yield* refuseAboveDispatchModeLimit(
         input.command,
@@ -7618,6 +7656,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // User steers unblock a waiting `request_secret` call; background wakes and scheduled runs leave the card open.
       if (
         steerCarriesSelection &&
+        !steerOnly &&
         input.createdBy === "user" &&
         input.scheduledTaskId === undefined
       ) {
@@ -7648,6 +7687,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerTurnId: providerTurn.id,
             messageId: input.messageId,
             ...(steerCarriesSelection ? { modelSelection: input.modelSelection } : {}),
+            ...(steerOnly ? { steerOnly: true as const } : {}),
             steerFollowUpAfterRunOrdinal: Math.max(
               0,
               ...input.projection.runs.map((run) => run.ordinal),
@@ -8926,8 +8966,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             payload: { ...sourcePlan, status: "completed" },
           });
 
+    if (
+      command.deliveryIntent === "steer_only" &&
+      (command.dispatchMode.type !== "steer_active" ||
+        dispatchMode.type !== "steer_active" ||
+        dispatchMode.targetRunId !== command.dispatchMode.targetRunId ||
+        !command.text.trim())
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The selected worker cannot take this message.",
+      });
+    }
     let steerWhenReadyRunId: RunId | undefined;
-    if (dispatchMode.type === "steer_active") {
+    if (dispatchMode.type === "steer_active" && command.deliveryIntent !== "steer_only") {
       const targetRunId = dispatchMode.targetRunId;
       const target = projection.runs.find((run) => run.id === targetRunId);
       if (

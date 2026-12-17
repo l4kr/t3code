@@ -4303,8 +4303,7 @@ const layerWsRpc = (
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverGetMachineActivity]: (_input) => machineActivity.snapshot,
           [WS_METHODS.serverStopMachineDevice]: (input) => machineActivity.stopDevice(input),
-          [WS_METHODS.serverConfigureMachineQueue]: ({ simulatorLimit }) =>
-            machineActivity.setSimulatorLimit(simulatorLimit),
+          [WS_METHODS.serverConfigureMachineQueue]: machineActivity.configureQueue,
           [WS_METHODS.serverGetStorageOverview]: (_input) => storageMap.overview,
           [WS_METHODS.serverGetStorageMap]: (input) => storageMap.getMap(input),
           [WS_METHODS.serverRescanStorage]: (input) => storageMap.rescan(input),
@@ -4595,8 +4594,21 @@ const layerWsRpc = (
             ),
           [WS_METHODS.workspaceListFolders]: (input) => workspaceFolders.list(input),
           [WS_METHODS.workspaceScanFolders]: (input) => workspaceFolders.scan(input),
+          [WS_METHODS.workspaceThreadWork]: (input) => taskFolders.threadWork(input.threadId),
           [WS_METHODS.workspaceTaskFolder]: (input) =>
-            taskFolders.find(input.worktreePath).pipe(Effect.map((taskFolder) => ({ taskFolder }))),
+            Effect.all({
+              taskFolder: taskFolders.find(input.worktreePath),
+              ...(input.threadId
+                ? {
+                    attachments: taskFolders.threadRepositories(input.threadId),
+                    canBrowseRevisions: Effect.succeed(true),
+                  }
+                : {}),
+            }),
+          [WS_METHODS.workspaceReadThreadRepository]: (input) =>
+            taskFolders.readThreadRepository(input, "browse"),
+          [WS_METHODS.workspaceChangeThreadRepository]: (input) =>
+            taskFolders.changeThreadRepository(input, "user"),
           [WS_METHODS.workspaceAddTaskFolderRepository]: (input) =>
             taskFolders.addRepository(input),
           [WS_METHODS.workspaceLayoutCommands]: (input) =>
@@ -4706,6 +4718,7 @@ const layerWsRpc = (
             vcsStatusBroadcaster.streamProjectReleases(input),
           [WS_METHODS.vcsRefreshProjectReleases]: (input) =>
             vcsStatusBroadcaster.refreshProjectReleases(input),
+          [WS_METHODS.vcsReleaseQueue]: (input) => vcsStatusBroadcaster.releaseQueue(input),
           [WS_METHODS.vcsFetchProjectReleases]: (input) =>
             vcsStatusBroadcaster.fetchProjectReleases(input),
           [WS_METHODS.subscribeWorktreeSetup]: (input) => worktreeSetupTracker.stream(input),

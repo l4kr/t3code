@@ -11,6 +11,8 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
+  type ThreadRepositoryAttachment,
+  type VcsReleaseQueueInput,
   WorktreeMcpHandoffInput,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -47,6 +49,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as WorktreeMcpService from "./WorktreeMcpService.ts";
 
@@ -84,6 +87,7 @@ interface ThreadFixture {
 }
 
 interface HarnessOptions {
+  readonly attachments?: readonly ThreadRepositoryAttachment[];
   readonly git?: Partial<GitWorkflowService.GitWorkflowService["Service"]>;
   readonly thread?: ThreadFixture;
   readonly currentBranch?: string | null;
@@ -321,12 +325,16 @@ const makeHarness = (options: HarnessOptions = {}) => {
       }),
     ),
   );
+  const releaseQueue = vi.fn((_: VcsReleaseQueueInput) =>
+    Effect.succeed({ queue: { staged: [], current: null, history: [] }, inspection: null }),
+  );
   const layerVcsBroadcaster = Layer.effect(
     VcsStatusBroadcaster.VcsStatusBroadcaster,
     Effect.map(VcsStatusBroadcaster.VcsStatusBroadcaster, (real) =>
       VcsStatusBroadcaster.VcsStatusBroadcaster.of({
         ...real,
         refreshAfterCheckout,
+        releaseQueue,
       }),
     ),
   ).pipe(
@@ -348,6 +356,19 @@ const makeHarness = (options: HarnessOptions = {}) => {
     Layer.provide(layerWrappedGit),
     Layer.provide(layerWrappedSetupRunner),
     Layer.provide(layerVcsBroadcaster),
+    Layer.provide(
+      Layer.effect(
+        TaskFolders.TaskFolders,
+        Effect.map(TaskFolders.TaskFolders, (real) =>
+          TaskFolders.TaskFolders.of({
+            ...real,
+            threadRepositories: options.attachments
+              ? () => Effect.succeed(options.attachments ?? [])
+              : real.threadRepositories,
+          }),
+        ),
+      ),
+    ),
     Layer.provide(layerSupport),
   );
 
@@ -355,6 +376,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
     layer,
     scope,
     dispatch,
+    releaseQueue,
     refreshAfterCheckout,
     fetchWorktreeBaseCommit,
     createWorktree,
@@ -542,6 +564,37 @@ describe("t3_worktree_handoff", () => {
 });
 
 describe("t3_worktree_status", () => {
+  it.effect(
+    "requires the worktree capability and thread identity before accessing attachments or reports",
+    () => {
+      const harness = makeHarness({});
+      return Effect.gen(function* () {
+        const service = yield* WorktreeMcpService.WorktreeMcpService;
+        const denied = { ...scope, capabilities: new Set<never>() };
+        const key = {
+          task: "build",
+          target: "mac",
+          revision: "a".repeat(40),
+          kind: "check" as const,
+        };
+        const change = { projectId, action: "reference" as const, reason: "read" };
+        const noThread = { ...scope, thread: undefined };
+        const attach = yield* service.changeRepository(denied, change).pipe(Effect.flip);
+        const lookup = yield* service.lookupWork(denied, key).pipe(Effect.flip);
+        const read = yield* service
+          .readRepository(noThread, { attachmentId: "other" })
+          .pipe(Effect.flip);
+        expect(attach.code).toBe("capability_denied");
+        expect(lookup.code).toBe("capability_denied");
+        const child = yield* service
+          .lookupWork({ ...scope, thread: { ...scope.thread!, subagent: true } }, key)
+          .pipe(Effect.flip);
+        expect(child.code).toBe("capability_denied");
+        expect(child.message).toMatch(/parent.*decision/i);
+        expect(read.code).toBe("thread_credential_required");
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
   // regression: #51676 status returned the recorded branch after the agent switched it in the shell
   it.effect("reports the branch Git has checked out in the thread's worktree", () => {
     const harness = makeHarness({
@@ -556,4 +609,61 @@ describe("t3_worktree_status", () => {
       expect(harness.refreshAfterCheckout).toHaveBeenCalledWith("/worktrees/project/feature/start");
     }).pipe(Effect.provide(harness.layer));
   });
+});
+
+it.effect(
+  "only grants release queue mutations to a full-access local caller with worktree authority",
+  () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const service = yield* WorktreeMcpService.WorktreeMcpService;
+      for (const caller of [
+        { ...harness.scope, capabilities: new Set<never>() },
+        { ...harness.scope, runtimeModeCeiling: "approval-required" as const },
+      ]) {
+        const failure = yield* Effect.flip(
+          service.releaseQueue(caller, { action: { kind: "inspect" } }),
+        );
+        expect(failure.code).toBe("capability_denied");
+      }
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
+it.effect("uses only this thread’s active editable attachment for a release", () => {
+  const writable = {
+    attachmentId: "edit",
+    projectId: ProjectId.make("project:lib"),
+    threadWorktreePath: "/tasks/main",
+    repositoryPath: "/lib",
+    name: "library",
+    baseline: "abc",
+    branch: "fix",
+    worktreePath: "/tasks/lib",
+    reason: "api",
+    attachedBy: "agent",
+  } as const;
+  const harness = makeHarness({
+    thread: { worktreePath: writable.threadWorktreePath },
+    attachments: [
+      writable,
+      { ...writable, attachmentId: "reference", worktreePath: null, branch: null },
+      { ...writable, attachmentId: "gone", available: false },
+      { ...writable, attachmentId: "other", threadWorktreePath: "/old" },
+    ],
+  });
+  return Effect.gen(function* () {
+    const service = yield* WorktreeMcpService.WorktreeMcpService;
+    const inspect = (attachmentId: string) =>
+      service.releaseQueue(harness.scope, { attachmentId, action: { kind: "inspect" } });
+    for (const id of ["reference", "unknown", "gone", "other"]) {
+      const error = yield* Effect.flip(inspect(id));
+      expect(error.code).toBe("capability_denied");
+    }
+    yield* inspect("edit");
+    expect(harness.releaseQueue).toHaveBeenCalledExactlyOnceWith({
+      cwd: "/tasks/lib",
+      action: { kind: "inspect" },
+    });
+  }).pipe(Effect.provide(harness.layer));
 });

@@ -585,6 +585,8 @@ export function Composer(props: {
   readonly workspaceMissing?: boolean;
   /** Shown above the draft, like apps/mobile's new-task context controls. */
   readonly accessory?: React.ReactNode;
+  readonly railWidth?: number;
+  readonly workspaceActions?: (send: (() => Promise<boolean>) | null) => React.ReactNode;
   readonly onFocusChange?: (focused: boolean) => void;
   /** An existing thread's run: Stop, Resume, the send-mode menu and approvals a send declines. */
   readonly run?: {
@@ -601,7 +603,7 @@ export function Composer(props: {
   const theme = useTheme();
   const { uiFonts } = useAppearanceTypography();
   const m = useMessages();
-  const sides = useThreadContentInsets();
+  const sides = useThreadContentInsets(props.railWidth);
   const splitExpanded = useIsSplitExpanded();
   const chromePosture = useIOSChromePosture();
   const usesLargeControls =
@@ -1141,6 +1143,7 @@ export function Composer(props: {
     if (failure === null && background && props.run !== undefined && navigation.isFocused()) {
       navigation.goBack();
     }
+    return failure === null;
   };
 
   const queuedFollowUp = useRef<ActiveTurnComposerAction | undefined>(undefined);
@@ -1467,6 +1470,16 @@ export function Composer(props: {
       />
       {levelFloats ? <DictationLevelPill levels={dictation.levels} /> : null}
       {props.accessory}
+      {props.workspaceActions ? (
+        <ComposerWorkspace
+          renderActions={props.workspaceActions}
+          send={
+            canSend && !draftRunsLocally && queuedEdit === null
+              ? async () => (await send()) === true
+              : null
+          }
+        />
+      ) : null}
       {props.run?.userInput ? (
         <PendingUserInputCard
           key={props.run.userInput.requestId}
@@ -1771,4 +1784,11 @@ export function Composer(props: {
       ) : null}
     </View>
   );
+}
+
+function ComposerWorkspace(props: {
+  renderActions: (send: (() => Promise<boolean>) | null) => React.ReactNode;
+  send: (() => Promise<boolean>) | null;
+}) {
+  return props.renderActions(props.send);
 }

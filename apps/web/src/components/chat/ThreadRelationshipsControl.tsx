@@ -1,3 +1,5 @@
+import { remoteWorkerInterrupt } from "@t3tools/client-runtime/state/thread-subagents";
+import { RemoteWorkerStop } from "./RemoteWorkerStop";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -343,6 +345,12 @@ function RemoteSubagentRow(props: {
         })
       : null,
   );
+  const stop = remoteWorkerInterrupt(
+    props.agent,
+    connected && child
+      ? { environmentId: child.environmentId, id: child.id, activeRunId: child.source.activeRunId }
+      : null,
+  );
   const status = props.agent.status;
   const failed = status === "failed";
   const timing = {
@@ -416,6 +424,14 @@ function RemoteSubagentRow(props: {
           />
         </TooltipPopup>
       </Tooltip>
+      {stop ? (
+        <RemoteWorkerStop
+          key={stop.input.runId}
+          title={title}
+          target={stop}
+          label={remoteChild.label}
+        />
+      ) : null}
     </li>
   );
 }

@@ -1,3 +1,5 @@
+import { lazy, Suspense, useState } from "react";
+import { BookOpenTextIcon } from "lucide-react";
 import {
   AuthPreviewOperateScope,
   type EnvironmentId,
@@ -11,7 +13,14 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages } from "gt-react";
-import { GlobeIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  GitBranchIcon,
+  FolderIcon,
+  GlobeIcon,
+  SmartphoneIcon,
+  SquareTerminalIcon,
+} from "lucide-react";
 
 import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
 import { previewRuntimeFor } from "~/browser/previewRuntime";
@@ -20,21 +29,27 @@ import { useThreadDiscoveredPorts } from "~/portDiscoveryState";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import type { RightPanelSurface } from "~/rightPanelStore";
 import { previewEnvironment } from "~/state/preview";
+import { useProjects } from "~/state/entities";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
 import { openDiscoveredPort } from "../preview/openDiscoveredPort";
+import { Button } from "../ui/button";
+import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
 import { ScrollArea } from "../ui/scroll-area";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { previewFaviconOf, SurfaceIcon, surfaceTitle } from "../RightPanelTabs";
 import { ComposerBanner } from "./ComposerBanner";
 import { composerServerTabs, type ComposerServerTab } from "./composerServerTabs";
 
+const GlobalInstructions = lazy(() => import("../files/GlobalInstructions"));
+
 const LISTED_ELSEWHERE: ReadonlySet<RightPanelSurface["kind"]> = new Set([
   "thread",
   "linked-thread",
   "subagents",
-  "device",
+  "files",
+  "diff",
 ]);
 
 export function composerPanelTabSurfaces(surfaces: readonly RightPanelSurface[]) {
@@ -59,6 +74,11 @@ interface ComposerPanelTabsProps {
   desktopByTabId: Readonly<Record<string, DesktopPreviewOverlay>>;
   terminalLabelsById: ReadonlyMap<string, string>;
   hidden?: boolean;
+  onFiles: (() => void) | null;
+  onDiff: (() => void) | null;
+  onTerminal: (() => void) | null;
+  onBrowser: (() => void) | null;
+  onDevice: () => void;
   onOpen: (surface: RightPanelSurface) => void;
 }
 
@@ -84,7 +104,39 @@ export function ComposerPanelTabs(props: ComposerPanelTabsProps) {
         : resolveDiscoveredServerUrl(props.environmentId, url),
   });
   const listedSurfaces = props.listSurfaces ? props.surfaces : [];
-  if (listedSurfaces.length === 0 && serverTabs.length === 0) return null;
+  const terminal =
+    listedSurfaces.find(
+      (surface) => surface.kind === "terminal" && surface.id === props.activeSurfaceId,
+    ) ?? listedSurfaces.findLast((surface) => surface.kind === "terminal");
+  const hasInstructions = useProjects().some(
+    (project) => !project.archivedAt && /(?:^|[/\\])lstack[/\\]?$/iu.test(project.workspaceRoot),
+  );
+  const [instructions, showInstructions] = useState(false);
+  const tools = [
+    { icon: FolderIcon, title: gt`Files`, open: props.onFiles },
+    { icon: GitBranchIcon, title: gt`Git`, open: props.onDiff },
+    {
+      icon: SquareTerminalIcon,
+      title: gt`Terminal`,
+      open: terminal ? () => props.onOpen(terminal) : props.onTerminal,
+    },
+    { icon: GlobeIcon, title: gt`Browser`, open: props.onBrowser },
+    {
+      icon: SmartphoneIcon,
+      title: gt({ context: "a simulator or emulator" })`Device`,
+      open: props.onDevice,
+    },
+    ...(hasInstructions
+      ? [
+          {
+            icon: BookOpenTextIcon,
+            title: gt`Global instructions`,
+            open: () => showInstructions(true),
+          },
+        ]
+      : []),
+  ];
+  const hasTabs = listedSurfaces.length + serverTabs.length > 0;
 
   const openServer = async (tab: ComposerServerTab) => {
     if (tab.surface !== null) {
@@ -117,27 +169,106 @@ export function ComposerPanelTabs(props: ComposerPanelTabsProps) {
       inert={props.hidden}
       className={cn("min-w-0 flex-initial", props.hidden && "invisible")}
     >
-      <ScrollArea radius="none" hideScrollbars scrollFade className="min-w-0">
-        <div role="group" aria-label={gt`Panel tabs`} className="flex w-max items-center gap-0.5">
-          {listedSurfaces.map((surface) => (
-            <PanelTabChip key={surface.id} {...props} surface={surface} />
-          ))}
-          {serverTabs.map((tab) => (
-            <button
-              key={tab.server.port}
-              type="button"
-              data-composer-server-tab={tab.server.port}
-              aria-label={gt`Open localhost:${{ port: tab.server.port }} in the browser panel`}
-              className={TAB_CHIP_CLASS}
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={() => void openServer(tab)}
+      {instructions ? (
+        <Suspense fallback={null}>
+          <GlobalInstructions
+            threadRef={scopeThreadRef(props.environmentId, props.threadId)}
+            onClose={() => showInstructions(false)}
+          />
+        </Suspense>
+      ) : null}
+      <div className="flex min-w-0 items-center">
+        <ScrollArea radius="none" hideScrollbars scrollFade className="min-w-0">
+          <div className="flex w-max items-center">
+            <div
+              role="group"
+              aria-label={gt`Workspace tools`}
+              className="flex shrink-0 items-center"
             >
-              <GlobeIcon aria-hidden className="size-3.5 shrink-0" />
-              <span className="min-w-0 truncate">localhost:{tab.server.port}</span>
-            </button>
-          ))}
-        </div>
-      </ScrollArea>
+              {tools.map(
+                ({ icon: Icon, title, open }) =>
+                  open && (
+                    <Button
+                      key={title}
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      title={title}
+                      aria-label={title}
+                      onClick={open}
+                    >
+                      <Icon aria-hidden className="size-3.5" />
+                      <span
+                        className={cn(
+                          "hidden",
+                          hasTabs ? "min-[2100px]:inline" : "min-[1250px]:inline",
+                        )}
+                      >
+                        {title}
+                      </span>
+                    </Button>
+                  ),
+              )}
+            </div>
+            {hasTabs ? <div aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" /> : null}
+            <div
+              role="group"
+              aria-label={gt`Panel tabs`}
+              className="flex w-max items-center gap-0.5"
+            >
+              {listedSurfaces.map((surface) => (
+                <PanelTabChip key={surface.id} {...props} surface={surface} />
+              ))}
+              {serverTabs.map((tab) => (
+                <button
+                  key={tab.server.port}
+                  type="button"
+                  data-composer-server-tab={tab.server.port}
+                  aria-label={gt`Open localhost:${{ port: tab.server.port }} in the browser panel`}
+                  className={TAB_CHIP_CLASS}
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => void openServer(tab)}
+                >
+                  <GlobeIcon aria-hidden className="size-3.5 shrink-0" />
+                  <span className="min-w-0 truncate">localhost:{tab.server.port}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </ScrollArea>
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button type="button" size="icon-sm" variant="ghost" aria-label={gt`Panel tabs`} />
+            }
+          >
+            <ChevronDownIcon aria-hidden />
+          </MenuTrigger>
+          <MenuPopup align="end" side="top">
+            {tools.map(
+              ({ icon: Icon, title, open }) =>
+                open && (
+                  <MenuItem key={title} onClick={open}>
+                    <Icon aria-hidden />
+                    {title}
+                  </MenuItem>
+                ),
+            )}
+            {listedSurfaces.map((surface) => (
+              <MenuItem key={surface.id} onClick={() => props.onOpen(surface)}>
+                <span className="truncate">
+                  {surfaceTitle(surface, props.previewSessions, props.terminalLabelsById, messages)}
+                </span>
+              </MenuItem>
+            ))}
+            {serverTabs.map((tab) => (
+              <MenuItem key={tab.server.port} onClick={() => void openServer(tab)}>
+                localhost:{tab.server.port}
+              </MenuItem>
+            ))}
+          </MenuPopup>
+        </Menu>
+      </div>
     </ComposerBanner.Root>
   );
 }

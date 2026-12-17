@@ -344,3 +344,14 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+it("synchronizes a terminal profile without launch details or local scaling", () => {
+  const profile = { family: "FiraMono Nerd Font Mono", size: 15, palette: "profile", bold: true };
+  const patch = decodeServerSettingsPatch({
+    terminalAppearance: { ...profile, shell: "fish", cwd: "/local", scale: 2 },
+  });
+  expect(decodeServerSettings(patch).terminalAppearance).toEqual(profile);
+  expect(() =>
+    decodeServerSettingsPatch({ terminalAppearance: { ...profile, size: 300 } }),
+  ).toThrow();
+});

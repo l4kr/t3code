@@ -139,7 +139,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --workspace-controls-right: calc(env(safe-area-inset-right) + 0.75rem);
   --workspace-native-controls-inset: 0px;
   --workspace-titlebar-scroll-fade-height: 1.5rem;
-  --chat-content-max-width: 46rem;
+  --chat-content-max-width: clamp(46rem, 52vw, 68rem);
   --html-preview-max-width: var(--chat-content-max-width);
   --thread-details-panel-width: 17.5rem;
   /* The prompt on phones: iOS zooms into any input under 16px on focus. */
@@ -2898,4 +2898,26 @@ code {
 
 .messages-timeline-scroll:focus-visible {
   outline: none;
+}
+
+[data-terminal-palette="profile"] {
+  background-color: light-dark(white, black);
+}
+
+@supports (backdrop-filter: blur(1px)) and (color: light-dark(white, black)) {
+  @media (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
+    [data-slot="sheet-popup"]:has(
+      [data-terminal-owner="right-panel"] [data-terminal-palette="profile"]
+    ) {
+      background-color: light-dark(rgb(255 255 255 / 70%), rgb(0 0 0 / 70%));
+      backdrop-filter: blur(64px);
+
+      & [data-preview-panel-mode],
+      & [data-terminal-owner="right-panel"],
+      & [data-terminal-panes],
+      & [data-terminal-palette="profile"] {
+        background-color: transparent;
+      }
+    }
+  }
 }

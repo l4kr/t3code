@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
+  EnvironmentId,
   GitRefName,
   ForwardCompatibleOptional,
   NonBlankString,
@@ -133,7 +134,111 @@ export const VcsProjectReleaseStatusInput = Schema.Struct({
 });
 export type VcsProjectReleaseStatusInput = typeof VcsProjectReleaseStatusInput.Type;
 
+const ReleaseObjectId = Schema.String.check(Schema.isPattern(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/));
+const ReleaseMode = Schema.Literals(["preview", "ship"]);
+const SnapshotIds = { base: ReleaseObjectId, head: ReleaseObjectId, tree: ReleaseObjectId };
+const ReleaseFix = Schema.Struct({
+  dependencies: Schema.optional(Schema.Array(ReleaseObjectId)),
+  threadId: ThreadId,
+  title: NonBlankString,
+  base: ReleaseObjectId,
+  head: ReleaseObjectId,
+  revision: ReleaseObjectId,
+  count: PositiveInt,
+});
+const ReleaseEvidence = NonBlankString.check(Schema.isMaxLength(320));
+export const VcsReleaseProof = Schema.Struct({
+  result: ReleaseObjectId,
+  checks: ReleaseEvidence,
+  delivery: ReleaseEvidence,
+  deployed: Schema.optional(ReleaseEvidence),
+  running: Schema.optional(ReleaseEvidence),
+  open: Schema.optional(ReleaseEvidence),
+  stop: Schema.optional(ReleaseEvidence),
+  held: Schema.optional(Schema.Array(ReleaseObjectId)),
+});
+const ReleasePart = Schema.Struct({ index: NonNegativeInt, total: PositiveInt });
+const ReleaseBatch = Schema.Struct({
+  part: Schema.optional(ReleasePart),
+  targetRef: Schema.optional(GitRefName),
+  proof: Schema.optional(VcsReleaseProof),
+  preview: Schema.optional(ReleaseObjectId),
+  owner: Schema.optional(EnvironmentId),
+  threadId: ThreadId,
+  mode: ReleaseMode,
+  revisions: Schema.Array(ReleaseObjectId),
+  base: ReleaseObjectId,
+  revision: ReleaseObjectId,
+  target: Schema.String,
+  result: Schema.NullOr(ReleaseObjectId),
+});
+export const VcsReleaseQueue = Schema.Struct({
+  targetHead: Schema.optional(ReleaseObjectId),
+  staged: Schema.Array(ReleaseFix),
+  current: Schema.NullOr(ReleaseBatch),
+  history: Schema.Array(ReleaseBatch),
+});
+export type VcsReleaseQueue = typeof VcsReleaseQueue.Type;
+export const ThreadReleaseAction = Schema.Struct({
+  attachmentId: Schema.optional(TrimmedNonEmptyString),
+  action: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("status") }),
+    Schema.Struct({ kind: Schema.Literal("inspect") }),
+    Schema.Struct({
+      kind: Schema.Literal("stage"),
+      title: NonBlankString,
+      expected: Schema.NullOr(ReleaseObjectId),
+      files: Schema.Array(GitFilePath),
+      ...SnapshotIds,
+    }),
+    Schema.Struct({ kind: Schema.Literal("unstage"), revision: ReleaseObjectId }),
+    Schema.Struct({
+      kind: Schema.Literal("prepare"),
+      mode: ReleaseMode,
+      revisions: Schema.Array(ReleaseObjectId),
+      preview: Schema.optional(ReleaseObjectId),
+      target: Schema.optional(Schema.String),
+    }),
+    Schema.Struct({ kind: Schema.Literal("release"), revision: ReleaseObjectId }),
+  ]),
+});
+export type ThreadReleaseAction = typeof ThreadReleaseAction.Type;
+
+export const VcsReleaseQueueInput = Schema.Struct({
+  cwd: TrimmedNonEmptyStringSchema,
+  action: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("inspect") }),
+    Schema.Struct({
+      kind: Schema.Literal("stage"),
+      threadId: ThreadId,
+      title: NonBlankString,
+      expected: Schema.NullOr(ReleaseObjectId),
+      files: Schema.Array(GitFilePath),
+      ...SnapshotIds,
+    }),
+    Schema.Struct({ kind: Schema.Literal("unstage"), revision: ReleaseObjectId }),
+    Schema.Struct({
+      kind: Schema.Literal("prepare"),
+      owner: Schema.optional(EnvironmentId),
+      part: Schema.optional(ReleasePart),
+      preview: Schema.optional(ReleaseObjectId),
+      threadId: ThreadId,
+      mode: ReleaseMode,
+      revisions: Schema.Array(ReleaseObjectId),
+      target: Schema.optional(Schema.String),
+    }),
+    Schema.Struct({ kind: Schema.Literal("release"), revision: ReleaseObjectId }),
+  ]),
+});
+export type VcsReleaseQueueInput = typeof VcsReleaseQueueInput.Type;
+export const VcsReleaseQueueResult = Schema.Struct({
+  queue: VcsReleaseQueue,
+  inspection: Schema.NullOr(Schema.Struct({ ...SnapshotIds, files: Schema.Array(GitFilePath) })),
+});
+export type VcsReleaseQueueResult = typeof VcsReleaseQueueResult.Type;
+
 export const VcsProjectReleaseStatusResult = Schema.Struct({
+  releaseQueue: Schema.optional(VcsReleaseQueue),
   isRepo: Schema.Boolean,
   branch: Schema.NullOr(GitRefName),
   targetRef: Schema.NullOr(GitRefName),

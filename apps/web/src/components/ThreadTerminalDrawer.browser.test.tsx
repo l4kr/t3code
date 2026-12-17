@@ -16,13 +16,13 @@ import { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS } from "@t3tools/
 import { Atom, AsyncResult } from "effect/reactivity";
 import type { GhosttyTerminalSurfaceOptions } from "~/terminal/ghostty/surface";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
-import { useRightPanelStore } from "../rightPanelStore";
+import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { extractTerminalLinks } from "../terminal-links";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../test/render";
-import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
+import ThreadTerminalDrawer, { terminalThemeFromApp } from "./ThreadTerminalDrawer";
 
 const fixture = vi.hoisted(() => ({
   statusByThreadId: new Map<string, "starting" | "running" | "exited">(),
@@ -30,12 +30,14 @@ const fixture = vi.hoisted(() => ({
   pendingSurfaces: [] as Array<() => void>,
   typeIntoSurface: null as ((data: string) => void) | null,
   pressKey: null as ((event: KeyboardEvent) => boolean) | null,
+  input: null as HTMLTextAreaElement | null,
   writes: [] as Array<{ threadId: string; data: string; expectedPid?: number }>,
   writeFramings: [] as Array<{
     plainWrite?: "start" | "continue" | "end" | "abort";
     bracketedPaste?: "start" | "continue" | "end" | "abort";
   }>,
   messages: [] as string[],
+  external: vi.fn().mockResolvedValue({ _tag: "Success" }),
   resets: [] as string[],
   sharedGrids: [] as Array<{ cols: number; rows: number } | null>,
   resetSessions: () => {},
@@ -88,7 +90,7 @@ const fixture = vi.hoisted(() => ({
 }));
 
 // Every other surface method is a no-op; `then` stays undefined so awaiting the surface resolves to it.
-const createFakeSurface = (): object =>
+const createFakeSurface = () =>
   new Proxy(
     {
       input: document.createElement("textarea"),
@@ -116,7 +118,9 @@ vi.mock("~/terminal/ghostty/surface", () => ({
         fixture.pendingSurfaces.push(() => {
           fixture.typeIntoSurface = options.onData;
           fixture.pressKey = options.beforeKey ?? null;
-          resolve(createFakeSurface());
+          const surface = createFakeSurface();
+          fixture.input = surface.input;
+          resolve(surface);
         });
       }),
   },
@@ -323,7 +327,7 @@ vi.mock("../state/projects", async () => {
     },
   };
 });
-vi.mock("../editorPreferences", () => ({ useOpenInPreferredEditor: () => () => {} }));
+vi.mock("../editorPreferences", () => ({ useOpenInPreferredEditor: () => fixture.external }));
 vi.mock("./preview/openTerminalLinkInPreview", () => ({ openTerminalLinkInPreview: () => {} }));
 vi.mock("~/localApi", () => ({ readLocalApi: () => null }));
 vi.mock("../hooks/useSettings", async () => {
@@ -491,6 +495,37 @@ it("refocuses and selects the find query when the find shortcut is pressed insid
   expect(event.defaultPrevented).toBe(true);
   expect(document.activeElement).toBe(input);
   expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(["needle", 0, 6]);
+});
+
+it("opens the same terminal path at the requested line on each host and keeps the editor shortcut", async () => {
+  const { original, other } = setup("running");
+  const remote = { ...original, environmentId: other.environmentId };
+  const host = (threadRef: ScopedThreadRef) => (
+    <AppAtomRegistryProvider>
+      <Drawer threadRef={threadRef} onCloseTerminal={vi.fn()} />
+    </AppAtomRegistryProvider>
+  );
+  const files = (ref: ScopedThreadRef) =>
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref).surfaces;
+  const open = async (target: string, ctrlKey = false) => {
+    await act(async () => fixture.pendingSurfaces.shift()?.());
+    const terminal = fixture.surfaceOptions.at(-1)!;
+    await act(() => terminal.onLinkActivate(target, new MouseEvent("click", { ctrlKey })));
+  };
+  await using screen = await render(host(original));
+  await open("notes 1.md:42:1");
+  expect(files(original)).toMatchObject([
+    { kind: "file", relativePath: "notes 1.md", revealLine: 42 },
+  ]);
+  await screen.rerender(host(remote));
+  await open("file:///repo/notes%201.md#L7");
+  expect(files(remote)).toMatchObject([
+    { kind: "file", relativePath: "notes 1.md", revealLine: 7 },
+  ]);
+  expect(files(original)).toMatchObject([{ revealLine: 42 }]);
+  expect(fixture.external).not.toHaveBeenCalled();
+  await open("src/main.ts:3", true);
+  expect(fixture.external).toHaveBeenCalledExactlyOnceWith("/repo/src/main.ts:3");
 });
 
 it("only activates terminal paths confirmed to exist on their environment", async () => {
@@ -704,6 +739,7 @@ it("keeps shared grid and avoids duplicate errors while awaiting incremental re-
   await act(async () => {
     fixture.pendingSurfaces.shift()?.();
   });
+  expect(fixture.input?.readOnly).toBe(true);
   await act(async () => {
     fixture.sessionEvent(threadRef, "snapshot", 123, {
       history: "initial\r\n",
@@ -714,6 +750,7 @@ it("keeps shared grid and avoids duplicate errors while awaiting incremental re-
       error: "Previous shell warning",
     });
   });
+  expect(fixture.input?.readOnly).toBe(false);
   expect(fixture.sharedGrids.at(-1)).toEqual({ cols: 120, rows: 40 });
   expect(fixture.messages.some((line) => line.includes("Previous shell warning"))).toBe(true);
 
@@ -729,6 +766,7 @@ it("keeps shared grid and avoids duplicate errors while awaiting incremental re-
     fixture.setPendingSession(threadRef);
   });
   expect(fixture.sharedGrids).toEqual([]);
+  expect(fixture.input?.readOnly).toBe(true);
 
   await act(async () => {
     fixture.sessionEvent(threadRef, "snapshot", 123, {
@@ -889,4 +927,28 @@ it("drops stale queued chunks on session reattach and terminal remount without s
     { data: "after-remount", expectedPid: undefined },
   ]);
   expect(fixture.messages).toEqual([]);
+});
+
+it("converts the wide-gamut ANSI palette to the terminal canvas and honors custom colors", () => {
+  const mount = document.createElement("div");
+  mount.style.colorScheme = "dark";
+  document.body.append(mount);
+  try {
+    expect(terminalThemeFromApp(mount).palette?.[1]).toEqual({ r: 255, g: 0, b: 0 });
+    mount.dataset.terminalPalette = "profile";
+    expect(terminalThemeFromApp(mount)).toMatchObject({
+      selectionForeground: "#e300da",
+      cursorForeground: "#ffffff",
+      bold: true,
+      selectionBackground: "#444444",
+    });
+    mount.style.colorScheme = "light";
+    expect(terminalThemeFromApp(mount).selectionForeground).toBe("#000000");
+    mount.dataset.terminalPalette = "theme";
+    expect(terminalThemeFromApp(mount).palette?.[4]).toEqual({ r: 0, g: 0, b: 187 });
+    mount.style.setProperty("--terminal-foreground", "#123456");
+    expect(terminalThemeFromApp(mount).foreground).toEqual({ r: 18, g: 52, b: 86 });
+  } finally {
+    mount.remove();
+  }
 });

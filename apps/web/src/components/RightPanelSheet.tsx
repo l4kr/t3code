@@ -79,7 +79,7 @@ export function RightPanelSheet(props: {
           width === null
             ? "w-[min(100%,max(36rem,min(60vw,calc((100dvh-var(--workspace-topbar-height))*1.3))))]"
             : "w-[min(100%,var(--right-panel-overlay-width))]",
-          "max-[761px]:w-[min(92vw,28rem)]",
+          "max-[761px]:w-full",
           // A desktop webview paints above the whole sheet, so it stops short of the resize handle.
           "min-[761px]:[&_[data-browser-surface-slot]]:left-2 min-[761px]:[&_[data-browser-surface-slot]]:w-auto",
         )}

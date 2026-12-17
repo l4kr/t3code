@@ -256,11 +256,6 @@ const pickDevice = Effect.fn("handlers.pickDevice")(function* (
   );
 });
 
-/**
- * agent-device refuses a device another session holds, and a thread keeps its session after its
- * run ends. Releases the claims of threads that are no longer running and returns the rest, which
- * may still be using it.
- */
 const settleClaims = Effect.fn("handlers.settleClaims")(function* (opened: {
   readonly threadId: ThreadId;
   readonly hostId: DeviceHostId;
@@ -278,17 +273,18 @@ const settleClaims = Effect.fn("handlers.settleClaims")(function* (opened: {
       Effect.map((shell) => {
         const thread = Option.getOrUndefined(shell);
         holder = thread ? `'${slicePrefix(thread.title, 64)}' (${thread.id})` : claim.threadId;
-        return (
-          Option.isSome(shell) &&
-          (!thread ||
-            // Work the thread resumes after keeps the device; a dev server left running does not.
-            (thread.activeRunId === null &&
-              !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])))
-        );
+        if (Option.isNone(shell)) return false;
+        if (!thread) return true;
+        if (
+          backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ||
+          thread.pendingRuntimeRequest
+        )
+          return false;
+        return thread.activeRunId === null || ("resumable" as const);
       }),
     );
     const released = yield* devices
-      .releaseIdleClaim(claim, idle)
+      .releaseIdleClaim(claim, idle, opened.threadId)
       .pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Could not release an idle thread's device claim", { cause }).pipe(
@@ -299,7 +295,10 @@ const settleClaims = Effect.fn("handlers.settleClaims")(function* (opened: {
     // No holder means the claim had already retired before the check.
     if (!released && holder) holders.push(holder);
   }
-  return holders;
+  if (holders.length > 0)
+    return yield* new DeviceToolUnavailableError({
+      reason: `Device in use by ${holders.join(", ")}. Choose another device or reopen after the current session ends. Inspect the app again before sending input.`,
+    });
 });
 
 const toolError = (error: DeviceError | DeviceToolUnavailableError) => error;
@@ -396,6 +395,12 @@ const handlers = {
           : yield* devices.preferRealDevice(picked, scope.thread.threadId);
       const requested =
         !create && input.deviceId !== undefined && target !== picked ? picked : undefined;
+      if (target.physical)
+        yield* settleClaims({
+          threadId: scope.thread.threadId,
+          hostId: target.hostId,
+          deviceId: target.id,
+        });
       const session = yield* devices
         .open(
           {
@@ -440,7 +445,8 @@ const handlers = {
         hostId: session.hostId,
         deviceId: session.deviceId,
       };
-      const holders = yield* settleClaims(opened);
+      if (!target.physical || session.hostId !== target.hostId || session.deviceId !== target.id)
+        yield* settleClaims(opened);
       const agent = yield* devices.agentTarget(opened);
       const hostKind = after.hosts.find((host) => host.id === device.hostId)?.kind;
       const targetArgs = [
@@ -449,7 +455,12 @@ const handlers = {
           : agentDeviceTargetArgs({ ...device, id: agent.agentDeviceId })),
         ...agent.args,
       ];
-      const launcher = yield* devices.agentLauncher({ ...opened, targetArgs });
+      const launcher = yield* devices.agentLauncher({
+        ...opened,
+        targetArgs,
+        exclusive: true,
+        daemonSession: agent.session,
+      });
       if (Option.isNone(launcher)) {
         return yield* new DeviceToolUnavailableError({
           reason:
@@ -464,13 +475,6 @@ const handlers = {
           ...(requested
             ? [
                 `You asked for ${requested.name}, but real devices come first, so this is the real device ${device.name}${device.hostId === requested.hostId ? "" : ` on host ${device.hostId}`}. If you need ${requested.name} as well, call device_open with its id again.`,
-              ]
-            : []),
-          ...(holders.length > 0
-            ? [
-                holders.length === 1
-                  ? `Thread ${holders[0]} also has this device open and may be driving it. If a command fails with DEVICE_IN_USE, open another device from device_list or wait for that thread.`
-                  : `Threads ${holders.join(", ")} also have this device open and may be driving it. If a command fails with DEVICE_IN_USE, open another device from device_list or wait for those threads.`,
               ]
             : []),
           agentDeviceQuickStart(

@@ -30,6 +30,8 @@ import type { RpcSession } from "../rpc/session.ts";
 import {
   createMachineActivityEnvironmentAtoms,
   forceStopRunId,
+  reservationActions,
+  reservationQueue,
   threadActivityKey,
 } from "./machineActivity.ts";
 
@@ -235,4 +237,39 @@ describe("machineActivity client atoms", () => {
     ).toBe(completed);
     expect(forceStopRunId(null)).toBeUndefined();
   });
+});
+
+it("keeps reservations hidden on older hosts and extends or releases the exact displayed hold", () => {
+  const legacy = { active: [], waiting: [], simulatorLimit: 2 };
+  expect(reservationQueue({ queue: legacy })).toBeUndefined();
+  expect(reservationQueue({ queueUnavailable: true })).toBe("unknown");
+  expect(reservationActions(legacy)).toEqual([]);
+  const damaged = reservationQueue({ queueUnavailable: true, unreadableReservation: "issue" });
+  expect(
+    reservationActions(damaged === "unknown" ? undefined : damaged).map((action) => action.input),
+  ).toEqual([{ action: "clearUnreadable", id: "issue" }]);
+  const modern = { ...legacy, supportsReservations: true };
+  expect(reservationQueue({ queue: modern, queueUnavailable: true })).toBe("unknown");
+  expect(reservationQueue({ queue: modern })).toBe(modern);
+  expect(reservationActions(modern).map((action) => action.input)).toEqual([
+    { action: "reserve", scope: "machine", minutes: 60 },
+    { action: "reserve", scope: "simulators", minutes: 60 },
+  ]);
+  const reservation = {
+    id: "lease",
+    scope: "machine" as const,
+    expiresAt: 1700000000000,
+    environmentId: ENV_ID,
+  };
+  const recovered = reservationQueue({ queueUnavailable: true, knownReservation: reservation });
+  expect(recovered).toMatchObject({ reservation });
+  expect(
+    reservationActions(recovered === "unknown" ? undefined : recovered).map(
+      (action) => action.input.action,
+    ),
+  ).toEqual(["extend", "end"]);
+  expect(reservationActions({ ...modern, reservation }).map((action) => action.input)).toEqual([
+    { action: "extend", id: "lease", minutes: 60 },
+    { action: "end", id: "lease" },
+  ]);
 });

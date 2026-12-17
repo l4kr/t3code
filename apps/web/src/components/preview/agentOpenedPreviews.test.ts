@@ -30,7 +30,6 @@ import {
   followPreviewSessions,
   panelBrowserTabId,
   resetDeviceSessionBaselinesForTests,
-  revealServerTabs,
   shouldWatchEnvironmentDevices,
   startAgentOpenedPreviews,
   startEnvironmentDeviceWatches,
@@ -193,73 +192,6 @@ describe("dockFloatingPreviewInPanel", () => {
   });
 });
 
-describe("revealServerTabs", () => {
-  const tab = (tabId: string, force?: boolean): PreviewSessionSnapshot => ({
-    threadId: "thread-1",
-    tabId,
-    navStatus: { _tag: "Loading", url: "http://localhost:5173/", title: "" },
-    canGoBack: false,
-    canGoForward: false,
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    runtime: "server",
-    reveal: true,
-    ...(force === undefined ? {} : { revealRequest: { id: "r1", force } }),
-  });
-  const floatingTabId = () => {
-    const source = miniPlayerSource();
-    return source?.kind === "browser" ? source.tabId : null;
-  };
-
-  it("floats revealed tabs, and only forced ones when floating previews are off", () => {
-    setup();
-    revealServerTabs(ref, [tab("tab_plain")], { autoShowFloatingPreview: false });
-    expect(floatingTabId()).toBeNull();
-    revealServerTabs(ref, [tab("tab_forced", true)], { autoShowFloatingPreview: false });
-    expect(floatingTabId()).toBe("tab_forced");
-  });
-
-  it("floats a revealed tab that is only in the closed panel", () => {
-    setup();
-    useRightPanelStore.getState().openBrowser(ref, "tab_a");
-    useRightPanelStore.getState().close(ref);
-    revealServerTabs(ref, [tab("tab_a", false)], { autoShowFloatingPreview: true });
-    expect(floatingTabId()).toBe("tab_a");
-  });
-
-  it("ends the float of a tab a forced reveal docks in the panel", () => {
-    setup();
-    useRightPanelStore.getState().openBrowser(ref, "tab_a");
-    useRightPanelStore.getState().openBrowser(ref, "tab_b");
-    usePreviewMiniPlayerStore.getState().open(ref, browserMiniPlayerSource("tab_a"));
-    revealServerTabs(ref, [tab("tab_a", true)], { autoShowFloatingPreview: true });
-    expect(useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId).toBe(
-      "browser:tab_a",
-    );
-    expect(floatingTabId()).toBeNull();
-  });
-
-  it("shows a side chat's revealed tab in the parent panel that hosts the side chat", () => {
-    setup();
-    const sideChatRef = scopeThreadRef(ref.environmentId, ThreadId.make("side-chat-1"));
-    const stopHosting = hostRightPanel(sideChatRef, ref);
-    try {
-      useRightPanelStore.getState().openThread(ref, sideChatRef.threadId);
-      revealServerTabs(sideChatRef, [{ ...tab("tab_side", true), threadId: "side-chat-1" }], {
-        autoShowFloatingPreview: true,
-      });
-      const hostPanel = useRightPanelStore.getState().byThreadKey[threadKey];
-      const inHostPanel =
-        hostPanel?.isOpen === true &&
-        hostPanel.surfaces.some(
-          (surface) => surface.kind === "preview" && surface.resourceId === "tab_side",
-        );
-      expect(inHostPanel || floatingTabId() === "tab_side").toBe(true);
-    } finally {
-      stopHosting();
-    }
-  });
-});
-
 describe("followPreviewSessions", () => {
   const snapshot = (tabId: string, reveal = true): PreviewSessionSnapshot => ({
     threadId: "thread-1",
@@ -390,7 +322,7 @@ describe("startAgentOpenedPreviews", () => {
       .byThreadKey[threadKeyToRead]?.surfaces.filter((surface) => surface.kind === "preview")
       .map((surface) => surface.id);
 
-  it("treats the first list as a baseline and floats tabs opened later", () => {
+  it("adds later tabs to the list without opening a preview", () => {
     using _following = following();
     reconcilePreviewServerSessions(ref, {
       sessions: [serverTab({ tabId: "tab_restored" })],
@@ -410,10 +342,11 @@ describe("startAgentOpenedPreviews", () => {
       serverEpoch,
       revision: 2,
     });
-    expect(floatingTabId()).toBe("tab_agent");
+    expect(floatingTabId()).toBeNull();
+    expect(browserTabs()).toEqual(["browser:tab_restored", "browser:tab_agent"]);
   });
 
-  it("reveals an existing tab only for a new reveal request", () => {
+  it("keeps the selected tab during forced remote reveal requests", () => {
     using _following = following();
     const tab = serverTab({ revealRequest: { id: "r1", force: false } });
     const other = serverTab({ tabId: "tab_b", updatedAt: "2026-01-01T00:00:01.000Z" });
@@ -430,9 +363,9 @@ describe("startAgentOpenedPreviews", () => {
       updatedAt: "2026-01-01T00:00:02.000Z",
     });
     expect(useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId).toBe(
-      "browser:tab_a",
+      "browser:tab_b",
     );
-    expect(readThreadPreviewState(ref).activeTabId).toBe("tab_a");
+    expect(readThreadPreviewState(ref).activeTabId).toBe("tab_b");
   });
 
   it("makes the tab the panel falls back to the active preview when the server closes its tab", () => {
@@ -491,7 +424,8 @@ describe("startAgentOpenedPreviews", () => {
       serverEpoch,
       revision: 2,
     });
-    expect(floatingTabId()).toBe("tab_a");
+    expect(floatingTabId()).toBeNull();
+    usePreviewMiniPlayerStore.getState().open(ref, browserMiniPlayerSource(opened.tabId));
     applyPreviewServerEvent(ref, {
       type: "closed",
       threadId: "thread-1",

@@ -1,7 +1,9 @@
 import {
   createFilesystemEnvironmentAtoms,
+  threadToolChanges,
   resolveFilesystemReadAccess,
 } from "@t3tools/client-runtime/state/filesystem";
+import { environmentThreadDetails, environmentThreadShells } from "./threads";
 import type { EnvironmentId } from "@t3tools/contracts";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -11,7 +13,10 @@ import { useEnvironmentPresentation } from "./presentation";
 import { useEnvironmentQuery } from "./query";
 import { environmentSession } from "./session";
 
-export const filesystemEnvironment = createFilesystemEnvironmentAtoms(connectionAtomRuntime);
+export const filesystemEnvironment = createFilesystemEnvironmentAtoms(
+  connectionAtomRuntime,
+  (ref, tool) => threadToolChanges(environmentThreadDetails, environmentThreadShells, ref, tool),
+);
 
 export function useFilesystemReadAccess(
   environmentId: EnvironmentId | null,

@@ -4,7 +4,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { EventId, ProjectId, type ProjectTrackedFolder } from "@t3tools/contracts";
+import { EventId, ThreadId, ProjectId, type ProjectTrackedFolder } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -94,6 +94,68 @@ const makeTempDir = Effect.gen(function* () {
 });
 
 it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
+  it.effect(
+    "grants only the requesting thread its isolated checkout and never grants reference or replacement paths",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tmp = yield* makeTempDir;
+        const worktreePath = path.join(tmp, "main");
+        const repositoryPath = path.join(tmp, "api");
+        const checkout = path.join(tmp, "api-task");
+        const threadId = ThreadId.make("attached");
+        yield* Effect.gen(function* () {
+          const git = yield* GitVcsDriver.GitVcsDriver;
+          const store = yield* TaskFolderStore.TaskFolderStore;
+          const folders = yield* WorkspaceFolders.WorkspaceFolders;
+          yield* gitRepository(repositoryPath);
+          yield* git.execute({
+            operation: "worktree",
+            cwd: repositoryPath,
+            args: ["worktree", "add", "-b", "isolated", checkout],
+          });
+          const data = {
+            projectId,
+            name: "API",
+            repositoryPath,
+            threadWorktreePath: worktreePath,
+            attachmentId: "checkout",
+            baseline: "baseline",
+            branch: "isolated",
+            worktreePath: checkout,
+            reason: "API change",
+            attachedBy: "user" as const,
+          };
+          yield* store.attach(threadId, data);
+          yield* store.attach(threadId, {
+            ...data,
+            projectId: ProjectId.make("docs"),
+            attachmentId: "reference",
+            name: "Docs",
+            branch: null,
+            worktreePath: null,
+          });
+          const input = { threadId, projectId: ProjectId.make("app"), worktreePath };
+          const workspace = yield* folders.forThread(input);
+          assert.deepEqual(workspace.extraRoots, [checkout]);
+          assert.isUndefined(workspace.references);
+          assert.equal(workspace.folders[0]?.repositoryPath, repositoryPath);
+          assert.deepEqual(
+            (yield* folders.forThread({ ...input, threadId: ThreadId.make("sibling") })).extraRoots,
+            [],
+          );
+          assert.deepEqual(
+            (yield* folders.forThread({ ...input, worktreePath: tmp })).extraRoots,
+            [],
+          );
+          yield* fileSystem.rename(checkout, path.join(tmp, "moved"));
+          yield* fileSystem.symlink(repositoryPath, checkout);
+          assert.deepEqual((yield* folders.forThread(input)).extraRoots, []);
+        }).pipe(Effect.provide(layerFor({ workspaceRoot: repositoryPath, trackedFolders: [] })));
+      }),
+  );
+
   it.effect("keeps sibling repositories when an entry vanishes during a directory listing", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

@@ -315,6 +315,7 @@ export class VcsStatusBroadcaster extends Context.Service<
     readonly refreshProjectReleases: (
       input: VcsProjectReleaseStatusInput,
     ) => Effect.Effect<VcsProjectReleaseStatusResult, GitManagerServiceError>;
+    readonly releaseQueue: GitWorkflowService.GitWorkflowService["Service"]["releaseQueue"];
     readonly fetchProjectReleases: (
       input: VcsProjectReleaseStatusInput,
     ) => Effect.Effect<VcsProjectReleaseStatusResult, GitManagerServiceError>;
@@ -1923,6 +1924,11 @@ export const make = Effect.gen(function* () {
     streamStatus,
     streamProjectReleases,
     refreshProjectReleases,
+    releaseQueue: Effect.fn("VcsStatusBroadcaster.releaseQueue")(function* (input) {
+      const result = yield* workflow.releaseQueue(input);
+      if (input.action.kind !== "inspect") yield* refreshProjectReleases({ cwd: input.cwd });
+      return result;
+    }),
     fetchProjectReleases,
   });
 });

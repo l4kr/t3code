@@ -90,6 +90,28 @@ describe("file save sessions", () => {
     expect(h.writes()).toEqual([[target, "pending draft"]]);
   });
 
+  it.each(["success", "failure"])(
+    "reconnect during a pending write retries only if needed (write %s)",
+    async (outcome) => {
+      using h = setup();
+      const held = Promise.withResolvers<Awaited<ReturnType<FileSaveSessionDeps["persist"]>>>();
+      h.persist.mockImplementationOnce(() => held.promise);
+      h.sessions.acquire(target, h.onPendingChange);
+      h.sessions.change(target, "only edit");
+      h.state.unsaved = "only edit";
+      await vi.advanceTimersByTimeAsync(500);
+      for (const onWritable of h.state.onWritable) onWritable();
+      held.resolve(
+        outcome === "success"
+          ? AsyncResult.success(undefined)
+          : AsyncResult.failure(Cause.interrupt()),
+      );
+      await vi.runAllTimersAsync();
+      expect(h.writes()).toHaveLength(outcome === "success" ? 1 : 2);
+      expect(h.onPendingChange).toHaveBeenLastCalledWith("file.txt", false);
+    },
+  );
+
   it("writes a rejoining surface's edit last, over the released session's queued draft", async () => {
     using h = setup();
     let finishWrite = () => {};

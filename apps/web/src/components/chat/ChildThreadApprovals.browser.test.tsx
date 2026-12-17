@@ -18,7 +18,7 @@ vi.mock("../../state/threads", () => ({
   threadEnvironment: { respondToApproval: {} },
 }));
 
-import { ChildThreadApprovals } from "./ChildThreadApprovals";
+import { ChildThreadApprovals, ThreadApproval } from "./ChildThreadApprovals";
 
 function setup() {
   state.respond.mockReset();
@@ -52,4 +52,47 @@ it("shows a failed decision and clears the error when the user retries", async (
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Child environment offline");
   await screen.getByRole("button", { name: "Approve", exact: true }).click();
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+});
+
+it("shares an in-flight child decision between the popup and parent while leaving other hosts available", async () => {
+  const thread = setup();
+  const hold = Promise.withResolvers<unknown>();
+  state.respond
+    .mockReset()
+    .mockReturnValueOnce(hold.promise)
+    .mockResolvedValue(AsyncResult.success(undefined));
+  const child = (host: EnvironmentId) => (
+    <ThreadApproval
+      entry={{
+        thread: { ...thread, environmentId: host },
+        title: "Compile task",
+        approval: {
+          requestId: RuntimeRequestId.make("approval"),
+          requestKind: "command",
+          detail: "Run compiler",
+          createdAt: "2026-11-01T00:00:00.000Z",
+          responseCapability: "live",
+        },
+      }}
+    />
+  );
+  const otherHost = EnvironmentId.make("other-host");
+  await using screen = await render(
+    <>
+      <ChildThreadApprovals threadRef={thread} />
+      {child(thread.environmentId)}
+      {child(otherHost)}
+    </>,
+  );
+  const buttons = screen.getByRole("button", { name: "Approve", exact: true });
+  await buttons.nth(1).click();
+  expect(buttons.nth(0).element()).toBeDisabled();
+  await buttons.nth(2).click();
+  expect(state.respond.mock.calls.map(([command]) => command.environmentId)).toEqual([
+    thread.environmentId,
+    otherHost,
+  ]);
+  hold.resolve(AsyncResult.failure(Cause.fail(new Error("Try again"))));
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Try again");
+  await expect.element(buttons.nth(0)).toBeEnabled();
 });

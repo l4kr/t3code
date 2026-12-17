@@ -4,11 +4,17 @@ import {
   WS_METHODS,
   sessionGrantsScope,
   type SessionGrantInput,
+  type ScopedThreadRef,
+  type ThreadRepositoryAttachment,
+  type ThreadWork,
+  type VcsStatusResult,
 } from "@t3tools/contracts";
 import { request } from "../rpc/client.ts";
 import { scoreQueryMatch } from "@t3tools/shared/searchRanking";
 import { graphemeCutIndex } from "@t3tools/shared/String";
-import { Atom } from "effect/reactivity";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -19,6 +25,12 @@ import {
   type EnvironmentConnectionPresentation,
 } from "../connection/presentation.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import type { EnvironmentThreadShell, ThreadStructureVisibleTurnItem } from "./models.ts";
+import type { createEnvironmentProjectAtoms } from "./projectEntities.ts";
+import type { createEnvironmentSessionAtoms } from "./session.ts";
+import type { createVcsEnvironmentAtoms } from "./vcs.ts";
+import type { createEnvironmentThreadDetailAtoms } from "./threadDetail.ts";
+import type { createEnvironmentThreadShellAtoms } from "./threadShell.ts";
 import {
   canNavigateUp,
   collapsePosixRoot,
@@ -29,12 +41,194 @@ import {
   isFilesystemBrowseQuery,
 } from "./projects.ts";
 import {
+  runAtomCommand,
   createEnvironmentQueryAtomFamily,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
 } from "./runtime.ts";
 
 const BROWSE_IDLE_TTL_MS = 5_000;
+
+function lastTool(items: ReadonlyArray<ThreadStructureVisibleTurnItem>, tool: string) {
+  return items.findLast(
+    ({ item }) =>
+      item.type === "dynamic_tool" && item.toolName?.endsWith(tool) && item.status === "completed",
+  )?.item.id;
+}
+
+export function hasWorkReports(items: ReadonlyArray<ThreadStructureVisibleTurnItem>) {
+  return lastTool(items, "t3_work_progress") !== undefined;
+}
+
+export function threadToolChanges(
+  details: Pick<ReturnType<typeof createEnvironmentThreadDetailAtoms>, "quietVisibleTurnItemsAtom">,
+  shells: Pick<ReturnType<typeof createEnvironmentThreadShellAtoms>, "quietThreadShellAtom">,
+  ref: ScopedThreadRef,
+  tool: string,
+) {
+  return Atom.make((get) => {
+    const items = get(details.quietVisibleTurnItemsAtom(ref));
+    const shell = get(shells.quietThreadShellAtom(ref));
+    return JSON.stringify([
+      lastTool(items, tool),
+      shell?.source.activeRunId,
+      shell?.source.latestRunId,
+    ]);
+  });
+}
+
+type WorkSource = Pick<ThreadWork, "threadId" | "projectId" | "attachmentId">;
+type WorkRevision = Pick<VcsStatusResult, "headSha" | "hasWorkingTreeChanges">;
+
+export function resolveWorkCheckout(
+  work: WorkSource,
+  shell: Pick<EnvironmentThreadShell, "id" | "projectId" | "worktreePath"> | null,
+  workspaceRoot: string | undefined,
+  attachments:
+    | ReadonlyArray<
+        Pick<
+          ThreadRepositoryAttachment,
+          | "attachmentId"
+          | "projectId"
+          | "threadWorktreePath"
+          | "worktreePath"
+          | "baseline"
+          | "available"
+        >
+      >
+    | undefined,
+) {
+  if (!shell || work.threadId !== shell.id) return null;
+  if (!work.attachmentId) {
+    const cwd = shell.worktreePath ?? workspaceRoot;
+    return shell.projectId === work.projectId && cwd ? { cwd } : null;
+  }
+  const entry = attachments?.find(
+    (item) =>
+      item.attachmentId === work.attachmentId &&
+      item.projectId === work.projectId &&
+      item.threadWorktreePath === shell.worktreePath &&
+      item.available !== false,
+  );
+  if (!entry) return null;
+  return entry.worktreePath ? { cwd: entry.worktreePath } : { pinned: entry.baseline };
+}
+
+export function createWorkRevisionAtom(input: {
+  shells: Pick<ReturnType<typeof createEnvironmentThreadShellAtoms>, "quietThreadShellAtom">;
+  projects: Pick<ReturnType<typeof createEnvironmentProjectAtoms>, "projectAtom">;
+  sessions: Pick<ReturnType<typeof createEnvironmentSessionAtoms>, "sessionStateAtom">;
+  files: Pick<ReturnType<typeof createFilesystemEnvironmentAtoms>, "taskFolder" | "threadWork">;
+  vcs: Pick<ReturnType<typeof createVcsEnvironmentAtoms>, "status" | "refreshStatus">;
+}) {
+  const revalidate = Atom.family(
+    ({ environmentId, threadId, cwd }: ScopedThreadRef & { cwd: string }) =>
+      Atom.make((get) => {
+        const reports = get(input.files.threadWork({ environmentId, input: { threadId } }));
+        if (!AsyncResult.isSuccess(reports) || reports.waiting) return;
+        void runAtomCommand(
+          get.registry,
+          input.vcs.refreshStatus,
+          {
+            environmentId,
+            input: { cwd, localOnly: true, omitResult: true },
+          },
+          { reportFailure: false },
+        );
+      }),
+  );
+  const revision = Atom.family((source: WorkSource & ScopedThreadRef) =>
+    Atom.make((get): WorkRevision | null => {
+      const { environmentId, threadId, projectId } = source;
+      const shell = get(input.shells.quietThreadShellAtom({ environmentId, threadId }));
+      const project = get(input.projects.projectAtom({ environmentId, projectId }));
+      if (!shell || !project || project.isScratch) return null;
+      let attachments;
+      if (source.attachmentId) {
+        const session = get(input.sessions.sessionStateAtom(environmentId));
+        if (
+          !shell.worktreePath ||
+          !AsyncResult.isSuccess(session) ||
+          !sessionGrantsScope(session.value, AuthFilesystemReadScope)
+        )
+          return null;
+        const folder = get(
+          input.files.taskFolder({
+            environmentId,
+            input: { threadId, worktreePath: shell.worktreePath },
+          }),
+        );
+        if (!AsyncResult.isSuccess(folder)) return null;
+        attachments = folder.value.attachments;
+      }
+      const checkout = resolveWorkCheckout(source, shell, project.workspaceRoot, attachments);
+      if (!checkout) return null;
+      if (!checkout.cwd) return { headSha: checkout.pinned, hasWorkingTreeChanges: false };
+      get(revalidate({ environmentId, threadId, cwd: checkout.cwd }));
+      const status = get(
+        input.vcs.status({ environmentId, input: { cwd: checkout.cwd, includeRemote: false } }),
+      );
+      return AsyncResult.isSuccess(status) && status.value?.isRepo ? status.value : null;
+    }),
+  );
+  const unknown = Atom.make<WorkRevision | null>(null);
+  return (ref: ScopedThreadRef, work: WorkSource) =>
+    work.threadId !== ref.threadId
+      ? unknown
+      : revision({
+          environmentId: ref.environmentId,
+          threadId: ref.threadId,
+          projectId: work.projectId,
+          attachmentId: work.attachmentId,
+        });
+}
+
+export function presentThreadWork(
+  work: ThreadWork,
+  resolve: M = mSource,
+  revision: WorkRevision | null = null,
+) {
+  const statuses = {
+    running: msg("Running"),
+    blocked: msg("Blocked"),
+    failed: msg("Failed"),
+    completed: msg("Completed"),
+    cancelled: msg("Cancelled"),
+  };
+  const kinds = {
+    simulation: msg("Simulation"),
+    physical: msg("Physical device"),
+    computation: msg("Computation"),
+    check: msg("Check"),
+  };
+  const attention = work.workers.find(
+    (worker) => worker.status === "blocked" || worker.status === "failed",
+  );
+  return {
+    revisionWarning: !revision?.headSha
+      ? resolve(msg("Revision unknown"))
+      : revision.hasWorkingTreeChanges || revision.headSha !== work.revision
+        ? resolve(msg("Outdated"))
+        : null,
+    progress: work.completed.toLocaleString() + "/" + work.total.toLocaleString(),
+    kind: resolve(kinds[work.kind]),
+    attention: attention
+      ? [attention.host, resolve(statuses[attention.status]), attention.message].join(" · ")
+      : null,
+    workers: work.workers.map((worker) => ({
+      ...worker,
+      label: resolve(statuses[worker.status]),
+      range: worker.start.toLocaleString() + "–" + (worker.end - 1).toLocaleString(),
+      dependencies: worker.dependsOn?.length
+        ? resolve(msg`Depends on ${{ names: worker.dependsOn.join(", ") }}`)
+        : null,
+      time: Option.match(DateTime.make(worker.updatedAt), {
+        onNone: () => worker.updatedAt,
+        onSome: DateTime.formatLocal({ dateStyle: "medium", timeStyle: "medium" }),
+      }),
+    })),
+  };
+}
 
 export function resolveFilesystemReadAccess(
   input: {
@@ -258,6 +452,7 @@ export function canPreloadBrowsePath(
 
 export function createFilesystemEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+  threadChanges?: (ref: ScopedThreadRef, tool: string) => Atom.Atom<unknown>,
 ) {
   return {
     getMetadata: createEnvironmentRpcQueryAtomFamily(runtime, {
@@ -293,7 +488,27 @@ export function createFilesystemEnvironmentAtoms<R, E>(
     taskFolder: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:workspace:task-folder",
       tag: WS_METHODS.workspaceTaskFolder,
+      refreshTrigger: ({ environmentId, input }) =>
+        input.threadId
+          ? threadChanges?.({ environmentId, threadId: input.threadId }, "t3_repository_attach")
+          : undefined,
       staleTimeMs: 0,
+    }),
+    threadWork: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:workspace:thread-work",
+      tag: WS_METHODS.workspaceThreadWork,
+      refreshTrigger: ({ environmentId, input }) =>
+        threadChanges?.({ environmentId, threadId: input.threadId }, "t3_work_progress"),
+      staleTimeMs: 0,
+    }),
+    readThreadRepository: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:workspace:read-thread-repository",
+      tag: WS_METHODS.workspaceReadThreadRepository,
+      staleTimeMs: 0,
+    }),
+    changeThreadRepository: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:workspace:change-thread-repository",
+      tag: WS_METHODS.workspaceChangeThreadRepository,
     }),
     addTaskFolderRepository: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:workspace:add-task-folder-repository",

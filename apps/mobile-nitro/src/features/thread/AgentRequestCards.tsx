@@ -146,7 +146,13 @@ function SecretRequestCard(props: {
   if (item.type !== "secret_request") return null;
   const display = secretRequestDisplay(item, visibility, m);
   if (display.kind === "pending") {
-    return <PendingSecretRequest environmentId={props.environmentId} item={item} />;
+    return (
+      <PendingSecretRequest
+        key={JSON.stringify([props.environmentId, item.threadId, item.id])}
+        environmentId={props.environmentId}
+        item={item}
+      />
+    );
   }
   return (
     <RequestOutcome
@@ -186,6 +192,7 @@ function PendingSecretRequest(props: {
       : secretRequestSources(config, config?.settings.secretProviders ?? {}, m);
   const [sourceId, setSourceId] = useState<SecretProviderId | null>(null);
   const source = sources.find((candidate) => candidate.id === sourceId) ?? null;
+  const [closed, setClosed] = useState(false);
   const [reference, setReference] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -256,9 +263,11 @@ function PendingSecretRequest(props: {
       await send({ type: "reference", source, reference });
     });
 
+  if (closed) return <Button label={item.label} fullWidth onPress={() => setClosed(false)} />;
   return (
     <Card>
       <RequestTitle title={item.label} detail={item.reason} singleLine />
+      <Button label={m(msg("Close"))} tone="text" compact onPress={() => setClosed(true)} />
       {link !== null ? (
         <View layout={{ gap: 6 }}>
           <Button
@@ -303,6 +312,7 @@ function PendingSecretRequest(props: {
       {source === null ? null : (
         <RequestField
           key={source.id}
+          defaultValue={reference}
           placeholder={source.referencePlaceholder}
           editable={!submitting}
           onChange={(text) => {

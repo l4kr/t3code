@@ -6,6 +6,23 @@ import {
 } from "./runtimeInstructions.ts";
 
 describe("buildRuntimeInstructions", () => {
+  it("keeps pinned reference instructions separate from writable checkouts", () => {
+    const text = buildRuntimeInstructions({
+      harness: "Codex",
+      runtimePolicy: {
+        cwd: "/thread",
+        workspace: {
+          folders: [],
+          extraRoots: [],
+          references: [{ name: "API", attachmentId: "ref123", baseline: "a".repeat(40) }],
+        },
+      },
+    });
+    assert.include(text, "API (reference only");
+    assert.include(text, "t3_repository_read using attachmentId ref123");
+    assert.notInclude(text, "attached checkout");
+  });
+
   it("lists a multi-folder thread's folders and leaves single-folder text unchanged", () => {
     const base = { runtimeMode: "full-access", interactionMode: "default" } as const;
     const single = buildRuntimeInstructions({ harness: "Codex" });

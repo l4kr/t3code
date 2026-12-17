@@ -7,9 +7,9 @@ import type {
   ProjectId,
   ScopedProjectRef,
   ScopedThreadRef,
-  ThreadId,
 } from "@t3tools/contracts";
 import {
+  ThreadId,
   isListedThreadLineage,
   isProviderNativeSubagentThread,
   type OrchestrationV2ThreadShell,
@@ -40,6 +40,14 @@ import {
   threadKey,
   threadRefsEqual,
 } from "./entities.ts";
+
+export function askThreadId(uuid: string): ThreadId {
+  return ThreadId.make(`ask-${uuid}`);
+}
+
+function isAskThreadId(id: string): boolean {
+  return id.startsWith("ask-") && /^ask-[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
+}
 
 const EMPTY_THREADS: ReadonlyArray<OrchestrationV2ThreadShell> = Object.freeze([]);
 const EMPTY_SCOPED_THREAD_REFS: ReadonlyArray<ScopedThreadRef> = Object.freeze([]);
@@ -222,7 +230,7 @@ function sideChatRequest(thread: OrchestrationV2ThreadShell): PendingSubagentReq
   return requestOf(thread) ?? (waitsOnUser(thread) ? "user_input" : null);
 }
 
-const asksParent = (thread: OrchestrationV2ThreadShell) =>
+export const asksParent = (thread: OrchestrationV2ThreadShell) =>
   subagentRequest(thread) !== null || sideChatRequest(thread) !== null;
 
 /**
@@ -446,6 +454,7 @@ export function sameQuietThread(
 }
 
 export function createEnvironmentThreadShellAtoms(input: {
+  readonly separateAskHistory?: boolean;
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
   readonly connectionPhaseAtom: (
     environmentId: EnvironmentId,
@@ -1062,7 +1071,7 @@ export function createEnvironmentThreadShellAtoms(input: {
    * threadShellsAtom without the threads the tag filter hides or moved copies whose continuation
    * was archived or deleted, for pickers and palettes.
    */
-  const visibleThreadShellsAtom = Atom.make((get) => {
+  const listedShellsAtom = Atom.make((get) => {
     const threads = get(threadShellsAtom);
     const hidden = get(hiddenThreadKeysAtom);
     const movedCopies = get(movedCopyKeysAtom);
@@ -1073,7 +1082,28 @@ export function createEnvironmentThreadShellAtoms(input: {
     });
   }).pipe(
     Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
-    Atom.withLabel("environment-visible-thread-shell-list"),
+    Atom.withLabel("environment-listed-thread-shells"),
+  );
+
+  const visibleThreadShellsAtom = input.separateAskHistory
+    ? Atom.make((get) => {
+        const rows = get(listedShellsAtom);
+        return rows.some((row) => isAskThreadId(row.id))
+          ? rows.filter((row) => !isAskThreadId(row.id))
+          : rows;
+      }).pipe(
+        Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
+        Atom.withLabel("environment-visible-thread-shell-list"),
+      )
+    : listedShellsAtom;
+
+  const askThreadShellsAtom = quietThreadShellList(
+    Atom.make((get) =>
+      get(listedShellsAtom).filter(
+        (row) =>
+          isAskThreadId(row.id) && row.archivedAt === null && row.handoff?.state !== "departed",
+      ),
+    ).pipe(Atom.withLabel("environment-ask-history")),
   );
 
   const quietThreadShellsAtom = quietRows(
@@ -1124,6 +1154,7 @@ export function createEnvironmentThreadShellAtoms(input: {
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         if (
           thread.archivedAt !== null ||
+          (input.separateAskHistory && isAskThreadId(thread.id)) ||
           isShownUnderParent({ environmentId, threadId: thread.id }, thread.lineage, underParent) ||
           (hidden.size > 0 && hidden.has(threadKey({ environmentId, threadId: thread.id }))) ||
           (liveDestinationCopies.size > 0 &&
@@ -1216,6 +1247,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     environmentThreadRefsByProjectAtom,
     threadRefsAtom,
     threadShellsAtom,
+    askThreadShellsAtom,
     visibleThreadShellsAtom,
     hiddenThreadKeysAtom,
     anyEnvironmentHidingAtom,

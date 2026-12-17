@@ -117,7 +117,7 @@ import FileBrowserPanel from "./FileBrowserPanel";
 import { FileExplorerPane } from "./FileExplorerPane";
 import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./filePath";
-import { ChunkedMarkdown } from "./ChunkedMarkdown";
+import { ChunkedMarkdown, rememberMarkdownSelection } from "./ChunkedMarkdown";
 import { createPositionMemory, PreviewPositionKey, previewPositionKey } from "./previewPosition";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import {
@@ -203,7 +203,6 @@ const MermaidFilePreview = lazy(() =>
 );
 
 const FILE_EXPLORER_STORAGE_KEY = "t3code.fileExplorerOpen";
-const RENDER_MARKDOWN_STORAGE_KEY = "t3code.renderMarkdown";
 const RENDER_BROWSER_FILE_STORAGE_KEY = "t3code.renderBrowserFile";
 const RENDER_TABLE_STORAGE_KEY = "t3code.renderTable";
 type FilePostRender = <LAnnotation>(
@@ -689,6 +688,34 @@ interface FileRevealState {
 }
 
 const codeScrollPositions = createPositionMemory<number>();
+const codeSelections = createPositionMemory<ReturnType<FileEditor["getViewState"]>["selections"]>();
+
+function readingLine(container: HTMLElement | null, text: string) {
+  const scroller = container?.querySelector<HTMLElement>("[data-file-content-focus]");
+  if (!scroller || scroller.scrollTop < 1) return null;
+  const top = scroller.getBoundingClientRect().top;
+  const candidates = scroller.querySelectorAll<HTMLElement>(
+    "[data-markdown-find-row] :is(h1,h2,h3,h4,h5,h6,p,pre,li)",
+  );
+  const block = Array.from(candidates).find(
+    (element) => element.getBoundingClientRect().top >= top - 2,
+  );
+  const passage = block?.textContent?.trim().slice(0, 100);
+  if (!passage) return null;
+  const first = text.indexOf(passage);
+  if (first < 0) return null;
+  const ratio = scroller.scrollTop / Math.max(1, scroller.scrollHeight);
+  let nearest = first;
+  for (
+    let offset = text.indexOf(passage, first + passage.length);
+    offset >= 0;
+    offset = text.indexOf(passage, offset + passage.length)
+  ) {
+    if (Math.abs(offset - text.length * ratio) < Math.abs(nearest - text.length * ratio))
+      nearest = offset;
+  }
+  return text.slice(0, nearest).split(/\r\n|\r|\n/u).length;
+}
 
 function useFileLineReveal(
   relativePath: string | null,
@@ -1041,12 +1068,20 @@ function EditableFileSurface({
   const { ready: editable, onPostRender: onEditablePostRender } =
     useEditableAfterHighlight(externalFile);
   const editorRef = useRef<FileEditor | null>(null);
+  const editorPositionKey = useContext(PreviewPositionKey);
   const editorOptions: EditorOptions<"file", FileCommentAnnotationGroup, undefined> = {
     onAttach: (editor) => {
       editorRef.current = editor;
+      const selections =
+        editorPositionKey && revealRequestId === 0
+          ? codeSelections.get(editorPositionKey)
+          : undefined;
+      if (selections?.length) editor.setViewState({ selections });
       onEditorChange(editor);
     },
-    onComplete: () => {
+    onComplete: ({ editor }) => {
+      if (editorPositionKey)
+        codeSelections.set(editorPositionKey, editor.getViewState().selections);
       editorRef.current = null;
       onEditorChange(null);
     },
@@ -1473,7 +1508,10 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
       : null;
   return (
     <PreviewPositionKey value={positionKey}>
-      <FilePreviewPanelContent {...props} />
+      <FilePreviewPanelContent
+        key={JSON.stringify([props.environmentId, props.threadRef.threadId, props.cwd])}
+        {...props}
+      />
     </PreviewPositionKey>
   );
 }
@@ -1597,11 +1635,24 @@ function FilePreviewPanelContent({
     explorerOpen,
     attachmentOpen: attachment !== undefined,
   });
-  const [renderMarkdownPreferred, setRenderMarkdownPreferred] = useLocalStorage(
-    RENDER_MARKDOWN_STORAGE_KEY,
-    false,
-    Schema.Boolean,
-  );
+  const markdownKey = JSON.stringify([
+    environmentId,
+    threadRef.threadId,
+    cwd,
+    relativePath,
+    attachment?.name,
+  ]);
+  const passageContainer = useRef<HTMLDivElement>(null);
+  const [passage, setPassage] = useState<{
+    key: string;
+    line: number;
+    request: number;
+    link: number;
+  } | null>(null);
+  const [markdownSource, setMarkdownSource] = useState<string | null>(null);
+  const renderMarkdownPreferred = markdownSource !== markdownKey;
+  const setRenderMarkdownPreferred = (rendered: boolean) =>
+    setMarkdownSource(rendered ? null : markdownKey);
   const [renderBrowserFilePreferred, setRenderBrowserFilePreferred] = useLocalStorage(
     RENDER_BROWSER_FILE_STORAGE_KEY,
     true,
@@ -1790,7 +1841,16 @@ function FilePreviewPanelContent({
       ? () => downloadFile(cwd, absolutePath)
       : null;
   const positionKey = useContext(PreviewPositionKey);
-  const fileLineReveal = useFileLineReveal(relativePath, positionKey, revealLine, revealRequestId);
+  const sourcePassage =
+    !renderMarkdown && passage?.key === markdownKey && passage.link === revealRequestId
+      ? passage
+      : null;
+  const fileLineReveal = useFileLineReveal(
+    relativePath,
+    positionKey,
+    sourcePassage?.line ?? revealLine,
+    sourcePassage?.request ?? revealRequestId,
+  );
   // Mounting the file read under the workspace mutation id refetches it after each mutation.
   useAtomMount(
     canReadFiles &&
@@ -1944,8 +2004,25 @@ function FilePreviewPanelContent({
             <FileSurfaceAction
               label={renderedToggleLabel(renderedMode, rendered, m)}
               pressed={rendered}
+              onBeforeToggle={() => {
+                if (
+                  renderedMode === "markdown" &&
+                  rendered &&
+                  passageContainer.current &&
+                  positionKey
+                )
+                  rememberMarkdownSelection(passageContainer.current, positionKey);
+              }}
               onPress={() => {
                 const pressed = !rendered;
+                if (renderedMode === "markdown" && !pressed && file.data && !file.data.truncated) {
+                  const line = readingLine(passageContainer.current, file.data.contents);
+                  setPassage(
+                    line === null
+                      ? null
+                      : { key: markdownKey, line, request: -Date.now(), link: revealRequestId },
+                  );
+                }
                 setRenderedPreferred(pressed);
                 setHandledReveal(
                   pressed && relativePath !== null
@@ -2030,6 +2107,7 @@ function FilePreviewPanelContent({
       ) : null}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div
+          ref={passageContainer}
           className={cn("min-w-0 flex-1 flex-col overflow-hidden", previewPath ? "flex" : "hidden")}
         >
           {mayOpenEditor ? (
@@ -2222,7 +2300,7 @@ function FilePreviewPanelContent({
             ) : (
               <DiffWorkerPoolProvider>
                 <EditableFileSurface
-                  key={`${threadRef.threadId}:${relativePath}:${resolvedTheme}`}
+                  key={`${markdownKey}:${resolvedTheme}`}
                   environmentId={environmentId}
                   projectId={projectId}
                   cwd={cwd}
@@ -2230,7 +2308,7 @@ function FilePreviewPanelContent({
                   composerDraftTarget={composerDraftTarget}
                   contents={file.data.contents}
                   resolvedTheme={resolvedTheme}
-                  revealRequestId={revealRequestId}
+                  revealRequestId={sourcePassage?.request ?? revealRequestId}
                   wordWrap={wordWrap}
                   onPostRender={fileLineReveal("virtualizer")}
                   onPendingChange={handlePendingChange}

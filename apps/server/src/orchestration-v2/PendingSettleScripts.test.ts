@@ -13,6 +13,41 @@ const restart = Effect.service(PendingSettleScripts.PendingSettleScripts).pipe(
 );
 
 describe("PendingSettleScripts", () => {
+  it.effect(
+    "claims one settlement and its shared checkout atomically before a disconnected shell can lose its acknowledgement",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const original = DateTime.makeUnsafe("2026-01-02T00:00:00.000Z");
+        const next = DateTime.makeUnsafe("2026-01-03T00:00:00.000Z");
+        const owner = ThreadId.make("owner");
+        const sibling = ThreadId.make("sibling");
+        const changed = ThreadId.make("changed");
+        for (const id of [owner, sibling, changed])
+          yield* sql`INSERT INTO pending_settle_scripts(thread_id,settled_at)VALUES(${id},${DateTime.formatIso(original)})`;
+        const first = yield* restart;
+        const other = yield* restart;
+        yield* sql`UPDATE pending_settle_scripts SET settled_at=${DateTime.formatIso(next)} WHERE thread_id=${changed}`;
+        const claim = (client: typeof first, id: ThreadId, second: ThreadId) =>
+          client.claim(id, original, [
+            { threadId: second, settledAt: original },
+            { threadId: changed, settledAt: original },
+          ]);
+        assert.isFalse(yield* claim(first, changed, owner));
+        const outcomes = yield* Effect.all(
+          [claim(first, owner, sibling), claim(other, sibling, owner)],
+          { concurrency: "unbounded" },
+        );
+        assert.deepEqual(outcomes.toSorted(), [false, true]);
+        const after = yield* restart;
+        assert.deepEqual(
+          after.unstarted.map((script) => script.threadId),
+          [changed],
+        );
+        assert.isTrue(after.isQueued(changed, next));
+        assert.isFalse(yield* claim(first, owner, sibling));
+      }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  );
   it.effect("keeps a queued settle script across restarts until it is settled", () =>
     Effect.gen(function* () {
       const queued = ThreadId.make("queued");

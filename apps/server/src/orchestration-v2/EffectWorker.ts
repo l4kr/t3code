@@ -20,6 +20,7 @@ import {
   orchestrationEffectClaimsTotal,
   orchestrationEffectQueueWait,
 } from "../observability/Metrics.ts";
+import * as MachineQueue from "../activity/MachineQueue.ts";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -130,7 +131,10 @@ export const layerExecutor: Layer.Layer<
     ) =>
       providerTurnStart.start({ threadId: effect.threadId, runId, willRetry }).pipe(
         Effect.catchCauseIf(
-          (cause) => !willRetry && !Cause.hasInterruptsOnly(cause),
+          (cause) =>
+            !willRetry &&
+            !Cause.hasInterruptsOnly(cause) &&
+            Option.getOrUndefined(Cause.findErrorOption(cause))?.waitingForMachine === undefined,
           (cause) =>
             Effect.logWarning(
               "Last run start attempt failed",
@@ -402,7 +406,8 @@ export const layerExecutor: Layer.Layer<
                     if (
                       !isProviderTurnControlError(error) ||
                       (!error.turnCompleted && !error.steerDeclined) ||
-                      effect.request.type !== "provider-turn.steer"
+                      effect.request.type !== "provider-turn.steer" ||
+                      effect.request.steerOnly
                     ) {
                       return yield* error;
                     }
@@ -849,6 +854,9 @@ export const layerWithOptions = (
     Effect.gen(function* () {
       const outbox = yield* EffectOutbox.EffectOutboxV2;
       const executor = yield* OrchestrationEffectExecutorV2;
+      const machineQueue = Option.getOrUndefined(
+        yield* Effect.serviceOption(MachineQueue.MachineQueue),
+      );
       const workerId = options.workerId ?? `orchestration-v2:${process.pid}`;
       const maxAttempts = Math.max(1, options.maxAttempts ?? 5);
       const wasCancelled = (effectId: string) =>
@@ -982,6 +990,33 @@ export const layerWithOptions = (
               yield* outbox.clearCancellation(effect.id);
               return true;
             }
+            const waitingReason =
+              machineQueue &&
+              (effect.request.type === "provider-turn.start" ||
+                effect.request.type === "provider-turn.restart" ||
+                (effect.request.type === "provider-session.detach" &&
+                  effect.request.handoffRunId !== undefined) ||
+                effect.request.type === "provider-runtime.continue")
+                ? yield* machineQueue.blocked(effect.threadId).pipe(
+                    Effect.map((blocked) => (blocked ? EffectOutbox.MACHINE_HOLD : undefined)),
+                    Effect.orElseSucceed(
+                      () => "Machine reservation status unknown. Retrying in ten seconds.",
+                    ),
+                  )
+                : undefined;
+            if (waitingReason) {
+              yield* outbox
+                .retry({
+                  effectId: effect.id,
+                  workerId,
+                  delayMs: 10_000,
+                  deferred: true,
+                  error: waitingReason,
+                })
+                .pipe(retryWhileLocked);
+              yield* outbox.clearCancellation(effect.id);
+              return true;
+            }
             if (effect.request.type === "thread-title.generate" && onTitleClaimed) {
               yield* onTitleClaimed;
             }
@@ -1013,6 +1048,34 @@ export const layerWithOptions = (
             }).pipe(Effect.onError((cause) => recoverPostSuccessSettlement(effect, cause)));
           }
 
+          const startFailure = Option.getOrUndefined(Cause.findErrorOption(exit.cause))?.cause;
+          if (
+            (effect.request.type === "provider-turn.start" ||
+              effect.request.type === "provider-turn.restart") &&
+            ProviderTurnStartService.isProviderTurnStartError(startFailure) &&
+            startFailure.waitingForMachine &&
+            startFailure.runId === effect.request.runId
+          ) {
+            yield* outbox
+              .retry({
+                effectId: effect.id,
+                workerId,
+                delayMs: 10000,
+                deferred: true,
+                ...(effect.request.type === "provider-turn.restart"
+                  ? { resumeStart: startFailure.runId }
+                  : {}),
+                error:
+                  startFailure.waitingForMachine === "waiting"
+                    ? EffectOutbox.MACHINE_HOLD
+                    : "Machine reservation status unknown. Retrying in ten seconds.",
+              })
+              .pipe(
+                retryWhileLocked,
+                Effect.onError((cause) => terminalizeClaim(effect, cause)),
+              );
+            return true;
+          }
           const error = Cause.pretty(exit.cause);
           const nonRetryable = isNonRetryableProviderTurnControlFailure(effect.request.type, error);
           if (effect.request.type !== "provider-runtime.continue") {

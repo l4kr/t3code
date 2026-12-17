@@ -4589,7 +4589,7 @@ it.effect("a fork reads older local history without indexing its parent", () =>
           ...item(commands + 1),
           type: "assistant_message",
           messageId: MessageId.make(`message:${runId}:reply`),
-          text: "Done",
+          text: threadId === parentId ? "Done" + "🎉".repeat(512) : "Done",
           streaming: false,
         },
       });
@@ -4597,6 +4597,13 @@ it.effect("a fork reads older local history without indexing its parent", () =>
 
     yield* created(parentId, false);
     yield* completedTurn(parentId, parentRunId, 0);
+    const parentProjection = yield* store.getThreadProjection(parentId);
+    const fromShell = (yield* store.getThreadShell(parentId))?.latestVisibleMessage;
+    assert.equal(fromShell?.text, "Done" + "🎉".repeat(156));
+    assert.deepEqual(
+      fromShell,
+      ProjectionStore.threadShellFromProjection(parentProjection).latestVisibleMessage,
+    );
     yield* created(forkId, true);
     for (let turn = 0; turn < 60; turn++)
       yield* completedTurn(

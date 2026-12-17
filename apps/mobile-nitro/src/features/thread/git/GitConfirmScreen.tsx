@@ -25,7 +25,7 @@ export function GitConfirmScreen() {
     environmentId: params.environmentId,
     threadId: params.threadId,
   }));
-  const git = useThreadGit(threadRef);
+  const git = useThreadGit(threadRef, params.attachment);
   const { status, target } = git;
   const action = params.confirmAction;
   // The route only names the action; what the sheet says about it comes from the checkout.

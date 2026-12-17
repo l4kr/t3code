@@ -1,4 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
+import { openReleaseQueue } from "../releaseQueueShortcut";
 import { msg, mSource, select, type M } from "gt-react";
 
 import {
@@ -105,6 +106,11 @@ export function installCommandPaletteCommands(
         if (event.repeat) return;
         const { theme, themeHalves, resolvedTheme } = getThemeSnapshot();
         toggleThemeEditorForTheme({ theme, themeHalves, initialAppearance: resolvedTheme });
+      },
+      "releaseQueue.open": (event) => {
+        if (event.repeat || !openReleaseQueue()) return;
+        consume(event);
+        dispatchCommandPalette({ _tag: "SetOpen", open: false });
       },
       "usage.open": (event) => {
         consume(event);

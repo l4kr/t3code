@@ -2,8 +2,12 @@ import { assert, it } from "@effect/vitest";
 import {
   CheckpointId,
   CheckpointScopeId,
+  MachineActivityError,
   CommandId,
   ProviderThreadId,
+  ProviderSessionId,
+  ProviderTurnId,
+  RunAttemptId,
   RunId,
   ThreadId,
   VcsProcessExitError,
@@ -21,6 +25,8 @@ import * as Ref from "effect/Ref";
 import * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
+import { reservedHost } from "../../testkit/MachineQueue.ts";
+import * as MachineQueue from "../activity/MachineQueue.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -416,4 +422,142 @@ it.effect("terminalizes a process-bound claim when success settlement fails", ()
       assert.include(stored.value.lastError ?? "", "simulated success settlement failure");
     }
   }).pipe(Effect.provide(Layer.fresh(layerPersistence))),
+);
+
+it.effect(
+  "rechecks reservations after restart and resumes each pending turn once unless cancelled",
+  () =>
+    Effect.gen(function* () {
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const { queue, release } = yield* reservedHost;
+      const other = ThreadId.make("thread:cancelled");
+      yield* outbox.enqueue(
+        [threadId, other].map((id) => ({
+          id: "waiting:" + id,
+          commandId: CommandId.make("test:" + id),
+          threadId: id,
+          request: { type: "provider-runtime.continue" as const, sourceRunId: runId },
+        })),
+      );
+      const executions = yield* Ref.make<ReadonlyArray<ThreadId>>([]);
+      const run = (workerId: string) =>
+        EffectWorker.OrchestrationEffectWorkerV2.pipe(
+          Effect.flatMap((worker) => worker.runOnce()),
+          Effect.provide(
+            EffectWorker.layerWithOptions({ workerId }).pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(EffectWorker.OrchestrationEffectExecutorV2, {
+                    execute: (effect) => Ref.update(executions, (ids) => [...ids, effect.threadId]),
+                  }),
+                  Layer.succeed(
+                    MachineQueue.MachineQueue,
+                    workerId === "offline"
+                      ? {
+                          ...queue,
+                          blocked: () =>
+                            Effect.fail(new MachineActivityError({ reason: "unavailable" })),
+                        }
+                      : queue,
+                  ),
+                  Layer.succeed(EffectOutbox.EffectOutboxV2, outbox),
+                ),
+              ),
+            ),
+          ),
+        );
+      yield* run("offline");
+      yield* run("offline");
+      const offline = yield* outbox.get("waiting:" + threadId);
+      assert.include(Option.getOrThrow(offline).lastError ?? "", "unknown");
+      assert.deepEqual(yield* EffectOutbox.waitingForMachine, []);
+      assert.deepEqual(yield* Ref.get(executions), []);
+      yield* TestClock.adjust("12 seconds");
+      yield* run("first");
+      yield* run("first");
+      assert.deepEqual(yield* Ref.get(executions), []);
+      assert.sameMembers(yield* EffectOutbox.waitingForMachine, [threadId, other]);
+      yield* outbox.reconcileAfterProcessLoss;
+      yield* TestClock.adjust("12 seconds");
+      yield* run("second");
+      yield* run("second");
+      assert.deepEqual(yield* Ref.get(executions), []);
+      yield* outbox.cancelUnsettled({
+        threadId: other,
+        effectTypes: ["provider-runtime.continue"],
+        reason: "User stopped",
+      });
+      assert.deepEqual(yield* EffectOutbox.waitingForMachine, [threadId]);
+      yield* release;
+      yield* TestClock.adjust("12 seconds");
+      yield* run("second");
+      yield* run("second");
+      assert.deepEqual(yield* Ref.get(executions), [threadId]);
+      assert.deepEqual(yield* EffectOutbox.waitingForMachine, []);
+    }).pipe(Effect.provide(Layer.fresh(layerPersistence))),
+);
+
+it.effect(
+  "a late reservation after detach retries only the unsent start under the same identity",
+  () =>
+    Effect.gen(function* () {
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const id = "effect:late-hold";
+      yield* outbox.enqueue([
+        {
+          id,
+          commandId: CommandId.make("command:late-hold"),
+          threadId,
+          request: {
+            type: "provider-turn.restart",
+            runId,
+            providerSessionId: ProviderSessionId.make("session:late-hold"),
+            providerThreadId,
+            providerTurnId: ProviderTurnId.make("turn:late-hold"),
+            interruptedAttemptId: RunAttemptId.make("attempt:first"),
+            sessionTransition: { type: "detach" },
+          },
+        },
+      ]);
+      const operations: string[] = [];
+      const run = (workerId: string) =>
+        EffectWorker.OrchestrationEffectWorkerV2.pipe(
+          Effect.flatMap((worker) => worker.runOnce()),
+          Effect.provide(
+            EffectWorker.layerWithOptions({ workerId, maxAttempts: 1 }).pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(EffectOutbox.EffectOutboxV2, outbox),
+                  Layer.succeed(EffectWorker.OrchestrationEffectExecutorV2, {
+                    execute: (effect) =>
+                      Effect.gen(function* () {
+                        operations.push(effect.request.type);
+                        if (operations.length === 1)
+                          return yield* new EffectWorker.OrchestrationEffectExecutionError({
+                            effectId: id,
+                            effectType: effect.request.type,
+                            cause: new ProviderTurnStartService.ProviderTurnStartError({
+                              runId,
+                              waitingForMachine: "waiting",
+                            }),
+                          });
+                      }),
+                  }),
+                ),
+              ),
+            ),
+          ),
+        );
+      yield* run("first");
+      const saved = Option.getOrThrow(yield* outbox.get(id));
+      assert.deepEqual(saved.request, { type: "provider-turn.start", runId });
+      assert.equal(saved.attemptCount, 0);
+      assert.deepEqual(yield* EffectOutbox.waitingForMachine, [threadId]);
+      yield* TestClock.adjust("12 seconds");
+      yield* Effect.all([run("second"), run("third")], { concurrency: "unbounded" });
+      yield* outbox.reconcileAfterProcessLoss;
+      yield* run("fourth");
+      assert.deepEqual(operations, ["provider-turn.restart", "provider-turn.start"]);
+      assert.equal(Option.getOrThrow(yield* outbox.get(id)).status, "succeeded");
+    }).pipe(Effect.provide(Layer.fresh(layerPersistence))),
 );

@@ -1,3 +1,4 @@
+import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { DeviceHostId, DeviceId, EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -19,6 +20,46 @@ import * as MachineQueue from "./MachineQueue.ts";
 const environmentId = EnvironmentId.make("here");
 const threadId = ThreadId.make("player");
 const player = { threadId, environmentId, title: "Player" };
+
+it.effect(
+  "only clients can repair a specific unreadable hold while agent admission stays closed",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const queue = yield* MachineQueue.makeWithHost(
+        environmentId,
+        (id) => Effect.succeed(liveThreadShell(id)),
+        Effect.succeed([]),
+      ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+      const hold = yield* queue.configureReservation({
+        action: "reserve",
+        scope: "machine",
+        minutes: 60,
+      });
+      const db = new NodeSqlite.DatabaseSync(path.join(home, ".t3", "machine-queue.sqlite"));
+      try {
+        db.exec("UPDATE reservation SET state='???'");
+      } finally {
+        db.close();
+      }
+      const id = yield* queue.unreadableReservation;
+      expect(id).toHaveLength(64);
+      expect(yield* Effect.isFailure(queue.blocked(threadId))).toBe(true);
+      expect(
+        yield* Effect.isFailure(queue.configureReservation({ action: "end", id: hold!.id })),
+      ).toBe(true);
+      expect(
+        yield* Effect.isFailure(
+          queue.configureReservation({ action: "clearUnreadable", id: "stale" }),
+        ),
+      ).toBe(true);
+      yield* queue.configureReservation({ action: "clearUnreadable", id: id! });
+      expect(yield* queue.unreadableReservation).toBeUndefined();
+      expect(yield* queue.blocked(threadId)).toBe(false);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it.effect(
   "uses real boot state for games and waits for a simulator to end before granting one",
@@ -107,9 +148,18 @@ it.live("a script outside l4code takes turns on the game slot with agents", () =
     yield* first.end;
     expect(yield* play).toMatchObject({ status: "granted" });
 
+    const hold = yield* queue.configureReservation({
+      action: "reserve",
+      scope: "machine",
+      minutes: 60,
+    });
+    if (!hold) return yield* Effect.die("Missing reservation");
+    expect((yield* queue.snapshot).active.map((entry) => entry.threadId)).toEqual([threadId]);
+    yield* queue.game(player, "local", { action: "release" });
     const second = yield* holdFromScript(home);
     expect(yield* second.next).toEqual({ status: "waiting", position: 1 });
-    yield* queue.game(player, "local", { action: "release" });
+    expect((yield* queue.snapshot).reservation).toEqual(hold);
+    yield* queue.configureReservation({ action: "end", id: hold.id });
     expect(yield* second.next).toMatchObject({ status: "granted", position: 0 });
     yield* second.end;
     expect(yield* queue.snapshot).toMatchObject({ active: [], waiting: [] });
@@ -345,4 +395,116 @@ it.effect("moves on to the next simulator when one will not shut down", () =>
     yield* enforce;
     expect(attempts).toEqual(["stuck", "middle", "stuck"]);
   }),
+);
+
+it.effect(
+  "reconciles an owned reservation after restart and releases on confirmed completion",
+  () =>
+    Effect.gen(function* () {
+      const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      let done = false;
+      const child = ThreadId.make("child");
+      const delegated = ThreadId.make("delegated");
+      const nested = ThreadId.make("nested");
+      const fork = ThreadId.make("fork");
+      const remote = ThreadId.make("remote");
+      const make = MachineQueue.makeWithHost(
+        environmentId,
+        (id) =>
+          Effect.succeed({
+            ...liveThreadShell(id),
+            ...(done ? { activeRunId: null } : {}),
+            ...(id === delegated || id === remote
+              ? {
+                  delegatedFrom: {
+                    threadId,
+                    environmentId: id === remote ? EnvironmentId.make("elsewhere") : environmentId,
+                    title: "owner",
+                  },
+                }
+              : {}),
+            ...(id === nested || id === child || id === fork
+              ? {
+                  lineage: {
+                    rootThreadId: threadId,
+                    parentThreadId: id === nested ? delegated : threadId,
+                    relationshipToParent: id === fork ? ("fork" as const) : ("subagent" as const),
+                  },
+                }
+              : {}),
+          }),
+        Effect.succeed([]),
+      ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+      const first = yield* make;
+      const other = ThreadId.make("other");
+      yield* first
+        .configureReservation({
+          action: "reserveRun",
+          scope: "machine",
+          threadId,
+          runId: "superseded",
+        })
+        .pipe(Effect.flip);
+      const initial = yield* first.configureReservation({
+        action: "reserveRun",
+        scope: "machine",
+        threadId,
+        runId: liveThreadShell(threadId).activeRunId!,
+      });
+      yield* TestClock.adjust("4 minutes");
+      const second = yield* make;
+      expect(yield* second.blocked(threadId)).toBe(false);
+      expect((yield* second.snapshot).reservation?.expiresAt).toBeGreaterThan(initial!.expiresAt);
+      yield* TestClock.adjust("2 minutes");
+      expect(yield* second.blocked(other)).toBe(true);
+      expect(yield* second.blocked()).toBe(true);
+      expect(yield* second.ancestorsOf(nested)).toEqual([delegated, threadId]);
+      for (const id of [child, delegated, nested]) expect(yield* second.blocked(id)).toBe(false);
+      for (const id of [fork, remote]) expect(yield* second.blocked(id)).toBe(true);
+      expect(
+        (yield* second.game({ ...player, threadId: other }, "local", {
+          action: "acquire",
+          waitMs: 0,
+        })).status,
+      ).toBe("waiting");
+      expect(
+        (yield* second.game({ ...player, threadId: nested }, "local", {
+          action: "acquire",
+          waitMs: 0,
+        })).status,
+      ).toBe("granted");
+      const caller = (id: ThreadId) => ({
+        threadId: id,
+        runId: liveThreadShell(id).activeRunId!,
+        environmentId,
+      });
+      const end = { action: "end", id: initial!.id } as const;
+      for (const identity of [
+        caller(fork),
+        caller(remote),
+        caller(other),
+        { ...caller(child), environmentId: EnvironmentId.make("elsewhere") },
+      ]) {
+        expect(
+          (yield* second.controlReservation(end, identity).pipe(Effect.flip)).message,
+        ).toContain("own");
+      }
+      expect((yield* second.reservation)?.id).toBe(initial!.id);
+      yield* second.controlReservation(end, caller(nested));
+      const timed = yield* first.configureReservation({
+        action: "reserve",
+        threadId,
+        scope: "machine",
+        minutes: 5,
+      });
+      const extend = { action: "extend", id: timed!.id, minutes: 1 } as const;
+      yield* second.controlReservation(extend, caller(other)).pipe(Effect.flip);
+      expect((yield* second.controlReservation(extend, caller(child)))?.expiresAt).toBe(
+        timed!.expiresAt + 60000,
+      );
+      done = true;
+      expect(yield* second.blocked(other)).toBe(false);
+      expect(yield* second.blocked()).toBe(false);
+      expect((yield* first.snapshot).reservation).toBeUndefined();
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

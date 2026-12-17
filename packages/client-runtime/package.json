@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./global-instructions": "./src/globalInstructions.ts",
+    "./release-batch": "./src/releaseBatch.ts",
     "./mobile-terminal-input": "./src/mobileTerminalInput.ts",
     "./mobile-thread-title": "./src/mobileThreadTitle.ts",
     "./read-aloud": "./src/readAloud.ts",

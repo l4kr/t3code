@@ -24,6 +24,7 @@ import { isThreadWorking } from "./threadInbox.ts";
 import { filterVisibleThreadListThreads } from "./threadList.ts";
 import { resolveThreadListStatus } from "./threadStatus.ts";
 import {
+  askThreadId,
   childThreadInputsTitle,
   createEnvironmentThreadShellAtoms,
   quietThreadShellList,
@@ -81,6 +82,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
     threads: createEnvironmentThreadShellAtoms({
       catalogValueAtom,
       snapshotAtom,
+      separateAskHistory: true,
       connectionPhaseAtom,
       shellStateAtom,
       threadFamilyAtom,
@@ -91,6 +93,32 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
 }
 
 describe("v2 thread shell lists", () => {
+  it("keeps Ask resumable on its own machine without putting it into ordinary lists or navigation", () => {
+    const { registry, threads, snapshotAtom } = makeHarness([environmentId, remoteEnvironmentId]);
+    const id = askThreadId("33bebeba-7fa8-4321-9ecc-a0be5aca863d");
+    const ask = { ...v2ThreadShell, id, title: "Renamed" };
+    const ordinary = { ...v2ThreadShell, title: "Ask" };
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [ask, ordinary] });
+    registry.set(snapshotAtom(remoteEnvironmentId), { ...v2ShellSnapshot, threads: [ask] });
+    for (const list of [
+      threads.visibleThreadShellsAtom,
+      threads.quietThreadShellsAtom,
+      threads.navigationThreadShellsAtom,
+    ]) {
+      expect(registry.get(list).map((thread) => thread.id)).toEqual([ordinary.id]);
+    }
+    expect(registry.get(threads.askThreadShellsAtom).map((thread) => thread.environmentId)).toEqual(
+      [environmentId, remoteEnvironmentId],
+    );
+    expect(registry.get(threads.threadShellAtom({ environmentId, threadId: id }))?.title).toBe(
+      "Renamed",
+    );
+    registry.set(snapshotAtom(remoteEnvironmentId), { ...v2ShellSnapshot, threads: [] });
+    expect(registry.get(threads.askThreadShellsAtom).map((thread) => thread.environmentId)).toEqual(
+      [environmentId],
+    );
+  });
+
   it("reads a machine's threads as ungrouped while its Thread groups setting is off", () => {
     const { registry, threads, snapshotAtom, threadGroupsEnabledAtom } = makeHarness([
       environmentId,

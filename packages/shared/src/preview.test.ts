@@ -5,8 +5,17 @@ import {
   PreviewUrlNormalizationError,
   resolveAddressBarInput,
   previewPdfAssetUrl,
+  resolvePreviewTab,
   resolveSearchUrlTemplate,
 } from "./preview.ts";
+
+it("keeps a requested browser tab selected even after newer tabs arrive or the target closes", () => {
+  const first = { tabId: "first", updatedAt: "2026-01-01T10:00:00Z" };
+  const newer = { tabId: "other", updatedAt: "2026-01-01T10:01:00Z" };
+  expect(resolvePreviewTab([first, newer], null)).toBe(newer);
+  expect(resolvePreviewTab([first, newer], first.tabId)).toBe(first);
+  expect(resolvePreviewTab([newer], first.tabId)).toBeNull();
+});
 
 describe("previewPdfAssetUrl", () => {
   it.each(["https://host.tailnet.test"])(

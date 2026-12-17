@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  EnvironmentId,
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -11,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 
 import {
   deriveThreadTurnSubagents,
+  remoteWorkerInterrupt,
   resolveSubagentPillSegment,
   resolveSubagentStopTarget,
 } from "./threadSubagents.ts";
@@ -301,4 +303,30 @@ describe("resolveSubagentStopTarget", () => {
       }),
     ).toBeNull();
   });
+});
+
+it("interrupts only the delegated run on its own connected machine", () => {
+  const remoteChild = {
+    environmentId: EnvironmentId.make("build"),
+    threadId: ThreadId.make("worker"),
+    runId: RunId.make("original"),
+    label: "Build",
+  };
+  const task = subagent({ id: "worker", remoteChild, childThreadId: null });
+  const shell = {
+    environmentId: remoteChild.environmentId,
+    id: remoteChild.threadId,
+    activeRunId: remoteChild.runId,
+  };
+
+  expect(remoteWorkerInterrupt(task, shell)).toEqual({
+    environmentId: remoteChild.environmentId,
+    input: { threadId: remoteChild.threadId, runId: remoteChild.runId },
+  });
+  expect(remoteWorkerInterrupt(task, null)).toBeNull();
+  expect(remoteWorkerInterrupt(task, { ...shell, activeRunId: RunId.make("later") })).toBeNull();
+  expect(
+    remoteWorkerInterrupt(task, { ...shell, environmentId: EnvironmentId.make("other") }),
+  ).toBeNull();
+  expect(remoteWorkerInterrupt({ ...task, status: "completed" }, shell)).toBeNull();
 });

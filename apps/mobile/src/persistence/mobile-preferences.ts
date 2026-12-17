@@ -198,6 +198,8 @@ export interface Preferences {
   }>;
   readonly threadListSettledShelfExpanded?: boolean;
   readonly threadListSnoozedShelfExpanded?: boolean;
+  readonly runningWidth?: number;
+  readonly runningCollapsed?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
   readonly threadListPullRequestShelfExpanded?: boolean;
   readonly threadListCollapsedProjectFolders?: readonly string[];
@@ -307,6 +309,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     modelFavorites?: Preferences["modelFavorites"];
     threadListSettledShelfExpanded?: boolean;
     threadListSnoozedShelfExpanded?: boolean;
+    runningWidth?: number;
+    runningCollapsed?: boolean;
     threadListWorkingShelfExpanded?: boolean;
     threadListPullRequestShelfExpanded?: boolean;
     threadListCollapsedProjectFolders?: readonly string[];
@@ -516,6 +520,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.threadListSnoozedShelfExpanded === "boolean") {
     preferences.threadListSnoozedShelfExpanded = parsed.threadListSnoozedShelfExpanded;
   }
+  if (typeof parsed.runningWidth === "number" && Number.isFinite(parsed.runningWidth))
+    preferences.runningWidth = parsed.runningWidth;
+  if (typeof parsed.runningCollapsed === "boolean")
+    preferences.runningCollapsed = parsed.runningCollapsed;
   if (typeof parsed.threadListWorkingShelfExpanded === "boolean") {
     preferences.threadListWorkingShelfExpanded = parsed.threadListWorkingShelfExpanded;
   }

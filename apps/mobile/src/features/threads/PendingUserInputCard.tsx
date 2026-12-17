@@ -377,8 +377,8 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       </ScrollView>
       <View className="flex-row items-center gap-3">
         <ControlPill
-          accessibilityLabel={gt`Collapse user input`}
-          icon="chevron.down"
+          accessibilityLabel={gt`Close`}
+          icon="xmark"
           onPress={props.onToggleCollapsed}
         />
         <View className="min-w-0 flex-1">

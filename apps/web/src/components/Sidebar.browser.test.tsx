@@ -12,6 +12,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -20,6 +21,7 @@ import {
   EnvironmentId,
   IssueTrackerKind,
   NodeId,
+  MessageId,
   RuntimeRequestId,
   ProjectId,
   ProviderInstanceId,
@@ -30,6 +32,7 @@ import {
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { AsyncResult } from "effect/reactivity";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -37,9 +40,15 @@ import { useState } from "react";
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { useShelfDockStore } from "../shelfDockStore";
 import { openCommandPalette } from "../commandPaletteBus";
+import {
+  useAttachmentUploadStore,
+  startAttachmentUpload,
+  refreshExpiredAttachmentUploads,
+} from "../lib/attachmentUploadQueue";
+import { questionAttachmentDraftId } from "../questionAttachments";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { useAtomCommand } from "../state/use-atom-command";
-import { useEnvironmentScope } from "../state/session";
+import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import {
   makeThreadFixture,
   makeThreadProjectionFixture,
@@ -54,6 +63,8 @@ import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
   useProjects,
+  useDelegatedUnderParent,
+  useThreadProjection,
   useQuietThreadProjection,
   useQuietThreadShells,
   useServerConfigs,
@@ -76,6 +87,7 @@ vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
   return { ...actual, useOlderSettledShelf: vi.fn(actual.useOlderSettledShelf) };
 });
+vi.mock("../lib/attachmentUploadQueue", { spy: true });
 vi.mock("../state/assets", { spy: true });
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
@@ -662,14 +674,23 @@ describe("sidebar settle sweep", () => {
 });
 
 describe("sidebar thread click", () => {
-  it.each(["choice", "password"] as const)(
+  it.each(["choice", "password", "remote attachment"] as const)(
     "answers a %s request from the right dock without replacing the open thread or its draft",
     async (kind) => {
       await using _viewport = await useDesktopViewport();
       using stack = new DisposableStack();
       const proj = project("active");
       const routeThreadRef = scopeThreadRef(proj.environmentId, ThreadId.make("thread-0"));
-      const target = threadShell(proj.id, 1);
+      const remote = kind === "remote attachment";
+      const childOf = { ...routeThreadRef, title: "Thread 0" };
+      const target = remote
+        ? makeThreadFixture({
+            environmentId: EnvironmentId.make("remote"),
+            id: ThreadId.make("child"),
+            title: "Remote build",
+            delegatedFrom: childOf,
+          })
+        : threadShell(proj.id, 1);
       const base = makeThreadProjectionFixture();
       const requestId = RuntimeRequestId.make("pending");
       const nodeId = NodeId.make("node");
@@ -677,7 +698,11 @@ describe("sidebar thread click", () => {
       const pending = {
         ...target,
         hasPendingUserInput: true,
-        source: { ...target.source, pendingRuntimeRequest: request },
+        source: {
+          ...target.source,
+          pendingRuntimeRequest: request,
+          ...(remote ? { delegatedFrom: childOf, status: "waiting" as const } : {}),
+        },
       };
       const fixture = makeStreamingTimelineFixture();
       const item = { ...fixture.base(requestId, fixture.runId, 1), threadId: target.id, nodeId };
@@ -736,6 +761,41 @@ describe("sidebar thread click", () => {
               }),
         },
       });
+      vi.mocked(readEnvironmentScope).mockReturnValue(true);
+      stack.defer(() => vi.mocked(readEnvironmentScope).mockReset());
+      if (remote) {
+        vi.mocked(useDelegatedUnderParent).mockReturnValue(
+          new Set([threadKey(scopeThreadRef(target.environmentId, target.id))]),
+        );
+        stack.defer(() => vi.mocked(useDelegatedUnderParent).mockReset());
+        const previousUploads = useAttachmentUploadStore.getState();
+        const previousDrafts = useComposerDraftStore.getState();
+        vi.mocked(useServerConfigs).mockReturnValue(
+          new Map([
+            [
+              target.environmentId,
+              {
+                environment: { capabilities: { fileAttachments: { maxUploadBytes: 1024 } } },
+              } as unknown as EnvironmentServerConfig,
+            ],
+          ]),
+        );
+        vi.mocked(startAttachmentUpload).mockImplementation(({ environmentId, image }) => {
+          useAttachmentUploadStore.setState({
+            uploadsByImageId: {
+              [image.id]: { status: "ready", environmentId, attachmentId: "remote-upload" },
+            },
+          });
+        });
+        vi.mocked(refreshExpiredAttachmentUploads).mockResolvedValue(undefined);
+        stack.defer(() => {
+          useAttachmentUploadStore.setState(previousUploads, true);
+          useComposerDraftStore.setState(previousDrafts, true);
+          vi.mocked(useServerConfigs).mockReset();
+          vi.mocked(startAttachmentUpload).mockReset();
+          vi.mocked(refreshExpiredAttachmentUploads).mockReset();
+        });
+      }
       const answerSecret = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
       vi.mocked(useAtomCommand).mockReturnValue(answerSecret);
       stack.defer(() => vi.mocked(useAtomCommand).mockReset());
@@ -764,6 +824,7 @@ describe("sidebar thread click", () => {
       });
       const host = document.createElement("div");
       document.body.append(host);
+      if (remote) host.dataset.workspaceRail = "";
       stack.defer(() => host.remove());
       stack.defer(() => useShelfDockStore.setState({ host: null, height: 0 }));
       const drafts = useComposerDraftStore.getState();
@@ -771,22 +832,72 @@ describe("sidebar thread click", () => {
       stack.defer(() => drafts.setPrompt(routeThreadRef, ""));
       await using screen = await render(
         <SidebarProvider>
-          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+          <Sidebar workspace={remote} routeReveal={{ observedKey: null, pendingKey: null }} />
         </SidebarProvider>,
         { router: "/local/thread-0" },
       );
       const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
-      await userEvent.click(screen.getByText(target.title, { exact: true }).first());
-      expect(navigate).toHaveBeenCalledWith(
-        expect.objectContaining({ params: expect.objectContaining({ threadId: target.id }) }),
-      );
-      navigate.mockClear();
+      if (!remote) {
+        await userEvent.click(screen.getByText(target.title, { exact: true }).first());
+        expect(navigate).toHaveBeenCalledWith(
+          expect.objectContaining({ params: expect.objectContaining({ threadId: target.id }) }),
+        );
+        navigate.mockClear();
+      }
       await act(() => useShelfDockStore.setState({ host, height: 0 }));
-      const row = page.elementLocator(host).getByText(target.title, { exact: true });
+      const row = remote
+        ? page.elementLocator(host).getByRole("button", { name: /Thread 0.*Remote build/ })
+        : page.elementLocator(host).getByText(target.title, { exact: true });
       await expect.element(row).toBeVisible();
       await userEvent.click(row);
       const dialog = page.getByRole("dialog");
-      if (kind === "password") {
+      if (remote) {
+        await expect.element(dialog.getByRole("button", { name: "Attach files" })).toBeVisible();
+        const picker = dialog.element().querySelector<HTMLInputElement>("input[type=file]")!;
+        const files = new DataTransfer();
+        files.items.add(new File(["log"], "build.txt", { type: "text/plain" }));
+        await act(() => {
+          picker.files = files.files;
+          picker.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        await expect.element(dialog.getByText("build.txt")).toBeVisible();
+        expect(startAttachmentUpload).toHaveBeenCalledWith(
+          expect.objectContaining({
+            environmentId: target.environmentId,
+            draftTarget: questionAttachmentDraftId(
+              target.environmentId,
+              target.id,
+              requestId,
+              "where",
+            ),
+          }),
+        );
+        await userEvent.keyboard("{Escape}");
+        await expect.element(dialog).not.toBeInTheDocument();
+        await userEvent.click(row);
+        await expect.element(dialog.getByText("build.txt")).toBeVisible();
+        await userEvent.click(dialog.getByRole("button", { name: "Submit" }));
+        await expect.element(dialog).not.toBeInTheDocument();
+        expect(answer).toHaveBeenCalledExactlyOnceWith({
+          environmentId: target.environmentId,
+          input: {
+            threadId: target.id,
+            requestId,
+            answers: { where: "" },
+            attachmentsByQuestionId: {
+              where: [
+                {
+                  type: "file",
+                  name: "build.txt",
+                  mimeType: "text/plain",
+                  sizeBytes: 3,
+                  id: "remote-upload",
+                },
+              ],
+            },
+          },
+        });
+      } else if (kind === "password") {
         const field = dialog.getByLabelText("Device password");
         await expect.element(field).toHaveAttribute("type", "password");
         await userEvent.fill(field, "temporary");
@@ -1676,6 +1787,233 @@ describe("sidebar thread card layout", () => {
     expect(buttonHost.childElementCount).toBe(0);
     await expect.element(screen.getByText(working.title, { exact: true })).toBeVisible();
     await expect.element(screen.getByText(settled.title, { exact: true })).toBeVisible();
+  });
+
+  it("keeps fifteen runs visible with finished results separate from idle even after reading", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const proj = project("t3code");
+    const working = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-boring-working"),
+      projectId: proj.id,
+      title: "Boring working thread",
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-boring"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-06-20T00:05:00.000Z",
+      },
+      latestRun: {
+        runId: RunId.make("run-boring"),
+        status: "running",
+        requestedAt: "2026-06-20T00:00:00.000Z",
+        startedAt: "2026-06-20T00:00:00.000Z",
+        completedAt: null,
+        assistantMessageId: null,
+      },
+      pendingBackgroundTasks: [],
+    });
+    const idle = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-boring-idle"),
+      projectId: proj.id,
+      title: "Fix the login redirect",
+    });
+    const snoozed = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-boring-snoozed"),
+      projectId: proj.id,
+      title: "Boring snoozed thread",
+      snoozedUntil: "2999-01-01T00:00:00.000Z",
+    });
+    const settled = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-boring-settled"),
+      projectId: proj.id,
+      title: "Boring settled thread",
+      settledOverride: "settled",
+      settledAt: "2026-01-01T00:00:00.000Z",
+    });
+    for (const shelf of ["working", "pull-request", "snoozed", "settled"]) {
+      localStorage.removeItem(`t3code:sidebar:${shelf}-expanded`);
+    }
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    localStorage.removeItem("l4code:ready-rows");
+    stack.defer(() => localStorage.removeItem("l4code:ready-rows"));
+    localStorage.removeItem("l4code:deferred-results");
+    stack.defer(() => localStorage.removeItem("l4code:deferred-results"));
+    const finished = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("completed-thread"),
+      projectId: proj.id,
+      title: "Released the CLI",
+      pinnedAt: "2026-06-21T00:00:00.000Z",
+      runtime: null,
+      lastVisitedAt: "2026-06-22T00:00:00.000Z",
+      latestRun: {
+        runId: RunId.make("completed-run"),
+        status: "completed",
+        requestedAt: "2026-06-20T00:00:00.000Z",
+        startedAt: "2026-06-20T00:00:00.000Z",
+        completedAt: "2026-06-20T01:00:00.000Z",
+        assistantMessageId: null,
+      },
+    });
+    const running = Array.from({ length: 15 }, (_, index) => ({
+      ...working,
+      id: ThreadId.make("busy-" + index),
+      ...(index === 0
+        ? {
+            source: {
+              ...working.source,
+              latestVisibleMessage: {
+                id: MessageId.make("previous-status"),
+                role: "assistant" as const,
+                text: "Running checks",
+                updatedAt: DateTime.makeUnsafe("2026-06-20T00:01:00Z"),
+              },
+            },
+            goal: {
+              status: "active" as const,
+              objective: "Compile the app",
+              lastCheck: "18 of 20 targets passed",
+            },
+          }
+        : {}),
+      pinnedAt: index === 0 ? "2026-06-20T00:00:00.000Z" : null,
+      title: "Build " + index,
+    }));
+    vi.mocked(useQuietThreadShells).mockReturnValue([...running, finished, idle, snoozed, settled]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          proj.environmentId,
+          { environment: { capabilities: {} } } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    stack.defer(() => vi.mocked(useServerConfigs).mockReset());
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    const host = document.createElement("div");
+    host.dataset.workspaceRail = "";
+    host.style.cssText =
+      "width:400px;height:930px;display:grid;grid-template-rows:minmax(0,1fr) auto";
+    document.body.append(host);
+    stack.defer(() => host.remove());
+    stack.defer(() => useShelfDockStore.setState({ host: null, height: 0 }));
+    useShelfDockStore.setState({ host, height: 0 });
+
+    await using _screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar workspace routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+    const dock = () => page.elementLocator(host);
+    await expect.element(dock().getByRole("button", { name: /Running.*15/ })).toBeVisible();
+    await expect
+      .element(
+        page.getByRole("region", { name: "Ready" }).getByText(finished.title, { exact: true }),
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("Idle", { exact: true })).toBeVisible();
+    await expect.element(dock().getByText("18 of 20 targets passed")).toBeVisible();
+    expect(host.querySelectorAll("[data-workspace-run]")).toHaveLength(15);
+    expect(
+      host.querySelectorAll("[data-workspace-run]")[14]!.getBoundingClientRect().bottom,
+    ).toBeLessThanOrEqual(host.getBoundingClientRect().bottom);
+    const grouping = page.getByRole("button", { name: "Group by project" });
+    await userEvent.click(grouping);
+    await expect.element(grouping).toHaveAttribute("aria-pressed", "true");
+    expect(host.querySelectorAll("[data-workspace-run]")).toHaveLength(15);
+    await userEvent.click(grouping);
+    const idleTop = () =>
+      page.getByText("Idle", { exact: true }).element().getBoundingClientRect().top -
+      page.getByRole("region", { name: "Ready" }).element().getBoundingClientRect().top;
+    const top = idleTop();
+    expect(top).toBeLessThan(216);
+    expect(host.querySelectorAll("[data-workspace-identity]")).toHaveLength(15);
+    expect(
+      page
+        .getByRole("region", { name: "Ready" })
+        .element()
+        .querySelector("[data-workspace-identity]"),
+    ).toBeTruthy();
+    await expect.element(page.getByRole("button", { name: "Project order" })).toBeVisible();
+    const idleRow = page
+      .getByText(idle.title, { exact: true })
+      .element()
+      .closest<HTMLElement>("[data-sidebar-row]")!;
+    await userEvent.hover(idleRow);
+    const bounds = idleRow.getBoundingClientRect();
+    const brief = idleRow.querySelector<HTMLElement>('[aria-label="Brief"]')!;
+    expect(brief.getBoundingClientRect().left).toBeGreaterThan(bounds.left + bounds.width / 2);
+    const timeline = makeStreamingTimelineFixture();
+    const base = makeThreadProjectionFixture();
+    const [prompt, tool] = timeline.visibleTurnItems.slice(3);
+    vi.mocked(useThreadProjection).mockReturnValue({
+      environmentId: idle.environmentId,
+      projection: {
+        ...base,
+        thread: { ...base.thread, id: idle.id },
+        visibleTurnItems: [
+          prompt!,
+          ...Array.from({ length: 170 }, (_, index) => ({ ...tool!, position: index + 4 })),
+        ],
+      },
+    });
+    stack.defer(() => vi.mocked(useThreadProjection).mockReset());
+    await userEvent.click(brief);
+    await expect
+      .element(page.getByRole("dialog").getByText("Continue", { exact: true }))
+      .toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.hover(page.getByText(finished.title, { exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Later" }));
+    await expect
+      .element(
+        page.getByRole("region", { name: "Ready" }).getByText(finished.title, { exact: true }),
+      )
+      .not.toBeInTheDocument();
+    await expect.element(page.getByText(finished.title, { exact: true })).toBeVisible();
+    expect(idleTop()).toBe(top);
+    await userEvent.click(page.getByRole("button", { name: "Undo" }));
+    expect(idleTop()).toBe(top);
+    const resize = page.getByRole("separator", { name: "Resize Ready" });
+    (resize.element() as HTMLElement).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(idleTop()).toBe(top);
+    await expect
+      .element(
+        page.getByRole("region", { name: "Ready" }).getByText(finished.title, { exact: true }),
+      )
+      .toBeVisible();
+    useShelfDockStore.setState({ host: null, height: 0 });
+    await expect.element(page.getByRole("region", { name: "Ready" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Thread sections" }));
+    await expect.element(page.getByRole("button", { name: /Running.*15/ })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("region", { name: "Ready" })).toBeVisible();
   });
 
   it("boring dock lists Working first and opens one shelf at a time from a row of tabs, in one-line rows", async () => {

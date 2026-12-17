@@ -46,6 +46,7 @@ export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
   environmentThreads.stateAtom,
 );
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
+  separateAskHistory: true,
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
@@ -121,6 +122,7 @@ export function useLiveThreadRows() {
   useAtomMount(liveThreadRowView.mount);
 }
 const steadyNavigationShells = createEnvironmentThreadShellAtoms({
+  separateAskHistory: true,
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   snapshotAtom: steadyShells.snapshotAtom,

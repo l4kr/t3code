@@ -301,9 +301,9 @@ it.live("bounds concurrent first launches to one thread per command and replays 
 );
 
 it.live(
-  "a client without a base can launch in a plain folder but must choose a branch in a Git repository",
+  "a fresh worktree starts from main or the default branch and keeps explicit dependencies",
   () =>
-    withGitRepo("launch-check-project-", ({ tmp, repo }) =>
+    withGitRepo("launch-check-project-", ({ tmp, repo, git }) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const plain = (yield* Path.Path).join(tmp, "plain");
@@ -316,11 +316,39 @@ it.live(
           yield* resolve.pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: plain }).layer)),
           { type: "root" },
         );
-        const error = yield* resolve.pipe(
-          Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer),
-          Effect.flip,
-        );
-        assert.instanceOf(error, ThreadLaunch.ThreadLaunchBaseRefRequiredError);
+        const run = (args: string[]) => git.execute({ operation: "launch-test", cwd: repo, args });
+        yield* run(["switch", "-c", "another-fix"]);
+        yield* run(["commit", "--allow-empty", "-m", "not part of the next task"]);
+        const refs = yield* git.listRefs({ cwd: repo, limit: 2 });
+        assert.equal(refs.refs.find((ref) => ref.isDefault)?.name, "main");
+        const choose = (baseRef?: string, workspaceRoot = repo) =>
+          Effect.flatMap(ThreadLaunch.ThreadLaunchService, (launches) =>
+            launches.resolveClientWorkspaceStrategy({
+              projectId,
+              workspaceStrategy: { type: "worktree", ...(baseRef ? { baseRef } : {}) },
+            }),
+          ).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot }).layer));
+        assert.deepEqual(yield* choose(), { type: "worktree", baseRef: "main" });
+        assert.deepEqual(yield* choose("another-fix"), {
+          type: "worktree",
+          baseRef: "another-fix",
+        });
+        const clone = (yield* Path.Path).join(tmp, "clone");
+        yield* run(["branch", "stable", "main"]);
+        yield* run(["clone", "--quiet", repo, clone]);
+        yield* run(["-C", clone, "remote", "set-head", "origin", "stable"]);
+        assert.deepEqual(yield* choose(undefined, clone), {
+          type: "worktree",
+          baseRef: "origin/stable",
+          startFromOrigin: true,
+        });
+        yield* run(["-C", clone, "branch", "stable", "origin/main"]);
+        assert.deepEqual(yield* choose(undefined, clone), {
+          type: "worktree",
+          baseRef: "origin/stable",
+          startFromOrigin: true,
+        });
+        assert.deepEqual(yield* choose("stable", clone), { type: "worktree", baseRef: "stable" });
         const selected = yield* Effect.flatMap(ThreadLaunch.ThreadLaunchService, (launches) =>
           launches.resolveClientWorkspaceStrategy({
             projectId,
@@ -620,8 +648,12 @@ it.live(
         const setupEntered = yield* Deferred.make<void>();
         const fixture = makeLaunchFixture({
           workspaceRoot: repo,
-          runSetup: () =>
-            Deferred.succeed(setupEntered, undefined).pipe(Effect.andThen(Effect.never)),
+          runSetup: (input) =>
+            Effect.gen(function* () {
+              yield* input.onReservationWait?.("waiting") ?? Effect.void;
+              yield* Deferred.succeed(setupEntered, undefined);
+              return yield* Effect.never;
+            }),
         });
         yield* Effect.gen(function* () {
           const launches = yield* ThreadLaunch.ThreadLaunchService;
@@ -636,7 +668,12 @@ it.live(
           });
           const launched = yield* launches.launch(input);
           yield* Deferred.await(setupEntered);
-          assert.equal((yield* tracker.get(launched.threadId))?.phase, "running");
+          const progress = yield* tracker.get(launched.threadId);
+          assert.equal(progress?.phase, "running");
+          assert.include(
+            progress?.stages.find((stage) => stage.id === "setup-script")?.detail ?? "",
+            "Waiting for the machine reservation",
+          );
           assert.isTrue(yield* tracker.cancel(launched.threadId));
           assert.equal((yield* tracker.get(launched.threadId))?.phase, "cancelled");
           const projection = yield* threads.getThreadProjection(launched.threadId);

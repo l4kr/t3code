@@ -1,4 +1,7 @@
 import {
+  EnvironmentId,
+  ProjectId,
+  type ThreadRepositoryAttachment,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -14,6 +17,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { deriveThreadCheckpointSummaries } from "./threadCheckpoints.ts";
 import {
+  attachmentPicker,
+  presentThreadAttachment,
   addableTaskFolderRepositories,
   deriveTurnRepositoryChanges,
   repositoryCheckpointScopeIds,
@@ -132,6 +137,20 @@ describe("threadRepositoryScopes", () => {
 
 describe("threadRepositorySections", () => {
   const changed = threadChangedRepositories({ checkpoints, checkpointScopes: scopes });
+
+  it("keeps historical attached checkouts out of a single worktree's Git controls", () => {
+    const sections = threadRepositorySections({
+      changed,
+      pinned: [],
+      threadCwd: "/work/wrapper",
+      showAll: true,
+      worktreePath: "/work/wrapper",
+    });
+    expect(sections.visible.map((section) => section.cwd)).toEqual([
+      "/work/wrapper/services/api",
+      "/work/wrapper/web",
+    ]);
+  });
 
   it("puts pins first, drops the thread's own folder, and folds the rest away", () => {
     const pinned = [
@@ -493,5 +512,88 @@ describe("repositorySectionSummary", () => {
       deletions: 4,
       pullRequest: null,
     });
+  });
+});
+
+describe("thread-only attachments on mobile", () => {
+  const environmentId = EnvironmentId.make("local");
+  const projectId = ProjectId.make("app");
+  const project = {
+    environmentId,
+    id: ProjectId.make("core"),
+    title: "Core",
+    workspaceRoot: "/src/core",
+    archivedAt: null,
+  };
+  const entry: ThreadRepositoryAttachment = {
+    attachmentId: "first",
+    projectId: project.id,
+    threadWorktreePath: "/work/app",
+    repositoryPath: "/src/core",
+    name: "Core",
+    branch: "feature/core",
+    worktreePath: "/work/core",
+    baseline: "1".repeat(40),
+    attachedBy: "agent",
+    reason: "Shared time source",
+  };
+  const script = {
+    id: "setup",
+    name: "Install",
+    command: "vp install",
+    icon: "configure" as const,
+    runOnWorktreeCreate: true,
+  };
+  it("only lets the selected machine attach a separate eligible project, never a hidden or already attached one", () => {
+    const input = {
+      projects: [
+        project,
+        { ...project, id: projectId },
+        { ...project, id: ProjectId.make("scratch"), isScratch: true as const },
+        { ...project, id: ProjectId.make("remote"), environmentId: EnvironmentId.make("remote") },
+        { ...project, id: ProjectId.make("old"), archivedAt: "2026-01-02T00:00:00Z" },
+      ],
+      environmentId,
+      projectId,
+      attachments: [],
+      selection: project.id,
+      query: "SRC/CORE",
+      reason: "  Check clock  ",
+    };
+    const picker = attachmentPicker(input);
+    expect(picker.choices).toEqual([project]);
+    expect(picker.change("reference")).toEqual({
+      projectId: project.id,
+      action: "reference",
+      reason: "Check clock",
+    });
+    expect(attachmentPicker({ ...input, query: "missing" }).change("edit")).toBeNull();
+    expect(attachmentPicker({ ...input, reason: "   " }).change("edit")?.reason).toBe(
+      "Attached for editing",
+    );
+    expect(attachmentPicker({ ...input, reason: "x".repeat(321) }).change("edit")).toBeNull();
+    expect(attachmentPicker({ ...input, attachments: [entry] }).change("reference")).toBeNull();
+  });
+  it("only offers explicit setup on the original editable checkout and detaches by attachment identity", () => {
+    const show = (attachment = entry, path = entry.threadWorktreePath, canRun = true) =>
+      presentThreadAttachment({ attachment, worktreePath: path, scripts: [script], canRun });
+    const result = show();
+    expect(result.setup?.launch).toMatchObject({
+      cwd: "/work/core",
+      worktreePath: "/work/core",
+      env: { T3CODE_PROJECT_ROOT: "/src/core", T3CODE_WORKTREE_PATH: "/work/core" },
+      initialInput: " vp install\r",
+    });
+    expect(result.detach).toEqual({
+      action: "detach",
+      attachmentId: "first",
+      projectId: project.id,
+    });
+    expect(result.lines.join(" ")).toContain(entry.baseline);
+    expect(result.lines.join(" ")).toContain(entry.reason);
+    expect(show({ ...entry, worktreePath: null, branch: null }).setup).toBeNull();
+    expect(show({ ...entry, available: false }).setup).toBeNull();
+    expect(show(entry, "/work/different").setup).toBeNull();
+    expect(show(entry, entry.threadWorktreePath, false).setup).toBeNull();
   });
 });

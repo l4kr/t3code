@@ -13,7 +13,6 @@ import type {
 } from "@t3tools/contracts";
 import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
 
-import { getClientSettings } from "../../hooks/useSettings";
 import {
   browserMiniPlayerSource,
   type PreviewMiniPlayerSource,
@@ -39,42 +38,6 @@ import { deviceEnvironment } from "../../state/device";
 import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
 import { environmentSummaries } from "../../state/presentation";
 import { environmentServerConfigsAtom } from "../../state/server";
-
-/**
- * Shows browsers an agent or another client revealed for a thread: floating
- * over chat unless the open panel already has the tab, or focusing an existing
- * panel tab when the reveal is forced.
- */
-export function revealServerTabs(
-  threadRef: ScopedThreadRef,
-  sessions: ReadonlyArray<PreviewSessionSnapshot>,
-  options: { readonly autoShowFloatingPreview: boolean },
-): void {
-  if (!readEnvironmentSupportsServerBrowser(threadRef.environmentId)) return;
-  const hostRef = rightPanelHostRef(threadRef);
-  for (const session of sessions) {
-    const force = session.revealRequest?.force === true;
-    if (!options.autoShowFloatingPreview && !force) continue;
-    if (hostRef !== threadRef) {
-      // The host's panel cannot hold another thread's browser, so the tab floats over its chat.
-      usePreviewMiniPlayerStore
-        .getState()
-        .open(hostRef, browserMiniPlayerSource(session.tabId, threadRef.threadId));
-      continue;
-    }
-    const panel = useRightPanelStore.getState().byThreadKey[scopedThreadKey(threadRef)];
-    const surface = panel?.surfaces.find(
-      (surface) => surface.kind === "preview" && surface.resourceId === session.tabId,
-    );
-    if (surface && force) {
-      useRightPanelStore.getState().revealSurface(threadRef, surface.id);
-      setActivePreviewTab(threadRef, session.tabId);
-      dockFloatingPreviewInPanel(threadRef);
-    } else if (!surface || !panel?.isOpen) {
-      usePreviewMiniPlayerStore.getState().open(threadRef, browserMiniPlayerSource(session.tabId));
-    }
-  }
-}
 
 const isHiddenFromPanel = (session: PreviewSessionSnapshot, closingTabIds: ReadonlySet<string>) =>
   (session.runtime === "server" && session.reveal === false) || closingTabIds.has(session.tabId);
@@ -152,39 +115,12 @@ export function followPreviewSessions(
   dockFloatingPreviewInPanel(threadRef);
 }
 
-/**
- * Server tabs that are new, or carry a new reveal request, since `previous`.
- * Nothing is fresh until the first list has loaded: that list is the baseline,
- * so a reload never reopens previews the user dismissed. A tab this client was
- * closing comes back without a reveal if the close fails.
- */
-function freshlyRevealedServerTabs(
-  previous: ThreadPreviewState,
-  next: ThreadPreviewState,
-): ReadonlyArray<PreviewSessionSnapshot> {
-  if (!previous.listLoaded || previous.sessions === next.sessions) return [];
-  return Object.values(next.sessions).filter((session) => {
-    if (session.runtime !== "server" || session.reveal !== true) return false;
-    if (previous.suppressedTabIds.has(session.tabId)) return false;
-    const before = previous.sessions[session.tabId];
-    const requested = session.revealRequest;
-    return requested ? before?.revealRequest?.id !== requested.id : before === undefined;
-  });
-}
-
 function followThread(threadKey: string, threadRef: ScopedThreadRef): () => void {
   const atom = previewStateAtom(threadKey);
   let previous = appAtomRegistry.get(atom);
   return appAtomRegistry.subscribe(atom, (next) => {
     const before = previous;
     previous = next;
-    // Reveals run first so a revealed tab floats before it gains a panel tab.
-    const revealed = freshlyRevealedServerTabs(before, next);
-    if (revealed.length > 0) {
-      revealServerTabs(threadRef, revealed, {
-        autoShowFloatingPreview: getClientSettings().browserAutoShowFloatingPreview,
-      });
-    }
     if (
       before.sessions !== next.sessions ||
       before.listLoaded !== next.listLoaded ||

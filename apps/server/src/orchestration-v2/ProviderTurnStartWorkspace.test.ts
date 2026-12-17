@@ -24,6 +24,7 @@ import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { withTurnStartLease } from "../workspace/workspaceLease.ts";
+import { runRestoredProjectSetup } from "./ProviderTurnStartService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { layerRealGit } from "../../testkit/ProviderTurnStartFixtures.ts";
@@ -450,5 +451,49 @@ it.effect.each([
       yield* scenario === "setup marker write failure"
         ? retry
         : retry.pipe(Effect.provide(Layer.fresh(layerRestore)));
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "only an unsent restored setup survives a disconnect, never a command whose acknowledgement was lost",
+  () =>
+    Effect.gen(function* () {
+      const { worktreePath, restore, thread } = yield* fixture;
+      yield* restore.restore(thread);
+      const attempts: string[] = [];
+      const pending = WorktreeRestore.ThreadWorktreeRestore.pipe(
+        Effect.flatMap((service) => service.pendingSetup(thread)),
+        Effect.provide(Layer.fresh(layerRestore)),
+      );
+      for (const maySubmit of [false, true]) {
+        const disconnected = yield* Deferred.make<void>();
+        const run = yield* runRestoredProjectSetup(
+          restore,
+          {
+            runForThread: (input) =>
+              Effect.gen(function* () {
+                if (maySubmit && (yield* input.canWriteCommand ?? Effect.succeed(false)))
+                  attempts.push("setup");
+                yield* Deferred.succeed(disconnected, undefined);
+                return yield* Effect.never;
+              }),
+          },
+          {
+            threadId: thread.id,
+            projectId: thread.projectId,
+            worktreePath,
+            canWriteCommand: Effect.succeed(true),
+          },
+        ).pipe(Effect.forkChild);
+        yield* Deferred.await(disconnected);
+        yield* Fiber.interrupt(run);
+        assert.equal((yield* pending)?.worktreePath, maySubmit ? undefined : worktreePath);
+      }
+      yield* restore.runSetupOnce(
+        worktreePath,
+        Effect.sync(() => attempts.push("duplicate")),
+        { recreated: false },
+      );
+      assert.deepEqual(attempts, ["setup"]);
     }).pipe(Effect.provide(layerTest)),
 );

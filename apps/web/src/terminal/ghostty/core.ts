@@ -133,6 +133,9 @@ export interface GhosttyTheme {
   readonly cursor: GhosttyColor;
   readonly palette?: readonly GhosttyColor[];
   readonly selectionBackground?: string;
+  readonly selectionForeground?: string;
+  readonly cursorForeground?: string;
+  readonly bold?: boolean;
 }
 
 export interface GhosttyCell {

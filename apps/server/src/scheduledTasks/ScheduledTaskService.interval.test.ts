@@ -18,6 +18,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { afterEach, vi } from "vite-plus/test";
 
+import { reservedHost } from "../../testkit/MachineQueue.ts";
+import * as MachineQueue from "../activity/MachineQueue.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { ServerActivation } from "../serverActivation.ts";
@@ -213,9 +215,32 @@ it.effect("keeps a one-time task due when an edited-out gate skips the run", () 
   }),
 );
 
+it.effect("retains a fixed time slot through a reservation longer than its missed run grace", () =>
+  Effect.gen(function* () {
+    vi.stubEnv("TZ", "UTC");
+    yield* TestClock.setTime(Date.parse("2026-11-01T08:00:00.000Z"));
+    const { queue, release } = yield* reservedHost;
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const { task } = yield* service.upsert(
+        yield* decodeInput({ ...input, schedule: { type: "fixed_time", timeOfDay: "08:01" } }),
+      );
+      yield* TestClock.adjust("12 minutes");
+      expect((yield* service.list()).tasks[0]?.nextRunAt).toBe(task.nextRunAt);
+      yield* release;
+      yield* TestClock.adjust("30 seconds");
+      expect((yield* service.list()).tasks[0]?.runCount).toBe(1);
+    }).pipe(
+      Effect.provide(failingLaunchLayer),
+      Effect.provideService(MachineQueue.MachineQueue, queue),
+    );
+  }),
+);
+
 it.effect("starts a timed run only after its gate script exits 0", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse("2026-11-01T08:00:00.000Z"));
+    const { queue, release } = yield* reservedHost;
     const gateExit = yield* Ref.make(1);
     const gateCwds = yield* Queue.unbounded<string | undefined>();
     const launched = yield* Deferred.make<void>();
@@ -245,6 +270,13 @@ it.effect("starts a timed run only after its gate script exits 0", () =>
         }),
       );
       yield* TestClock.adjust("66 seconds");
+      expect(yield* Queue.size(gateCwds)).toBe(0);
+      expect((yield* service.runNow({ id: task.id }).pipe(Effect.flip)).message).toContain(
+        "reservation",
+      );
+      expect((yield* service.list()).tasks[0]?.nextRunAt).toBe(task.nextRunAt);
+      yield* release;
+      yield* TestClock.adjust("12 seconds");
       expect(yield* Queue.take(gateCwds)).toBe("/repo");
       yield* service.subscribeList().pipe(
         Stream.filter(({ tasks }) => tasks[0]?.nextRunAt !== task.nextRunAt),
@@ -256,7 +288,7 @@ it.effect("starts a timed run only after its gate script exits 0", () =>
       yield* Ref.set(gateExit, 0);
       yield* TestClock.adjust("60 seconds");
       yield* Deferred.await(launched);
-    }).pipe(Effect.provide(gatedLayer));
+    }).pipe(Effect.provide(gatedLayer), Effect.provideService(MachineQueue.MachineQueue, queue));
   }),
 );
 

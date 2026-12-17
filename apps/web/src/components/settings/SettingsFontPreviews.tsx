@@ -156,7 +156,17 @@ function previewTerminalFont(family: string, size: number): { family?: string; s
   return trimmed.length > 0 ? { family: trimmed, size } : { size };
 }
 
-export function TerminalFontPreview({ family, size }: { family: string; size: number }) {
+export function TerminalFontPreview({
+  family,
+  size,
+  palette,
+  bold,
+}: {
+  family: string;
+  size: number;
+  palette?: "profile" | "theme";
+  bold?: boolean;
+}) {
   const gt = useGT();
   const mountRef = useRef<HTMLDivElement>(null);
   const [surface, setSurface] = useState<GhosttyTerminalSurface | null>(null);
@@ -184,6 +194,7 @@ export function TerminalFontPreview({ family, size }: { family: string; size: nu
     surface.setTheme(terminalThemeFromApp(mount));
     const observer = new MutationObserver(() => surface.setTheme(terminalThemeFromApp(mount)));
     observer.observe(document.documentElement, { attributeFilter: ["class", "style"] });
+    observer.observe(mount, { attributeFilter: ["data-terminal-palette", "data-terminal-bold"] });
     return () => observer.disconnect();
   }, [surface]);
 
@@ -248,6 +259,8 @@ export function TerminalFontPreview({ family, size }: { family: string; size: nu
   return (
     <div
       ref={mountSurface}
+      data-terminal-palette={palette}
+      data-terminal-bold={bold}
       // The preview fits its transcript; wheel input belongs to the Settings page.
       onWheelCapture={(event) => event.stopPropagation()}
       className="relative mt-1 mb-2 h-52 overflow-hidden rounded-lg border border-border"

@@ -778,6 +778,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       .sort();
     // regression: #32022 Claude Plan mode asks before every non-read-only MCP call
     assert.include(readOnlyToolNames, "mcp__t3-code__t3_background_wait");
+    assert.notInclude(readOnlyToolNames, "mcp__t3-code__t3_work_lookup");
     assert.deepEqual(
       [...ClaudeAdapter.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS].sort(),
       readOnlyToolNames,

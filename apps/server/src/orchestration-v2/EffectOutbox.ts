@@ -33,6 +33,18 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { forkParked } from "../serverActivation.ts";
 
+export const MACHINE_HOLD = "Waiting for the machine reservation to clear.";
+
+export const waitingForMachine = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ thread_id: string }>`
+    SELECT thread_id FROM orchestration_v2_effect_outbox
+    WHERE status='pending' AND last_error=${MACHINE_HOLD}
+    GROUP BY thread_id ORDER BY min(created_at),thread_id LIMIT 64
+  `.pipe(NodeSqliteClient.readOnly);
+  return rows.map(({ thread_id }) => ThreadId.make(thread_id));
+});
+
 export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("provider-runtime.continue"),
@@ -78,6 +90,7 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     messageId: MessageId,
     modelSelection: Schema.optional(ModelSelection),
     steerFollowUpAfterRunOrdinal: Schema.optional(NonNegativeInt),
+    steerOnly: Schema.optional(Schema.Literal(true)),
   }),
   Schema.Struct({
     type: Schema.Literal("provider-turn.restart"),
@@ -280,6 +293,8 @@ export interface EffectOutboxV2Shape {
     readonly workerId: string;
     readonly error: string;
     readonly delayMs: number;
+    readonly deferred?: boolean;
+    readonly resumeStart?: RunId;
   }) => Effect.Effect<boolean, EffectOutboxError>;
   readonly fail: (input: {
     readonly effectId: string;
@@ -782,7 +797,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           ),
       ),
       retry: Effect.fn("EffectOutbox.retry")(
-        function* ({ effectId, workerId, error, delayMs }) {
+        function* ({ effectId, workerId, error, delayMs, deferred, resumeStart }) {
           const now = yield* DateTime.now;
           const nowIso = DateTime.formatIso(now);
           const availableAt = DateTime.formatIso(
@@ -793,6 +808,8 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             SET
               status = 'pending',
               available_at = ${availableAt},
+              attempt_count = attempt_count - ${deferred ? 1 : 0},
+              ${resumeStart ? sql`effect_type = 'provider-turn.start', payload_json = ${encodeRequest({ type: "provider-turn.start", runId: resumeStart })},` : sql``}
               lease_owner = NULL,
               updated_at = ${nowIso},
               last_error = ${error}

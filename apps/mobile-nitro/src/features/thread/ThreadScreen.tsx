@@ -1,3 +1,21 @@
+import { hasReleaseChanges } from "@t3tools/client-runtime/release-batch";
+import { openWorkspaceSheet } from "./WorkspaceSheet.tsx";
+import { askFromThread } from "../../../../mobile/src/features/threads/workspaceAsk.ts";
+import { projectEnvironment } from "../../state/projects.ts";
+import { randomUUID } from "../../platform/native.ts";
+import { RunningRail } from "./RunningRail.tsx";
+import { openStageSheet } from "./StageSheet.tsx";
+import { stageReview } from "../../../../mobile/src/features/threads/releaseSelection.ts";
+import {
+  runningRailWidth,
+  deferredReviewsAtom,
+  reviewAvailable,
+  reviewDeferred,
+  workspaceBrief,
+  workspaceReview,
+} from "../../../../mobile/src/features/threads/workspaceQueue.ts";
+import { MenuChips, type ChipButton } from "../../ui/MenuChips.tsx";
+import { settleThread } from "../home/threadListActions.ts";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
@@ -61,6 +79,7 @@ import { videoMimeType } from "@t3tools/shared/video";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { msg, part, plural } from "gt-i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
@@ -127,7 +146,6 @@ import {
 } from "../../ui/uikit.ts";
 import { BrowserPreviewScreen, useOpenBrowserPreview } from "../browser/BrowserPreviewScreen.tsx";
 import { LocalPreviewScreen } from "../browser/LocalPreviewScreen.tsx";
-import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat.tsx";
 import { DevicePreviewScreen } from "../devices/DevicePreviewScreen.tsx";
 import { ThreadFilesInspectorPane } from "../files/FilesScreen.tsx";
 import { useThreadWorkspace } from "../files/threadWorkspace.ts";
@@ -140,7 +158,7 @@ import { ThreadTerminalScreen } from "../terminal/ThreadTerminalScreen.tsx";
 import { useThreadTerminalMenu } from "../terminal/useThreadTerminalMenu.ts";
 import { ChildThreadApprovals } from "./ChildThreadApprovals.tsx";
 import { Composer, insertComposerCitation } from "./Composer.tsx";
-import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
+import { useScreenSize, useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
 import { useThreadGitMenu } from "./git/useThreadGitMenu.ts";
 import { useThreadTitleMenu } from "./useThreadTitleMenu.ts";
@@ -411,10 +429,35 @@ function useSyncingMessages(threadRef: ScopedThreadRef, hasDetail: boolean) {
   return checkingIn && shown;
 }
 
+const workspaceKeys = ["brief", "stage", "reply", "settle", "later", "skip", "ask"] as const;
+
+function WorkspaceChips({ groups }: { groups: ChipButton[] }) {
+  const keys = workspaceKeys.filter((key) => groups.some((group) => group.id === key));
+  useHardwareKeyboardCommand(keys, (command) => {
+    const action = groups.find((group) => group.id === command);
+    if (!action) return false;
+    action.onPress();
+    return true;
+  });
+  return <MenuChips groups={groups} inset={false} />;
+}
+
 export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspectorPreviewProps }) {
   const theme = useTheme();
   const insets = useSafeArea("bottom");
-  const contentSides = useThreadContentInsets();
+  const screenSize = useScreenSize();
+  const safeSides = useSafeArea("left", "right");
+  const collapsed = useAtomValue(preferencesAtom, (p) => p.runningCollapsed);
+  const preferredWidth = useAtomValue(preferencesAtom, (p) => p.runningWidth);
+  const railWidth =
+    props?.inspectorPreview !== undefined
+      ? 0
+      : runningRailWidth(
+          screenSize.width - safeSides.left - safeSides.right,
+          collapsed,
+          preferredWidth,
+        );
+  const contentSides = useThreadContentInsets(railWidth);
   const posture = useIOSChromePosture();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const routeParams = useRoute().params as DetailRoutes["Thread"];
@@ -533,6 +576,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     (p) => p.openThreadsAtLastUserMessage,
   );
   // Latched from the first rows: the user message the thread opens at, or null for its end.
+  const [briefJump, setBriefJump] = useState<{
+    run: string | undefined;
+    source: ReturnType<typeof workspaceBrief>["sources"][number];
+  } | null>(null);
+  const briefSource =
+    briefJump && briefJump.run === shell?.latestRun?.runId ? briefJump.source : null;
   const [openAnchorKey, setOpenAnchorKey] = useState<string | null | undefined>();
   const projectId = shell?.projectId ?? thread?.projection.thread.projectId ?? null;
   const project = useAtomValue(projectAtomOrNone(environmentId, projectId));
@@ -741,7 +790,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     );
   };
   const locale = useLocale();
-  const embedWidth = useTimelineEmbedWidth();
+  const embedWidth = useTimelineEmbedWidth(railWidth);
 
   const canContinueElsewhere =
     canMoveThreads &&
@@ -1111,6 +1160,274 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       };
 
   // apps/mobile shows these beside its floating working control; here they are header buttons.
+  const isAsk = useAtomValue(environmentThreadShells.askThreadShellsAtom, (rows) =>
+    rows.some((row) => row.environmentId === environmentId && row.id === threadId),
+  );
+  const canStage = useAtomValue(vcsEnvironment.releaseQueue.permissionAtom(environmentId));
+  const releaseStatusResult = useOptionalAtomValue(
+    editorCwd ? vcsEnvironment.status({ environmentId, input: { cwd: editorCwd } }) : null,
+  );
+  const releaseStatus =
+    releaseStatusResult === null ? null : AsyncResult.getOrElse(releaseStatusResult, () => null);
+  const reviewLock = useRef(false);
+  const deferred = useAtomValue(deferredReviewsAtom);
+  const workspaceActions = (send: (() => Promise<boolean>) | null) => {
+    if (!shell || inspectorPreview !== undefined) return null;
+    const review = () =>
+      workspaceReview({
+        current: shell,
+        saveDisposition: async (later) => {
+          if (!shell.latestRun) return false;
+          const result = await runAtomCommand(appAtomRegistry, threadEnvironment.updateMetadata, {
+            environmentId,
+            input: {
+              threadId: shell.id,
+              resultDisposition: { runId: shell.latestRun.runId, later },
+            },
+          });
+          if (result._tag === "Failure") {
+            const error = squashAtomCommandFailure(result);
+            void showAlert(m(msg("Later")), errorDisplayMessage(error, m) ?? String(error));
+            return false;
+          }
+          return true;
+        },
+        lock: reviewLock,
+        registry: appAtomRegistry,
+        shells: environmentThreadShells.liveNavigationThreadShellsAtom,
+        focused: () => navigation.isFocused(),
+        open: (target) =>
+          navigation.replace("Thread", {
+            environmentId: target.environmentId,
+            threadId: target.id,
+            title: target.title,
+            subtitle: "",
+          }),
+      });
+    const groups: ChipButton[] = [
+      {
+        id: "brief",
+        label: m(msg("Brief")),
+        icon: "info.circle",
+        onPress: () => {
+          const result = workspaceBrief(
+            shell,
+            items,
+            environmentLabel,
+            {
+              goal: m(msg("Goal")),
+              update: m(msg("Latest update")),
+              checks: m(msg("Checks")),
+              error: m(msg("Error")),
+              approval: m(msg("Approval needed")),
+              input: m(msg("Input needed")),
+              command: m(msg("Command")),
+              decision: m(msg("Reply")),
+            },
+            m,
+          );
+
+          openWorkspaceSheet({
+            kind: "brief",
+            title: shell.title,
+            environmentId,
+            ...result,
+            jump: (source) => {
+              if (!navigation.isFocused()) return;
+              if (
+                source.type === "assistant-message" &&
+                source.runId &&
+                !expandedRuns.has(source.runId)
+              ) {
+                let shown = false;
+                for (let i = 0; i < rows.itemCount; i += 1) {
+                  if (rows.getItem(i).key === source.messageId) {
+                    shown = true;
+                    break;
+                  }
+                }
+                if (!shown) foldExpansion.toggle(source.runId, []);
+              }
+              setBriefJump({ source, run: shell.latestRun?.runId });
+            },
+          });
+        },
+      },
+    ];
+    if (canOperate && !isAsk && reviewAvailable(shell)) {
+      if (reviewDeferred(shell, deferred))
+        groups.push({
+          id: "restore",
+          label: m(msg("Back to Ready")),
+          icon: "arrow.uturn.backward",
+          onPress: () => review().undo(),
+        });
+      else {
+        if (canStage && editorCwd && hasReleaseChanges(releaseStatus))
+          groups.push({
+            id: "stage",
+            label: m(msg("Stage & next")),
+            icon: "square.stack",
+            onPress: () =>
+              void review().stage(
+                () =>
+                  stageReview({
+                    thread: shell,
+                    cwd: editorCwd,
+                    focused: () => navigation.isFocused(),
+                    change: (command) =>
+                      runAtomCommand(appAtomRegistry, vcsEnvironment.releaseQueue, command, {
+                        reportFailure: false,
+                      }),
+                    failed: (cause) =>
+                      void showAlert(
+                        m(msg("Stage for release")),
+                        errorDisplayMessage(cause, m) ?? m(msg("Release queue unavailable")),
+                      ),
+                    empty: () => void showAlert(m(msg("Stage for release")), m(msg("No changes"))),
+                    confirm: openStageSheet,
+                  }),
+                () => settleThread(shell),
+              ),
+          });
+        if (send)
+          groups.push({
+            id: "reply",
+            label: m(msg("Reply & next")),
+            icon: "arrow.up",
+            onPress: () => void review().advance(send),
+          });
+        groups.push({
+          id: "settle",
+          label: m(msg("Settle & next")),
+          icon: "checkmark",
+          onPress: () => void review().advance(() => settleThread(shell)),
+        });
+        groups.push(
+          {
+            id: "later",
+            label: m(msg("Later")),
+            icon: "clock",
+            onPress: () => void review().later(),
+          },
+          {
+            id: "skip",
+            label: m(msg("Skip")),
+            icon: "forward",
+            onPress: () => void review().skip(),
+          },
+        );
+      }
+    }
+    if (cwd !== null)
+      groups.push(
+        {
+          id: "files",
+          label: m(msg("Files")),
+          icon: "folder",
+          onPress: () =>
+            canUseInspector
+              ? toggleInspectorMode("files")
+              : navigation.push("ThreadFiles", threadRef),
+        },
+        {
+          id: "git",
+          label: m(msg("Git")),
+          icon: "point.topleft.down.curvedto.point.bottomright.up",
+          onPress: () =>
+            canUseInspector
+              ? toggleInspectorMode("git")
+              : navigation.push("GitOverview", threadRef),
+        },
+      );
+    if (terminalMenuItems.length > 0)
+      groups.push({
+        id: "terminal",
+        label: m(msg("Terminal")),
+        icon: "terminal",
+        onPress: () =>
+          canUseInspectorColumn
+            ? toggleInspectorMode("terminal")
+            : navigation.push("ThreadTerminal", threadRef),
+      });
+    if (browserTabCount)
+      groups.push({
+        id: "browser",
+        label: m(msg("Browser")) + " " + browserTabCount,
+        icon: "globe",
+        onPress: openBrowserPreview,
+      });
+    if (devicePreviewCount)
+      groups.push({
+        id: "device",
+        label: m(msg("Devices")) + " " + devicePreviewCount,
+        icon: "iphone",
+        onPress: openDevicePreview,
+      });
+    if (canOperate)
+      groups.push({
+        id: "ask",
+        label: m(msg("Ask")),
+        icon: "questionmark.circle",
+        onPress: () =>
+          openWorkspaceSheet({
+            kind: "ask",
+            title: m(msg("Ask")) + " · " + (environmentLabel ?? environmentId),
+            environmentId,
+            initial: "",
+            current: isAsk ? threadId : undefined,
+            resume: (target) => {
+              if (navigation.isFocused() && target.id !== threadId)
+                navigation.push("Thread", {
+                  environmentId,
+                  threadId: target.id,
+                  title: target.title,
+                  subtitle: m(msg("Ask")),
+                });
+            },
+            send: (text) =>
+              askFromThread({
+                environmentId,
+                thread: shell,
+                text,
+                uuid: randomUUID,
+                lock: reviewLock,
+                focused: () => navigation.isFocused(),
+                scratch: () =>
+                  runAtomCommand(
+                    appAtomRegistry,
+                    projectEnvironment.openScratch,
+                    { environmentId, input: {} },
+                    { reportFailure: false },
+                  ),
+                launch: (input) =>
+                  runAtomCommand(
+                    appAtomRegistry,
+                    threadEnvironment.startTurn,
+                    { environmentId, input },
+                    { reportFailure: false },
+                  ),
+                failed: (cause) =>
+                  void showAlert(m(msg("Ask")), errorDisplayMessage(cause, m) ?? String(cause)),
+                open: (id, title) => {
+                  navigation.push("Thread", {
+                    environmentId,
+                    threadId: id,
+                    title,
+                    subtitle: m(msg("Ask")),
+                  });
+                },
+              }),
+          }),
+      });
+    groups.push({
+      id: "workflows",
+      label: m(msg("Workflows")),
+      icon: "flowchart",
+      onPress: () => navigation.push("Workflows", undefined),
+    });
+    return <WorkspaceChips groups={groups} />;
+  };
   const headerActions = [
     ...(inspectorPreview?.onBackToAgents === undefined
       ? []
@@ -1303,7 +1620,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       feedCache,
       {
         toolCallVisibility,
-        revealedMessageId: null,
+        revealedMessageId: briefSource?.messageId ?? null,
         windowsHost,
         hasSubagents,
         environmentId,
@@ -1502,6 +1819,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       }
     }
   }, [
+    briefSource,
     activeWorkStartedAt,
     embedWidth,
     environmentId,
@@ -1599,7 +1917,11 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         dataSource={rows}
         renderers={renderers}
         estimatedItemSize={140}
-        {...(openAnchorKey ? { anchorItem: { type: "user-message", key: openAnchorKey } } : {})}
+        {...(briefSource
+          ? { anchorItem: { type: briefSource.type, key: briefSource.messageId } }
+          : openAnchorKey
+            ? { anchorItem: { type: "user-message", key: openAnchorKey } }
+            : {})}
         // UIKit insets top/bottom safe area; KeyboardInset covers the composer up to its top edge.
         contentPadding={{
           left: contentSides.left,
@@ -1610,7 +1932,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         layout={{ flex: 1 }}
       />
     ),
-    [rows, openAnchorKey, contentSides.left, contentSides.right],
+    [rows, briefSource, openAnchorKey, contentSides.left, contentSides.right],
   );
 
   const providerSubagentProvider =
@@ -1726,14 +2048,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           !hasMoreHistory ? (
             <EmptyThreadPlaceholder left={contentSides.left} right={contentSides.right} />
           ) : null}
-          {inspectorPreview === undefined ? (
-            <ThreadBrowserFloat
-              environmentId={environmentId}
-              threadId={threadId}
-              enabled={serverBrowserEnabled}
-              onOpen={openBrowserPreview}
-            />
-          ) : null}
           {isProviderSubagent && shell ? (
             <View
               layout={{
@@ -1793,6 +2107,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             </View>
           ) : (
             <Composer
+              railWidth={railWidth}
+              workspaceActions={workspaceActions}
               threadRef={threadRef}
               bottomInset={insets.bottom}
               workspaceMissing={missingWorkspace !== null}
@@ -1852,6 +2168,20 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             />
           )}
         </KeyboardInset>
+        {railWidth ? (
+          <RunningRail
+            width={railWidth}
+            open={(target) => {
+              if (target.environmentId !== environmentId || target.id !== threadId)
+                navigation.push("Thread", {
+                  environmentId: target.environmentId,
+                  threadId: target.id,
+                  title: target.title,
+                  subtitle: "",
+                });
+            }}
+          />
+        ) : null}
       </TimelineContext.Provider>
     </ThreadInspectorPreviewContext.Provider>
   );

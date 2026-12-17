@@ -272,6 +272,7 @@ export function ThreadRepositorySections(props: ThreadRepositorySectionsProps) {
     changed: structure === null ? [] : threadChangedRepositories(structure.projection),
     pinned,
     threadCwd: props.threadCwd,
+    worktreePath: structure?.projection.thread.worktreePath,
     showAll,
     taskFolder,
     reachesTracked: props.reachesTracked,

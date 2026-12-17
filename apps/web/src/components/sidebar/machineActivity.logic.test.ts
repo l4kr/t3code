@@ -80,7 +80,7 @@ describe("machineSummary", () => {
     });
   });
 
-  it("warns on the strained resource and carries storage stalls on the CPU row", () => {
+  it("does not blame the CPU for storage stalls", () => {
     const gpu = {
       utilizationPercent: 40,
       memoryUsedBytes: 6 * 1024 ** 3,
@@ -96,7 +96,7 @@ describe("machineSummary", () => {
       }),
     ).toEqual({
       cpuPercent: 63,
-      cpuTone: "warning",
+      cpuTone: null,
       memoryUsedBytes: 30 * 1024 ** 3,
       memoryTotalBytes: 32 * 1024 ** 3,
       memoryTone: "error",

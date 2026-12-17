@@ -42,6 +42,21 @@ export function SidebarShelfDock(props: {
   tabs?: ReactNode;
   children: ReactNode;
 }) {
+  if (props.host.hasAttribute("data-workspace-rail")) {
+    return createPortal(
+      <div
+        ref={attachSidebarTree}
+        data-testid="shelf-dock"
+        className="row-start-1 col-start-1 flex max-h-full min-w-0 min-h-0 flex-col self-start overflow-hidden rounded-xl border border-border/60 bg-sidebar p-1"
+      >
+        {props.children}
+        {props.tabs ? (
+          <div className="shrink-0 border-t border-sidebar-border pt-1">{props.tabs}</div>
+        ) : null}
+      </div>,
+      props.host,
+    );
+  }
   return createPortal(
     <ShelfDockCard className="dropdown-glass isolate rounded-2xl" tabs={props.tabs}>
       {props.children}
@@ -51,7 +66,7 @@ export function SidebarShelfDock(props: {
 }
 
 export function SidebarShelfDockButton(props: {
-  host: HTMLElement;
+  host: HTMLElement | null;
   workingCount: number;
   routeThreadKey: string | null;
   tabs?: ReactNode;
@@ -65,7 +80,7 @@ export function SidebarShelfDockButton(props: {
     setOpenedAt(props.routeThreadKey);
     setOpen(false);
   }
-  return createPortal(
+  const content = (
     <Popover open={open} onOpenChange={setOpen}>
       <SharedTooltipTrigger render={<span className="flex shrink-0" />} label={label} side="bottom">
         <PopoverTrigger
@@ -101,9 +116,9 @@ export function SidebarShelfDockButton(props: {
           {props.children}
         </ShelfDockCard>
       </PopoverPopup>
-    </Popover>,
-    props.host,
+    </Popover>
   );
+  return props.host ? createPortal(content, props.host) : content;
 }
 
 export function SidebarShelfDockSection(props: {

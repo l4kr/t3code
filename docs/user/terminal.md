@@ -2,6 +2,14 @@
 
 l4code includes integrated terminals running on the environment's host machine, with persistent scrollback across reconnects.
 
+## Keep a session open
+
+Open **Terminal** from the conversation. Check the host and starting folder before running a command. The shell can change folders after launch. Dismiss the panel to return to your draft. Closing the terminal itself ends the session.
+
+On web and desktop, click a recognized file location such as `README.md:4` to open it in the workspace. Use Cmd-click on macOS or Ctrl-click on Windows and Linux for the external editor.
+
+When another client controls the terminal dimensions, choose **Match terminal size to this window** to take control. This also changes the grid seen by anyone else attached to that session.
+
 ## Choose a shell
 
 Set `T3CODE_TERMINAL_SHELL` in the l4code server's environment to an executable name or full path (no quotes or arguments) to override the platform default shell for new terminals. This does not affect agent commands or project setup/settle scripts.

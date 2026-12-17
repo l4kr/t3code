@@ -10,6 +10,7 @@ import {
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
 import { observeResize } from "../../lib/observeResize";
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useWorkspaceWidth } from "./ShelfDockHost";
 import { useShelfDockStore } from "../../shelfDockStore";
 
 function panelWidthTransitions(element: HTMLElement) {
@@ -69,6 +70,7 @@ export function ChatCanvas({
   detailsCardTopInset?: number;
   hostsShelfDock?: boolean;
 }) {
+  const [workspaceWidth] = useWorkspaceWidth();
   const elementRef = useRef<HTMLDivElement | null>(null);
   const widthProbeRef = useRef<HTMLDivElement | null>(null);
   const htmlPreviewWidthProbeRef = useRef<HTMLDivElement | null>(null);
@@ -165,7 +167,7 @@ export function ChatCanvas({
     threadRef,
     preview,
     detailsCardInlineOpen,
-    reserveDetailsLane: shelfDockHeight > 0,
+    reserveDetailsLane: hostsShelfDock,
   });
   const context = {
     container: model.container,
@@ -221,6 +223,15 @@ export function ChatCanvas({
         />
         <div
           ref={detailsCardWidthProbeRef}
+          style={
+            hostsShelfDock
+              ? {
+                  width: workspaceWidth
+                    ? `clamp(17rem, ${workspaceWidth}px, 32vw)`
+                    : "clamp(17.5rem, 22vw, 36rem)",
+                }
+              : undefined
+          }
           aria-hidden
           className="pointer-events-none invisible absolute h-0 w-(--thread-details-panel-width)"
         />

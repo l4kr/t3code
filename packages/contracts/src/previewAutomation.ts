@@ -161,7 +161,7 @@ export const PreviewAutomationOpenInput = Schema.Struct({
   }),
   open: Schema.optional(
     Schema.Boolean.annotate({
-      description: "Show the preview to the user. Default true. False for background only.",
+      description: "List in Browser. Default true. False for background only.",
     }),
   ),
   show: Schema.optional(

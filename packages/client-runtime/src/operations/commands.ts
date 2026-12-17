@@ -157,6 +157,7 @@ export interface VisitThreadInput extends ThreadCommandInput {
 export type MarkThreadUnreadInput = ThreadCommandInput;
 
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
+  readonly resultDisposition?: { readonly runId: RunId; readonly later: boolean };
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecoveryUpdate | null;
   readonly title?: string;
   readonly modelSelection?: ModelSelection;
@@ -798,10 +799,14 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
       input.worktreePath !== undefined ||
       input.regenerateTitle !== undefined ||
       input.linkedPullRequest !== undefined ||
+      input.resultDisposition !== undefined ||
       input.limitRecovery !== undefined
     ) {
       result = yield* dispatch({
         type: "thread.metadata.update",
+        ...(input.resultDisposition === undefined
+          ? {}
+          : { resultDisposition: input.resultDisposition }),
         ...(input.limitRecovery === undefined ? {} : { limitRecovery: input.limitRecovery }),
         commandId,
         threadId: input.threadId,
@@ -1020,6 +1025,31 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     },
     resend,
     maxResends,
+  );
+});
+
+export const steerWorker = Effect.fn("EnvironmentCommands.steerWorker")(function* (
+  input: ThreadCommandInput & {
+    readonly runId: RunId;
+    readonly text: string;
+    readonly creationSource?: "web" | "mobile";
+  },
+) {
+  const commandId = yield* allocateCommandId(input);
+  return yield* dispatchMessage(
+    {
+      type: "message.dispatch",
+      commandId,
+      threadId: input.threadId,
+      messageId: MessageId.make(commandId),
+      text: input.text.trim(),
+      attachments: [],
+      dispatchMode: { type: "steer_active", targetRunId: input.runId },
+      createdBy: "user",
+      creationSource: input.creationSource ?? "web",
+      deliveryIntent: "steer_only",
+    },
+    false,
   );
 });
 

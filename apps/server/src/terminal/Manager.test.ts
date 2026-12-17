@@ -781,8 +781,6 @@ it.layer(
     }),
   );
 
-  // Which client owns the shared PTY size is left open by the issue, so this only asserts
-  // that every attached renderer is told the grid the PTY actually has.
   it.effect("tells every attached stream the shared PTY size when attaches disagree", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager();
@@ -824,7 +822,7 @@ it.layer(
     }),
   );
 
-  it.effect("gives the PTY back to the remaining viewer when the narrowest one detaches", () =>
+  it.effect("keeps the first viewer in control until transfer or detach", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager();
       const restored = yield* Deferred.make<void>();
@@ -849,6 +847,21 @@ it.layer(
       yield* manager.resize(
         { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID, cols: 80, rows: 12 },
         "narrow",
+      );
+      expect(process.resizeCalls).toEqual([]);
+      yield* manager.resize(
+        {
+          threadId: "thread-1",
+          terminalId: DEFAULT_TERMINAL_ID,
+          cols: 80,
+          rows: 12,
+          takeControl: true,
+        },
+        "narrow",
+      );
+      yield* manager.resize(
+        { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID, cols: 130, rows: 15 },
+        "wide",
       );
       // A resize from a client with no attached stream cannot override attached viewers.
       yield* manager.resize({

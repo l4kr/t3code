@@ -1,10 +1,17 @@
+import { reservedHost } from "../../testkit/MachineQueue.ts";
+import * as MachineQueue from "../activity/MachineQueue.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a sync probe decides which real-shell suites run.
 import * as NodeChildProcess from "node:child_process";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
-import { ProjectId, type TerminalEvent, type TerminalSessionSnapshot } from "@t3tools/contracts";
+import {
+  MachineActivityError,
+  ProjectId,
+  type TerminalEvent,
+  type TerminalSessionSnapshot,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
@@ -99,6 +106,9 @@ class FakePtyProcess implements PtyAdapter.PtyProcess {
 
 const makeHarness = Effect.fn(function* (options: {
   readonly canWriteCommand?: Effect.Effect<boolean>;
+  readonly onReservationWait?: ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput["onReservationWait"];
+  readonly onReservationDeferred?: ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput["onReservationDeferred"];
+  readonly trigger?: "setup" | "settle";
   readonly command?: string;
   readonly opening?: Deferred.Deferred<void>;
   readonly previousSessionHistory?: string;
@@ -288,6 +298,11 @@ const makeHarness = Effect.fn(function* (options: {
   const start = runner.runForThread({
     threadId,
     worktreePath,
+    ...(options.trigger ? { trigger: options.trigger } : {}),
+    ...(options.onReservationDeferred
+      ? { onReservationDeferred: options.onReservationDeferred }
+      : {}),
+    ...(options.onReservationWait ? { onReservationWait: options.onReservationWait } : {}),
     ...(options.canWriteCommand ? { canWriteCommand: options.canWriteCommand } : {}),
     observeCompletion: { onOutputLine: (line) => Queue.offer(outputLines, line) },
     project: {
@@ -299,7 +314,8 @@ const makeHarness = Effect.fn(function* (options: {
           name: "Setup",
           command: options.command ?? "vp i",
           icon: "configure",
-          runOnWorktreeCreate: true,
+          runOnWorktreeCreate: options.trigger !== "settle",
+          runOnSettle: options.trigger === "settle",
         },
       ],
     },
@@ -359,6 +375,9 @@ const makeHarness = Effect.fn(function* (options: {
 const setup = Effect.fn(function* (
   options: {
     readonly canWriteCommand?: Effect.Effect<boolean>;
+    readonly onReservationWait?: ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput["onReservationWait"];
+    readonly onReservationDeferred?: ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput["onReservationDeferred"];
+    readonly trigger?: "setup" | "settle";
     readonly command?: string;
     readonly previousSessionHistory?: string;
     readonly shell?: string;
@@ -439,6 +458,184 @@ describe("ProjectSetupScriptRunner", () => {
       expect(submitted).toContain("skillshare sync -p");
       expect(submitted.startsWith("\x1b[200~")).toBe(true);
     }),
+  );
+
+  it.effect(
+    "leaves a reserved setup shell alone and rechecks the reservation before writing a command",
+    () =>
+      Effect.gen(function* () {
+        const { queue, release } = yield* reservedHost;
+        const unavailable = yield* makeHarness({}).pipe(
+          Effect.provideService(MachineQueue.MachineQueue, {
+            ...queue,
+            blocked: () => Effect.fail(new MachineActivityError({ reason: "unavailable" })),
+          }),
+        );
+        expect((yield* unavailable.start.pipe(Effect.flip)).message).toContain("unknown");
+        expect(unavailable.openedSessions).toHaveLength(0);
+        const harness = yield* makeHarness({}).pipe(
+          Effect.provideService(MachineQueue.MachineQueue, queue),
+        );
+        const failure = yield* harness.start.pipe(Effect.flip);
+        expect(failure.message).toContain("reservation");
+        expect(harness.openedSessions).toHaveLength(0);
+        yield* release;
+        const result = yield* harness.start;
+        if (result.status !== "started" || !result.commandWritten)
+          return yield* Effect.die("Missing setup");
+        yield* queue.configureReservation({ action: "reserve", scope: "machine", minutes: 60 });
+        yield* harness.emitOutput("% \x1b[?2004h");
+        expect(yield* result.commandWritten).toBe(false);
+        expect(yield* Queue.size(harness.writes)).toBe(0);
+      }),
+  );
+
+  it.effect(
+    "defers a managed setup across unknown admission and a second hold at shell readiness, then writes exactly once",
+    () =>
+      Effect.gen(function* () {
+        const { queue, release } = yield* reservedHost;
+        let offline = true;
+        const changes: string[] = [];
+        const harness = yield* makeHarness({
+          onReservationWait: (state) =>
+            Effect.sync(() => {
+              changes.push(state ?? "ready");
+            }),
+        }).pipe(
+          Effect.provideService(MachineQueue.MachineQueue, {
+            ...queue,
+            blocked: (id) =>
+              Effect.suspend(() =>
+                offline
+                  ? Effect.fail(new MachineActivityError({ reason: "lost connection" }))
+                  : queue.blocked(id),
+              ),
+          }),
+        );
+        const start = yield* harness.start.pipe(Effect.forkChild);
+        yield* TestClock.adjust("12 seconds");
+        expect(changes).toEqual(["unknown"]);
+        expect(harness.openedSessions).toHaveLength(0);
+        offline = false;
+        yield* TestClock.adjust("12 seconds");
+        expect(changes).toEqual(["unknown", "waiting"]);
+        expect((yield* queue.snapshot).waitingRuns).toEqual([threadId]);
+        yield* release;
+        yield* TestClock.adjust("6 seconds");
+        const result = yield* Fiber.join(start);
+        if (result.status !== "started" || !result.commandWritten)
+          return yield* Effect.die("Missing setup");
+        const hold = yield* queue.configureReservation({
+          action: "reserve",
+          scope: "machine",
+          minutes: 60,
+        });
+        yield* harness.emitOutput("% \x1b[?2004h");
+        yield* TestClock.adjust("1 minute");
+        expect(yield* Queue.size(harness.writes)).toBe(0);
+        expect(changes).toEqual(["unknown", "waiting", "ready", "waiting"]);
+        yield* queue.configureReservation({ action: "end", id: hold!.id });
+        yield* TestClock.adjust("12 seconds");
+        expect(yield* result.commandWritten).toBe(true);
+        expect(yield* result.commandWritten).toBe(true);
+        expect(yield* Queue.size(harness.writes)).toBe(1);
+        expect(harness.openedSessions).toHaveLength(1);
+        expect(changes).toEqual(["unknown", "waiting", "ready", "waiting", "ready"]);
+        expect((yield* queue.snapshot).waitingRuns ?? []).toEqual([]);
+        const command = yield* Queue.take(harness.writes);
+        const sentinel = command.match(/__T3_SETUP_DONE___[a-f0-9]+:/)?.[0];
+        expect(sentinel).toBeDefined();
+        yield* harness.emitOutput("\x1b[?2004lBuilding...\r\n");
+        yield* queue.configureReservation({ action: "reserve", scope: "machine", minutes: 60 });
+        yield* TestClock.adjust("12 minutes");
+        expect(harness.processes[0]?.killed).toBe(false);
+        expect(yield* Queue.size(harness.writes)).toBe(0);
+        expect((yield* queue.snapshot).waitingRuns ?? []).toEqual([]);
+        yield* harness.emitOutput(`${sentinel}0\r\n% \x1b[?2004h`);
+        yield* harness.emitExit(0);
+        expect(yield* result.completion!).toMatchObject({ exitCode: 0 });
+      }),
+  );
+
+  it.effect(
+    "cancels a held setup before opening and respects a permission revoked while a shell is waiting",
+    () =>
+      Effect.gen(function* () {
+        const { queue, release } = yield* reservedHost;
+        let live = true;
+        const harness = yield* makeHarness({
+          canWriteCommand: Effect.sync(() => live),
+          onReservationWait: () => Effect.void,
+        }).pipe(Effect.provideService(MachineQueue.MachineQueue, queue));
+        const start = yield* harness.start.pipe(Effect.forkChild);
+        yield* TestClock.adjust("12 seconds");
+        yield* Fiber.interrupt(start);
+        expect((yield* queue.snapshot).waitingRuns ?? []).toEqual([]);
+        yield* release;
+        yield* TestClock.adjust("12 seconds");
+        expect(harness.openedSessions).toHaveLength(0);
+        const result = yield* harness.start;
+        if (result.status !== "started" || !result.commandWritten)
+          return yield* Effect.die("Missing setup");
+        const hold = yield* queue.configureReservation({
+          action: "reserve",
+          scope: "machine",
+          minutes: 60,
+        });
+        yield* harness.emitOutput("% \x1b[?2004h");
+        yield* TestClock.adjust("12 seconds");
+        live = false;
+        yield* queue.configureReservation({ action: "end", id: hold!.id });
+        yield* TestClock.adjust("12 seconds");
+        expect(yield* result.commandWritten).toBe(false);
+        expect(yield* Queue.size(harness.writes)).toBe(0);
+      }),
+  );
+
+  it.effect(
+    "defers a held settle before claiming its ticket and never resends after the shell disconnects",
+    () =>
+      Effect.gen(function* () {
+        const { queue, release } = yield* reservedHost;
+        yield* release;
+        let claims = 0;
+        const events: string[] = [];
+        const harness = yield* makeHarness({
+          trigger: "settle",
+          canWriteCommand: Effect.sync(() => ++claims === 1),
+          onReservationDeferred: (state) =>
+            Effect.sync(() => {
+              events.push(state);
+            }),
+        }).pipe(Effect.provideService(MachineQueue.MachineQueue, queue));
+        const first = yield* harness.start;
+        if (first.status !== "started" || !first.commandWritten || !first.completion)
+          return yield* Effect.die("Missing settle");
+        const hold = yield* queue.configureReservation({
+          action: "reserve",
+          scope: "machine",
+          minutes: 60,
+        });
+        yield* harness.emitOutput("% \x1b[?2004h");
+        expect(yield* first.commandWritten).toBe(false);
+        expect(yield* first.completion).toMatchObject({ skipped: true });
+        expect(claims).toBe(0);
+        expect(events).toEqual(["waiting"]);
+        expect(yield* Queue.size(harness.writes)).toBe(0);
+        yield* queue.configureReservation({ action: "end", id: hold!.id });
+        const second = yield* harness.start;
+        if (second.status !== "started" || !second.commandWritten || !second.completion)
+          return yield* Effect.die("Missing retry");
+        yield* harness.emitOutput("% \x1b[?2004h");
+        expect(yield* second.commandWritten).toBe(true);
+        yield* harness.emitExit(1);
+        expect(yield* second.completion).toMatchObject({ exitCode: null });
+        yield* TestClock.adjust("1 minute");
+        expect(events).toEqual(["waiting"]);
+        expect(claims).toBe(1);
+        expect(yield* Queue.size(harness.writes)).toBe(1);
+      }),
   );
 
   it.effect("skips the setup command if permission changes while the shell starts", () =>

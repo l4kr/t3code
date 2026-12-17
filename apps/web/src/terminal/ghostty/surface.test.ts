@@ -280,6 +280,20 @@ describe("GhosttyTerminalSurface visibility", () => {
     vi.restoreAllMocks();
   });
 
+  it("only exposes a writable terminal once its first key can reach the shell", async () => {
+    vi.stubGlobal("navigator", { platform: "Linux x86_64" });
+    const harness = createHarness();
+    const loading = harness.create({ beforeKey: () => true });
+    const initial = harness.mount.children[1];
+    const initiallyReadOnly = initial && "readOnly" in initial && initial.readOnly;
+    const surface = await loading;
+    expect(initial).toBe(surface.input);
+    expect(initiallyReadOnly).toBe(true);
+    expect(surface.input.readOnly).toBe(false);
+    key(surface, "e", "KeyE");
+    expect(harness.onData).toHaveBeenCalledWith("e");
+  });
+
   it("preserves shell Ctrl+A and ordinary application navigation", async () => {
     vi.stubGlobal("navigator", { platform: "Linux x86_64" });
     const harness = createHarness();

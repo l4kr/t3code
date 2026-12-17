@@ -69,6 +69,7 @@ export const FILE_LINK_REVEAL_UNSAFE_CSS = `
 `;
 
 export function FileSurfaceAction(props: {
+  readonly onBeforeToggle?: () => void;
   readonly label: string;
   readonly pressed?: boolean;
   readonly disabled?: boolean;
@@ -101,6 +102,10 @@ export function FileSurfaceAction(props: {
             className="shrink-0"
             pressed={pressed}
             disabled={props.disabled ?? false}
+            onPointerDown={props.onBeforeToggle}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") props.onBeforeToggle?.();
+            }}
             onPressedChange={props.onPress}
             aria-label={props.label}
             variant="ghost"

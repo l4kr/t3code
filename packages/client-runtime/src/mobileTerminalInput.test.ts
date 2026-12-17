@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { TERMINAL_WRITE_MAX_LENGTH, type TerminalWriteInput } from "@t3tools/contracts";
 import {
+  resolveMobileTerminalFont,
   createTerminalPasteSession,
   encodeTerminalPaste,
   resolveModifiedTerminalInput,
@@ -134,4 +135,21 @@ describe("terminal paste session", () => {
       ]);
     },
   );
+});
+
+it("uses bundled mobile fonts in CSS fallback order without sending missing desktop families to the native renderer", () => {
+  expect(
+    resolveMobileTerminalFont(
+      { family: "FiraMonoNFM, 'MesloLGS NF', Menlo", bold: false },
+      "ios",
+      "ui-monospace",
+    ),
+  ).toBe("MesloLGS-NF-Regular");
+  expect(
+    resolveMobileTerminalFont({ family: "Menlo, Monaco", bold: true }, "ios", "ui-monospace"),
+  ).toBe("Menlo-Bold");
+  expect(
+    resolveMobileTerminalFont({ family: "Menlo, Monaco", bold: true }, "android", "monospace"),
+  ).toBe("monospace");
+  expect(resolveMobileTerminalFont(null, "ios", "MesloLGS-NF-Regular")).toBe("MesloLGS-NF-Regular");
 });

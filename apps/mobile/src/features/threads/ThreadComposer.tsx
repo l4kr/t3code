@@ -1,3 +1,4 @@
+import { WorkspaceActions, type WorkspaceTools } from "./WorkspaceActions";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
@@ -154,6 +155,7 @@ export interface ThreadComposerProps {
   readonly promptSuggestion?: string | null;
   readonly contentMaxWidth?: number;
   readonly draftControls?: ReactNode;
+  readonly workspaceTools?: (WorkspaceTools & { machine: string | null }) | undefined;
   readonly bottomInset?: number;
   readonly connectionState: RemoteClientConnectionState;
   readonly selectedThread: EnvironmentThreadShell;
@@ -703,6 +705,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         },
       });
     }
+    return true;
   };
 
   const nativeImageSubmit = useSubmitAfterNativeImages({
@@ -894,6 +897,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         className="relative w-full self-center"
         style={{ maxWidth: props.contentMaxWidth }}
       >
+        {props.workspaceTools ? (
+          <WorkspaceActions
+            {...props.workspaceTools}
+            thread={props.selectedThread}
+            canOperate={props.canOperateThread}
+            send={
+              canSend && !isRecordingDictation && !props.queuedEdit
+                ? async () => (await handleSend()) === true
+                : null
+            }
+          />
+        ) : null}
         {props.draftControls}
         {showsCommandMenu && composerMenu.trigger ? (
           <ComposerPopoverAnchor>

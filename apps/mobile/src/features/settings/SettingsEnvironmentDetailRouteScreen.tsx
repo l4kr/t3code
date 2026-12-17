@@ -1,4 +1,12 @@
+import { InstructionSettings } from "./InstructionSettings";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  machineReadout,
+  reservationActions,
+  reservationQueue,
+} from "@t3tools/client-runtime/state/machineActivity";
+import { machineActivityEnvironment } from "../../state/machineActivity";
+import { useEnvironmentQuery } from "../../state/query";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -284,6 +292,10 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 <SettingsSection>
                   <StorageEnvironmentRow environmentId={environmentId} />
                 </SettingsSection>
+                {connected && canRead ? <ReservationSection environmentId={environmentId} /> : null}
+                {connected && canRead ? (
+                  <InstructionSettings environmentId={environmentId} />
+                ) : null}
                 <SettingsSection title="l4code">
                   <View className="gap-1 p-4">
                     <Text className="text-base text-foreground">
@@ -469,5 +481,69 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
         )}
       </ScreenScrollView>
     </SettingsScreen>
+  );
+}
+
+function ReservationSection({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const m = useMessages();
+  const query = useEnvironmentQuery(
+    machineActivityEnvironment.snapshot({ environmentId, input: {} }),
+  );
+  const queue = reservationQueue(query.data);
+  const allowed = useAtomValue(
+    machineActivityEnvironment.configureQueue.permissionAtom(environmentId),
+  );
+  const change = useAtomCommand(machineActivityEnvironment.configureQueue);
+  const [saving, setSaving] = useState(false);
+  if (!allowed || !queue) return null;
+  if (queue === "unknown")
+    return (
+      <SettingsSection title={[gt`Machine queue`, gt`Unknown`].join(" · ")}>
+        <SettingsActionRow
+          icon="arrow.clockwise"
+          label={gt`Retry`}
+          onPress={() => query.refresh()}
+        />
+      </SettingsSection>
+    );
+  const hold = queue.reservation;
+  const title =
+    "unreadableReservation" in queue
+      ? [gt`Machine queue`, gt`Unknown`].join(" · ")
+      : hold
+        ? [
+            hold.title || gt`Personal use`,
+            hold.scope === "machine" ? gt`Machine` : gt`Simulators`,
+            hold.untilRunEnds
+              ? gt`Until this run ends`
+              : new Date(hold.expiresAt).toLocaleTimeString(),
+          ].join(" · ")
+        : gt`Machine queue`;
+  return (
+    <SettingsSection
+      title={title}
+      footer={gt`Applies to new managed work. Existing jobs and external shells can still run.`}
+    >
+      {query.data ? (
+        <Text className="px-4 py-2 text-sm text-foreground-secondary">
+          {machineReadout(query.data, m)}
+        </Text>
+      ) : null}
+      {reservationActions(queue).map(({ title: actionTitle, input }) => (
+        <SettingsActionRow
+          key={actionTitle}
+          label={m(actionTitle)}
+          disabled={saving}
+          onPress={() => {
+            setSaving(true);
+            void change({ environmentId, input: { reservation: input } }).finally(() => {
+              query.refresh();
+              setSaving(false);
+            });
+          }}
+        />
+      ))}
+    </SettingsSection>
   );
 }

@@ -26,3 +26,19 @@ export function derivePendingUserInputMaxHeight(input: {
     Math.max(PENDING_USER_INPUT_MIN_HEIGHT, availableHeight),
   );
 }
+
+export function presentPendingQuestion(
+  threadKey: string,
+  requestId: string | null,
+  toggle: {
+    readonly threadKey: string;
+    readonly requestId: string;
+    readonly collapsed: boolean;
+  } | null,
+  android: boolean,
+) {
+  const toggled = toggle?.threadKey === threadKey && toggle.requestId === requestId;
+  const motion = !toggled ? "fresh" : toggle.collapsed ? "collapsed" : "expanded";
+  const expanded = requestId !== null && motion !== "collapsed";
+  return { motion, expanded, inFlow: android && expanded } as const;
+}

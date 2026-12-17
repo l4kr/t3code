@@ -35,14 +35,43 @@ class T3KeyboardCommandsView(
   }
 
   private fun commandFor(event: KeyEvent): String? {
-    if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 || !event.isCtrlPressed) {
+    if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 || event.isAltPressed) {
       return null
     }
-    return when {
-      event.keyCode == KeyEvent.KEYCODE_C && event.isShiftPressed && !event.isAltPressed ->
-        "copyThreadReference"
-      event.keyCode == KeyEvent.KEYCODE_H && event.isShiftPressed && !event.isAltPressed ->
-        "cycleHost"
+    if (!event.isCtrlPressed && !event.isMetaPressed) {
+      return when (event.keyCode) {
+        KeyEvent.KEYCODE_DPAD_DOWN -> "paletteNext"
+        KeyEvent.KEYCODE_DPAD_UP -> "palettePrevious"
+        KeyEvent.KEYCODE_ESCAPE -> "paletteDismiss"
+        else -> null
+      }
+    }
+    if (event.isShiftPressed) {
+      return when (event.keyCode) {
+        KeyEvent.KEYCODE_C -> "copyThreadReference"
+        KeyEvent.KEYCODE_B -> "brief"
+        KeyEvent.KEYCODE_G -> "stage"
+        KeyEvent.KEYCODE_ENTER -> "reply"
+        KeyEvent.KEYCODE_D -> "settle"
+        KeyEvent.KEYCODE_L -> "later"
+        KeyEvent.KEYCODE_J -> "skip"
+        KeyEvent.KEYCODE_K -> "ask"
+        KeyEvent.KEYCODE_H -> "cycleHost"
+        KeyEvent.KEYCODE_F -> "files"
+        KeyEvent.KEYCODE_T -> "terminal"
+        KeyEvent.KEYCODE_R -> "review"
+        KeyEvent.KEYCODE_A -> "agents"
+        else -> null
+      }
+    }
+    return when (event.keyCode) {
+      KeyEvent.KEYCODE_K -> "commandPalette"
+      KeyEvent.KEYCODE_N -> "newTask"
+      KeyEvent.KEYCODE_F -> "focusSearch"
+      KeyEvent.KEYCODE_LEFT_BRACKET -> "back"
+      KeyEvent.KEYCODE_BACKSLASH -> "toggleSidebar"
+      in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 ->
+        "thread.jump.${event.keyCode - KeyEvent.KEYCODE_1 + 1}"
       else -> null
     }
   }

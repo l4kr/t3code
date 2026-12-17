@@ -1,5 +1,6 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
+  AuthFilesystemReadScope,
   AuthSourceControlWriteScope,
   EnvironmentId,
   ProjectId,
@@ -125,7 +126,7 @@ vi.mock(import("~/state/session"), async (importOriginal) => {
   const session = Atom.make(
     AsyncResult.success({
       authenticated: true,
-      scopes: [AuthSourceControlWriteScope],
+      scopes: [AuthSourceControlWriteScope, AuthFilesystemReadScope],
       auth: {
         policy: "remote-reachable",
         bootstrapMethods: ["one-time-token"],
@@ -136,6 +137,8 @@ vi.mock(import("~/state/session"), async (importOriginal) => {
   );
   return {
     ...actual,
+    useEnvironmentScope: (_id, scope) =>
+      scope === AuthFilesystemReadScope || scope === AuthSourceControlWriteScope,
     environmentSession: {
       ...actual.environmentSession,
       sessionStateAtom: (() => session) as never,
@@ -197,6 +200,36 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
   };
 });
 
+const pinnedRead = vi.hoisted(() => vi.fn());
+vi.mock(import("~/state/filesystem"), async (importOriginal) => {
+  const actual = await importOriginal();
+  const tree = Atom.make(
+    AsyncResult.success({
+      baseline: "abcdef",
+      truncated: false,
+      content: "",
+      entries: [{ name: "README.md", directory: false }],
+    }),
+  );
+  const file = Atom.make(
+    AsyncResult.success({
+      baseline: "abcdef",
+      truncated: false,
+      content: "# Original API\n\n[Guide](docs/Guide%20Index.md) [Other](../outside.md)",
+    }),
+  );
+  return {
+    ...actual,
+    filesystemEnvironment: {
+      ...actual.filesystemEnvironment,
+      readThreadRepository: ((params: { input: { path?: string } }) => {
+        pinnedRead(params);
+        return params.input.path ? file : tree;
+      }) as never,
+    },
+  };
+});
+
 import { act, fakeTimers, render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { updateClientSettings } from "../../hooks/useSettings";
@@ -206,6 +239,7 @@ import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
 import { PINNED_SKILLS_STORAGE_KEY } from "@t3tools/client-runtime/pinnedSkills";
 import { RESET_THREAD_DETAILS_ITEMS } from "./threadDetailsItems";
+import { ThreadAttachments } from "./ThreadAttachments";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
 
 const threadRef: ScopedThreadRef = {
@@ -700,4 +734,48 @@ it("lists a linked issue when the project root is not a repository", async () =>
   await expect
     .element(page.getByRole("link", { name: "Issue PROJ-7: Linked from a plain folder" }))
     .toBeInTheDocument();
+});
+
+it("browses an attached baseline by thread and revision without opening the working copy", async () => {
+  using _fixture = setup({ workspaceRoot: "/repo", folder: "/work" });
+  pinnedRead.mockClear();
+  const props = {
+    threadRef,
+    projectId: ProjectId.make("project"),
+    worktreePath: "/work",
+    showActions: false,
+    runScript: () => {},
+    refresh: () => {},
+    attachments: [
+      {
+        attachmentId: "pin",
+        projectId: ProjectId.make("api"),
+        name: "API",
+        repositoryPath: "/api",
+        threadWorktreePath: "/work",
+        worktreePath: null,
+        branch: null,
+        reason: "Read spec",
+        baseline: "abcdef",
+        attachedBy: "user" as const,
+      },
+    ],
+  };
+  await using screen = await render(<ThreadAttachments {...props} canBrowseRevisions={false} />);
+  await userEvent.click(screen.getByText("API"));
+  expect(screen.getByText("Files").query()).toBeNull();
+  await screen.rerender(<ThreadAttachments {...props} canBrowseRevisions />);
+  await userEvent.click(screen.getByText("Files"));
+  await userEvent.click(page.getByText("README.md"));
+  await expect.element(page.getByRole("heading", { name: "Original API" })).toBeVisible();
+  expect(pinnedRead).toHaveBeenLastCalledWith({
+    environmentId: threadRef.environmentId,
+    input: { threadId: threadRef.threadId, attachmentId: "pin", path: "README.md" },
+  });
+  await userEvent.click(page.getByRole("link", { name: "Guide" }));
+  await expect.poll(() => pinnedRead.mock.lastCall?.[0]?.input.path).toBe("docs/Guide Index.md");
+  expect(pinnedRead.mock.lastCall?.[0].input.attachmentId).toBe("pin");
+  await userEvent.click(page.getByRole("button", { name: "Parent folder" }));
+  await userEvent.click(page.getByRole("button", { name: "Parent folder" }));
+  await expect.element(page.getByText("README.md")).toBeVisible();
 });

@@ -5,7 +5,11 @@ import {
   ProjectReadFileError,
   type ProjectReadFileResult,
 } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { RegistryContext } from "@effect/atom-react";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { projectEnvironment } from "~/state/projects";
+import { useProjectFileQuery } from "./projectFilesQueryState";
 import { StrictMode, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, userEvent } from "vite-plus/test/browser";
@@ -163,7 +167,7 @@ vi.mock(import("../DiffWorkerPoolProvider"), () => ({
 }));
 vi.mock(import("./projectFilesQueryState"), async (original) => ({
   ...(await original()),
-  useProjectFileQuery: () => ({
+  useProjectFileQuery: vi.fn(() => ({
     data: state.file,
     error: null,
     isPending: false,
@@ -171,7 +175,7 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
     isNotFile: false,
     isFile: true,
     refresh: state.fileRefresh,
-  }),
+  })),
   getOptimisticProjectFileQueryData: () => state.optimistic,
   getUnsavedProjectFileQueryData: () => null,
   setProjectFileQueryData: (
@@ -241,7 +245,7 @@ function filePreview(
 ) {
   return (
     <FilePreviewPanel
-      environmentId={environmentId}
+      environmentId={thread.environmentId}
       cwd="/workspace"
       projectName="Project"
       relativePath={relativePath}
@@ -538,7 +542,6 @@ describe("source file scroll", () => {
       expectedIncludedLine,
     }) => {
       using _settings = setup();
-      localStorage.setItem("t3code.renderMarkdown", "false");
       const style = document.createElement("style");
       style.textContent = appCss;
       document.head.append(style);
@@ -561,6 +564,7 @@ describe("source file scroll", () => {
         </div>,
       );
 
+      await screen.getByRole("button", { name: "Show markdown source" }).click();
       const shadowRoot = () => screen.container.querySelector("diffs-container")?.shadowRoot;
       const rows = () => shadowRoot()?.querySelectorAll<HTMLElement>("[data-line]") ?? [];
       await vi.waitFor(() =>
@@ -872,6 +876,47 @@ describe("rendered Markdown keyboard scrolling", () => {
     return list!;
   };
 
+  it("opens source at the passage being read and restores the reading position", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["markdown"] });
+    await using screen = await render(
+      <div style={{ width: 650, height: 500, display: "flex", flexDirection: "column" }}>
+        {markdownPreview(false, longMarkdown, "position.md")}
+      </div>,
+    );
+    const heading = await vi.waitFor(() => {
+      const element = Array.from(document.querySelectorAll("h2")).find(
+        (item) => item.textContent === "Section 45",
+      );
+      expect(element).toBeTruthy();
+      return element!;
+    });
+    heading.scrollIntoView({ block: "start" });
+    await vi.waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(200));
+    const range = document.createRange();
+    range.selectNodeContents(heading);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    expect(document.getSelection()?.toString()).toBe("Section 45");
+    const top = scroller().scrollTop;
+    await screen.getByRole("button", { name: "Show markdown source" }).click();
+    await vi.waitFor(() => {
+      const line = document
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelector('[data-line="177"]');
+      expect(line).toBeTruthy();
+      const bounds = screen.container
+        .querySelector(".file-preview-virtualizer")!
+        .getBoundingClientRect();
+      expect(line!.getBoundingClientRect().top).toBeGreaterThanOrEqual(bounds.top);
+      expect(line!.getBoundingClientRect().bottom).toBeLessThanOrEqual(bounds.bottom);
+    });
+    await screen.getByRole("button", { name: "Show rendered markdown" }).click();
+    await vi.waitFor(() => expect(Math.abs(scroller().scrollTop - top)).toBeLessThan(12));
+    await vi.waitFor(() => expect(document.getSelection()?.toString()).toBe("Section 45"));
+  });
+
   it("scrolls with PageDown after clicking the rendered text", async () => {
     using _settings = setup();
     using _style = withAppCss();
@@ -1138,4 +1183,158 @@ describe("source file highlight quoting", () => {
       expect(document.querySelector("[data-file-selection-toolbar]")).toBeNull(),
     );
   });
+});
+
+it("opens a linked plan rendered and keeps the source view local to that document", async () => {
+  using _fixture = setup();
+  localStorage.removeItem("t3code.renderMarkdown");
+  await using screen = await render(markdownPreview(false, "# Release plan\n", "plan.md"));
+  await expect.element(screen.getByRole("heading", { name: "Release plan" })).toBeVisible();
+  await screen.getByRole("button", { name: "Show markdown source" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Show rendered markdown" }))
+    .toBeVisible();
+  await screen.rerender(markdownPreview(false, "# Next steps\n", "next.md"));
+  await expect.element(screen.getByRole("heading", { name: "Next steps" })).toBeVisible();
+});
+
+it("keeps the active host and unsaved draft through delayed same-path reads and reconnects", async () => {
+  using _fixture = setup();
+  const actual = await vi.importActual<typeof import("./projectFilesQueryState")>(
+    "./projectFilesQueryState",
+  );
+  const path = "network-notes.md";
+  const first = EnvironmentId.make("slow-host");
+  const second = EnvironmentId.make("selected-host");
+  const read = () =>
+    Atom.make<AsyncResult.AsyncResult<ProjectReadFileResult>>(AsyncResult.initial(true)).pipe(
+      Atom.keepAlive,
+    );
+  const a = read();
+  const b = read();
+  const response = (contents: string) =>
+    AsyncResult.success({
+      relativePath: path,
+      contents,
+      byteLength: contents.length,
+      truncated: false,
+    });
+  using _read = vi
+    .spyOn(projectEnvironment, "readFile")
+    .mockImplementation(({ environmentId }) => (environmentId === first ? a : b));
+  const selected = (environmentId: EnvironmentId) => (
+    <RegistryContext.Provider value={appAtomRegistry}>
+      {filePreview(path, null, null, { ...threadRef, environmentId })}
+    </RegistryContext.Provider>
+  );
+  using _release = {
+    [Symbol.dispose]: () => actual.clearProjectFileQueryData(second, "/workspace", path),
+  };
+  await vi.mocked(useProjectFileQuery).withImplementation(actual.useProjectFileQuery, async () => {
+    await using screen = await render(selected(first));
+    await screen.rerender(selected(second));
+    act(() => appAtomRegistry.set(b, response("# Selected host")));
+    const heading = screen.getByRole("heading");
+    await expect.element(heading).toHaveTextContent("Selected host");
+    act(() => appAtomRegistry.set(a, response("# Late host")));
+    await expect.element(heading).toHaveTextContent("Selected host");
+    act(() => {
+      actual.setProjectFileQueryData(second, "/workspace", path, "# Draft");
+      appAtomRegistry.set(b, AsyncResult.waiting(response("# Stale")));
+    });
+    await expect.element(heading).toHaveTextContent("Draft");
+    await screen.rerender(selected(first));
+    await expect.element(heading).toHaveTextContent("Late host");
+    act(() => appAtomRegistry.set(b, response("# Reconnected")));
+    await expect.element(heading).toHaveTextContent("Late host");
+    await screen.rerender(selected(second));
+    await expect.element(heading).toHaveTextContent("Draft");
+  });
+});
+
+it("restores the caret and scroll independently when the same path reconnects", async () => {
+  using _settings = setup();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  using _style = { [Symbol.dispose]: () => style.remove() };
+  await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+  const doc = (environmentId: EnvironmentId, contents: string | null) => {
+    const relativePath = "focus-restore.ts";
+    state.file =
+      contents === null
+        ? null
+        : { relativePath, contents, byteLength: contents.length, truncated: false };
+    return (
+      <div
+        {...workspaceAreaProps("panel", 1, "Workspace panel")}
+        style={{ height: 400, display: "flex", flexDirection: "column" }}
+      >
+        <div data-right-panel-surface-content style={{ display: "contents" }}>
+          {filePreview(relativePath, null, null, { ...threadRef, environmentId })}
+        </div>
+      </div>
+    );
+  };
+  const hostA = EnvironmentId.make("edited-host");
+  const hostB = EnvironmentId.make("other-host");
+  const contents = Array.from({ length: 200 }, (_, i) => `const row${i} = ${i};`).join("\n");
+  const scroll = () => document.querySelector<HTMLElement>(".file-preview-virtualizer")!;
+  await using screen = await render(doc(hostA, contents));
+  const focusEditor = async () => {
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector("diffs-container")?.shadowRoot?.querySelector("[data-content]"),
+      ).toBeTruthy(),
+    );
+    document.querySelector<HTMLElement>("[data-file-content-focus]")!.focus();
+    await vi.waitFor(() => expect(deepActiveElement()?.matches("[data-content]")).toBe(true));
+  };
+  await focusEditor();
+  await userEvent.keyboard("{ArrowRight}{ArrowRight}x");
+  await vi.waitFor(() => expect(state.optimistic?.contents).toMatch(/^coxnst/));
+  const draft = state.optimistic!.contents;
+  scroll().scrollTop = 160;
+  await vi.waitFor(() => expect(scroll().scrollTop).toBe(160));
+  await screen.rerender(doc(hostA, null));
+  await screen.rerender(doc(hostB, contents));
+  await vi.waitFor(() => expect(scroll().scrollTop).toBe(0));
+  await screen.rerender(doc(hostA, draft));
+  await vi.waitFor(() => expect(scroll().scrollTop).toBe(160));
+  await focusEditor();
+  await userEvent.keyboard("y");
+  await vi.waitFor(() => expect(state.optimistic?.contents).toMatch(/^coxynst/));
+  expect(state.writeFile).toHaveBeenCalled();
+  expect(state.writeFile.mock.calls.every(([request]) => request.environmentId === hostA)).toBe(
+    true,
+  );
+});
+
+it("keeps a line link on another host independent of a dismissed link to the same path", async () => {
+  using _settings = setup();
+  state.file = {
+    relativePath: "review.md",
+    contents: "# First host\n",
+    byteLength: 13,
+    truncated: false,
+  };
+  const line = { line: 1, requestId: 1 };
+  await using screen = await render(filePreview("review.md", null, line));
+  await screen.getByRole("button", { name: "Show rendered markdown" }).click();
+  await expect.element(screen.getByRole("heading", { name: "First host" })).toBeVisible();
+  state.file = {
+    relativePath: "review.md",
+    contents: "# Second host\n",
+    byteLength: 14,
+    truncated: false,
+  };
+  await screen.rerender(
+    filePreview("review.md", null, line, {
+      ...threadRef,
+      environmentId: EnvironmentId.make("other-remote"),
+    }),
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Show rendered markdown" }))
+    .toBeVisible();
 });

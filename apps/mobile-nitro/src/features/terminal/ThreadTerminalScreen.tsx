@@ -1,5 +1,6 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
+  resolveMobileTerminalFont,
   createTerminalPasteSession,
   hostPlatformFromOs,
   resolveModifiedTerminalInput,
@@ -51,7 +52,8 @@ import { EnvironmentConnectionNotice } from "../../ui/EnvironmentConnectionNotic
 import { type MenuItem, NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { alert, confirm } from "../../ui/uikit.ts";
-import { useAppearanceTypography } from "../../ui/fonts.ts";
+import { Platform } from "nitro-ui-core";
+import { ensureFontsRegistered, useAppearanceTypography } from "../../ui/fonts.ts";
 import { useTheme } from "../../ui/theme.ts";
 import {
   type PendingTerminalLaunch,
@@ -245,9 +247,19 @@ function ThreadTerminal(props: {
   const activeThemeId = useAtomValue(preferencesAtom, (p) =>
     appearance === "dark" ? p.darkThemeId : p.lightThemeId,
   );
-  const fontSize = typography.appearance.terminalFontSize;
-  const terminalTheme = getMobileTerminalTheme(activeThemeId, appearance);
   const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
+  const profile = presentation?.serverConfig?.settings.terminalAppearance;
+  const terminalFamily = resolveMobileTerminalFont(profile, Platform.OS, typography.nativeMonoFont);
+  if (terminalFamily === "MesloLGS-NF-Regular") ensureFontsRegistered(typography.fontId, "meslo");
+  const fontSize =
+    profile && !typography.appearance.isTerminalFontSizeCustom
+      ? normalizeTerminalFontSize(profile.size)
+      : typography.appearance.terminalFontSize;
+  const terminalTheme = getMobileTerminalTheme(
+    activeThemeId,
+    appearance,
+    profile?.palette ?? "profile",
+  );
   const isEnvironmentReady = presentation?.connection.phase === "connected";
   const environmentLabel = presentation?.entry.target.label ?? m(msg("Environment"));
   const { project, threadShellWorktreePath, threadDetailWorktreePath } = useTerminalThread({
@@ -572,6 +584,13 @@ function ThreadTerminal(props: {
             ]
           : []),
         {
+          id: "terminal-match-size",
+          title: m(msg("Match terminal size to this window")),
+          icon: "rectangle.expand.vertical",
+          disabled: !canOperate || !showsSurface,
+          onPress: terminalSessionDriver.takeSizeControl,
+        },
+        {
           id: "terminal-font-decrease",
           title: m(
             msg`A- ${{ size: fontSizeFormat.format(Math.max(MIN_TERMINAL_FONT_SIZE, fontSize - TERMINAL_FONT_SIZE_STEP)) }} pt`,
@@ -589,6 +608,18 @@ function ThreadTerminal(props: {
           disabled: fontSize >= MAX_TERMINAL_FONT_SIZE,
           onPress: () => setFontSize(1),
         },
+        ...(profile
+          ? [
+              {
+                id: "terminal-profile",
+                title: m(msg("Shared terminal profile")),
+                subtitle: [terminalFamily, normalizeTerminalFontSize(profile.size)].join(" · "),
+                icon: "textformat.size" as const,
+                disabled: !typography.appearance.isTerminalFontSizeCustom,
+                onPress: () => void savePreferences({ terminalFontSize: null }),
+              },
+            ]
+          : []),
         ...menuSessions.map((session) => ({
           id: `terminal-session:${session.terminalId}`,
           title: session.displayLabel,
@@ -717,7 +748,7 @@ function ThreadTerminal(props: {
         output={terminal.version === 0 ? null : terminal.output}
         grid={terminal.grid}
         fontSize={fontSize}
-        fontFamily={typography.nativeMonoFont}
+        fontFamily={terminalFamily}
         theme={terminalTheme}
         appearance={appearance}
         readOnly={!canOperate}

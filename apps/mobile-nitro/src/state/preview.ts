@@ -159,7 +159,9 @@ const serverBrowserTabsAtom = Atom.family((threadKey: string) =>
   Atom.make((get): ServerBrowserTabs => {
     const tabs = get(threadPreviewTabsAtom(threadKey));
     return {
-      tabs: tabs.sessions.filter((session) => session.runtime === "server"),
+      tabs: tabs.sessions.filter(
+        (session) => session.runtime === "server" && session.reveal !== false,
+      ),
       loaded: tabs.listed,
     };
   }).pipe(Atom.withEquality(sameServerBrowserTabs), Atom.setIdleTTL(1_000)),

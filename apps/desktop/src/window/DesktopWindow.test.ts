@@ -262,6 +262,7 @@ function layerTest(input: {
   const layerDesktopAppSettings = Layer.succeed(DesktopAppSettings.DesktopAppSettings, {
     get: Effect.sync(() => desktopSettings),
     load: Effect.sync(() => desktopSettings),
+    setPopoutBounds: () => Effect.die("unexpected popout bounds update"),
     setMainWindowBounds: (bounds, isMaximized) =>
       Effect.gen(function* () {
         if (input.beforeMainWindowBoundsUpdate) {
@@ -400,6 +401,15 @@ describe("DesktopWindow", () => {
       { x: 1920, y: 0, width: 2560, height: 1440 },
     ];
 
+    const size = { width: 1024, height: 1040 };
+    assert.deepEqual(
+      DesktopWindow.resolvePopoutBounds(persistedBounds, displays, size),
+      persistedBounds,
+    );
+    assert.deepEqual(
+      DesktopWindow.resolvePopoutBounds(persistedBounds, displays.slice(0, 1), size),
+      { width: 1024, height: 800 },
+    );
     assert.deepEqual(
       DesktopWindow.resolveInitialMainWindowBounds(persistedBounds, displays),
       persistedBounds,

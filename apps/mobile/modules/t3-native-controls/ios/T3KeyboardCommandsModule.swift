@@ -34,17 +34,15 @@ public final class T3KeyboardCommandsView: ExpoView {
   }
 
   public override var keyCommands: [UIKeyCommand]? {
-    let isPad = UIDevice.current.userInterfaceIdiom == .pad
     var commands = [
       enabledCommand("newTask", input: "n", modifiers: .command, action: #selector(newTask), title: "New Task"),
       enabledCommand("focusSearch", input: "f", modifiers: .command, action: #selector(focusSearch), title: "Find"),
-      isPad
-        ? enabledCommand("commandPalette", input: "k", modifiers: .command, action: #selector(openCommandPalette), title: "Command Palette")
-        : enabledCommand("focusSearch", input: "k", modifiers: .command, action: #selector(focusSearch), title: "Focus Search"),
+      enabledCommand("commandPalette", input: "k", modifiers: .command, action: #selector(openCommandPalette), title: "Command Palette"),
       enabledCommand("paletteNext", input: UIKeyCommand.inputDownArrow, modifiers: [], action: #selector(paletteNext), title: "Next Result"),
       enabledCommand("palettePrevious", input: UIKeyCommand.inputUpArrow, modifiers: [], action: #selector(palettePrevious), title: "Previous Result"),
       enabledCommand("paletteDismiss", input: UIKeyCommand.inputEscape, modifiers: [], action: #selector(paletteDismiss), title: "Close Command Palette"),
       enabledCommand("back", input: "[", modifiers: .command, action: #selector(goBack), title: "Back"),
+      enabledCommand("agents", input: "a", modifiers: [.command, .shift], action: #selector(openAgents), title: "Agents"),
       enabledCommand("files", input: "f", modifiers: [.command, .shift], action: #selector(openFiles), title: "Open Files"),
       enabledCommand("terminal", input: "t", modifiers: [.command, .shift], action: #selector(openTerminal), title: "Open Terminal"),
       enabledCommand("review", input: "r", modifiers: [.command, .shift], action: #selector(openReview), title: "Open Review"),
@@ -56,18 +54,23 @@ public final class T3KeyboardCommandsView: ExpoView {
         title: "Copy PR Link or Thread"
       ),
       enabledCommand("toggleSidebar", input: "\\", modifiers: .command, action: #selector(handleToggleSidebar), title: "Toggle Sidebar"),
+      enabledCommand("brief", input: "b", modifiers: [.command, .shift], action: #selector(brief), title: "Brief"),
+      enabledCommand("stage", input: "g", modifiers: [.command, .shift], action: #selector(stage), title: "Stage & Next"),
+      enabledCommand("reply", input: "\r", modifiers: [.command, .shift], action: #selector(reply), title: "Reply & Next"),
+      enabledCommand("settle", input: "d", modifiers: [.command, .shift], action: #selector(settle), title: "Settle & Next"),
+      enabledCommand("later", input: "l", modifiers: [.command, .shift], action: #selector(later), title: "Later"),
+      enabledCommand("skip", input: "j", modifiers: [.command, .shift], action: #selector(skip), title: "Skip"),
+      enabledCommand("ask", input: "k", modifiers: [.command, .shift], action: #selector(ask), title: "Ask"),
       enabledCommand("cycleHost", input: "h", modifiers: [.command, .shift], action: #selector(cycleHost), title: "Next Machine"),
     ].compactMap { $0 }
-    if isPad {
-      commands += (1...9).compactMap { index in
-        enabledCommand(
-          "thread.jump.\(index)",
-          input: String(index),
-          modifiers: .command,
-          action: #selector(jumpToThread(_:)),
-          title: "Go to Thread \(index)"
-        )
-      }
+    commands += (1...9).compactMap { index in
+      enabledCommand(
+        "thread.jump.\(index)",
+        input: String(index),
+        modifiers: .command,
+        action: #selector(jumpToThread(_:)),
+        title: "Go to Thread \(index)"
+      )
     }
     return commands
   }
@@ -152,11 +155,19 @@ public final class T3KeyboardCommandsView: ExpoView {
   }
   @objc private func focusSearch() { emit("focusSearch") }
   @objc private func goBack() { emit("back") }
+  @objc private func openAgents() { emit("agents") }
   @objc private func openFiles() { emit("files") }
   @objc private func openTerminal() { emit("terminal") }
   @objc private func openReview() { emit("review") }
   @objc private func copyThreadReference() { emit("copyThreadReference") }
   @objc private func handleToggleSidebar() { emit("toggleSidebar") }
+  @objc private func brief() { emit("brief") }
+  @objc private func stage() { emit("stage") }
+  @objc private func reply() { emit("reply") }
+  @objc private func settle() { emit("settle") }
+  @objc private func later() { emit("later") }
+  @objc private func skip() { emit("skip") }
+  @objc private func ask() { emit("ask") }
   @objc private func cycleHost() { emit("cycleHost") }
 
   private func emit(_ command: String) {

@@ -1,3 +1,6 @@
+import { RunningRail } from "./RunningRail";
+import { runningRailWidth } from "./workspaceQueue";
+import type { WorkspaceTools } from "./WorkspaceActions";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
@@ -24,7 +27,12 @@ import type { useMissingWorkspace } from "./useThreadWorkspace";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import { ThreadHandoffCard } from "./ThreadHandoffCard";
-import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
+import {
+  StackActions,
+  useFocusEffect,
+  useIsFocused,
+  useNavigation,
+} from "@react-navigation/native";
 import { useAppActive } from "../../lib/appState";
 import {
   effectiveSnoozed,
@@ -161,7 +169,6 @@ import {
 import { editPendingThreadMessage } from "../../state/edit-pending-thread-message";
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
-import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
@@ -216,6 +223,7 @@ import { ThreadGoalSheet } from "./ThreadGoalSheet";
 import { ThreadStatusLine, type ThreadStatusLineModel } from "./thread-context-divider";
 import {
   derivePendingUserInputMaxHeight,
+  presentPendingQuestion,
   ESTIMATED_KEYBOARD_HEIGHT,
   USER_INPUT_TOGGLE_DURATION_MS,
 } from "./pendingUserInputLayout";
@@ -242,7 +250,7 @@ import type { OrchestrationV2ProviderSession } from "@t3tools/contracts";
 import { voiceInputBlocksSubmission } from "@t3tools/client-runtime/voice-input";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
 
-export interface ThreadDetailScreenProps {
+export interface ThreadDetailScreenProps extends WorkspaceTools {
   readonly draftMode?: {
     /** viewportHeight excludes the composer so draft chrome can resize it without feedback. */
     readonly content: (
@@ -445,18 +453,36 @@ export function ThreadDetailScreen(props: ThreadDetailScreenProps) {
   const [statusRequests, setStatusRequests] = useState<
     Record<string, BackgroundWorkStopRequest | undefined>
   >({});
+  const [width, setWidth] = useState(0);
+  const collapsed = useAtomValue(
+    mobilePreferencesAtom,
+    (p) => AsyncResult.isSuccess(p) && p.value.runningCollapsed === true,
+  );
+  const preferredWidth = useAtomValue(mobilePreferencesAtom, (p) =>
+    AsyncResult.isSuccess(p) ? p.value.runningWidth : undefined,
+  );
+  const railWidth =
+    props.draftMode || !props.onOpenGit ? 0 : runningRailWidth(width, collapsed, preferredWidth);
   return (
-    <ThreadDetailBody
-      key={scopedThreadKey(props.environmentId, props.selectedThread.id)}
-      {...props}
-      statusRequests={statusRequests}
-      setStatusRequests={setStatusRequests}
-    />
+    <View
+      className="flex-1 flex-row"
+      onLayout={(event) => setWidth(Math.round(event.nativeEvent.layout.width))}
+    >
+      <ThreadDetailBody
+        railWidth={railWidth}
+        key={scopedThreadKey(props.environmentId, props.selectedThread.id)}
+        {...props}
+        statusRequests={statusRequests}
+        setStatusRequests={setStatusRequests}
+      />
+      {railWidth ? <RunningRail width={railWidth} /> : null}
+    </View>
   );
 }
 
 function ThreadDetailBody(
   props: ThreadDetailScreenProps & {
+    railWidth: number;
     statusRequests: Record<string, BackgroundWorkStopRequest | undefined>;
     setStatusRequests: React.Dispatch<
       React.SetStateAction<Record<string, BackgroundWorkStopRequest | undefined>>
@@ -805,6 +831,16 @@ function ThreadDetailBody(
       onOpen: () => {
         Keyboard.dismiss();
         props.onCloseBackground?.();
+        const [only] = work.items;
+        if (key === "background" && work.items.length === 1 && only?.childThreadId) {
+          navigation.dispatch(
+            StackActions.push("Thread", {
+              environmentId: String(props.environmentId),
+              threadId: String(only.childThreadId),
+            }),
+          );
+          return;
+        }
         navigation.navigate("ThreadBackgroundWork", {
           environmentId: props.environmentId,
           threadId: props.selectedThread.id,
@@ -820,8 +856,11 @@ function ThreadDetailBody(
         : undefined,
     };
   };
-  // The background line shows only while its toggle is on; the user's line always shows.
-  const backgroundLine = props.onCloseBackground ? workLine("background", background, true) : null;
+  // Work the run is waiting on always shows; other background work only while its toggle is on.
+  const backgroundLine =
+    props.onCloseBackground || background?.waiting
+      ? workLine("background", background, true)
+      : null;
   const userActionLine = workLine("user-action", userAction, backgroundLine === null);
   const lifecycleLine = ((): ThreadStatusLineModel | null => {
     if (contentPresentationKind !== "ready" || !(lifecycleSnoozed || settled || woke)) return null;
@@ -1057,13 +1096,24 @@ function ThreadDetailBody(
       composerBottomInset;
   // The last collapse toggle; it only applies to the request it was made on.
   const [userInputToggle, setUserInputToggle] = useState<{
+    readonly threadKey: string;
     readonly requestId: RuntimeRequestId;
     readonly collapsed: boolean;
   } | null>(null);
   const activeUserInputRequestId = props.activePendingUserInput?.requestId ?? null;
-  const questionInFlow = Platform.OS === "android" && activeUserInputRequestId !== null;
+  const {
+    motion: userInputMotion,
+    expanded: questionExpanded,
+    inFlow: questionInFlow,
+  } = presentPendingQuestion(
+    selectedThreadKey,
+    activeUserInputRequestId,
+    userInputToggle,
+    Platform.OS === "android",
+  );
+  const userInputCollapsed = userInputMotion === "collapsed";
   const composerSlotHidden =
-    activeUserInputRequestId !== null ||
+    questionExpanded ||
     props.creationState?.kind === "failed" ||
     threadHandoffClosesComposer(props.selectedThread.handoff);
   const pendingMessageEditBlocked =
@@ -1113,9 +1163,6 @@ function ThreadDetailBody(
     setUsageLimitsPanel((current) =>
       current !== null && current.threadKey === threadKey ? null : current,
     );
-  const userInputToggled =
-    userInputToggle !== null && userInputToggle.requestId === activeUserInputRequestId;
-  const userInputCollapsed = userInputToggled && userInputToggle.collapsed;
   // A height React sets from keyboard state lags the sticky translation by a Yoga pass and
   // flashes over the nav header on the way up, so the usage panel reserves the keyboard instead.
   const [lastKnownKeyboardHeight, setLastKnownKeyboardHeight] = useState(0);
@@ -1167,7 +1214,7 @@ function ThreadDetailBody(
     }),
   );
   // A question pads itself clear of the bottom inset, below the card's own height limit.
-  const questionBottomInset = activeUserInputRequestId !== null ? composerBottomInset : 0;
+  const questionBottomInset = questionExpanded ? composerBottomInset : 0;
   const composerPanelsHeightStyle = useAnimatedStyle(() => ({
     maxHeight: pendingUserInputMaxHeight.value + questionBottomInset,
     flexGrow: 0,
@@ -1215,12 +1262,6 @@ function ThreadDetailBody(
         USAGE_LIMITS_PANEL_GAP * 2,
     ),
   );
-  // A toggle animates the card; a new request starts expanded at once.
-  const userInputMotion = !userInputToggled
-    ? "fresh"
-    : userInputCollapsed
-      ? "collapsed"
-      : "expanded";
   const userInputCardProgress = useDerivedValue<number>(
     () =>
       userInputMotion === "fresh"
@@ -1299,10 +1340,18 @@ function ThreadDetailBody(
       return;
     }
     if (userInputCollapsed) {
-      setUserInputToggle({ requestId: activeUserInputRequestId, collapsed: false });
+      setUserInputToggle({
+        threadKey: selectedThreadKey,
+        requestId: activeUserInputRequestId,
+        collapsed: false,
+      });
     } else {
       Keyboard.dismiss();
-      setUserInputToggle({ requestId: activeUserInputRequestId, collapsed: true });
+      setUserInputToggle({
+        threadKey: selectedThreadKey,
+        requestId: activeUserInputRequestId,
+        collapsed: true,
+      });
     }
   };
   const showContent = props.showContent ?? true;
@@ -1350,7 +1399,8 @@ function ThreadDetailBody(
   );
   // A native column resizes the screen before JS hears of it. The feed and the composer take the
   // measured width in one render, so they change size together rather than the composer first.
-  const columnWidth = usesNativeWorkspaceColumns && isSplitLayout ? screenWidth : null;
+  const columnWidth =
+    (usesNativeWorkspaceColumns && isSplitLayout) || props.railWidth > 0 ? screenWidth : null;
   const columnComposerWidthStyle =
     columnWidth === null
       ? null
@@ -1745,17 +1795,6 @@ function ThreadDetailBody(
       )}
 
       {showContent ? (
-        <ThreadBrowserFloat
-          key={selectedThreadKey}
-          environmentId={props.environmentId}
-          threadId={props.selectedThread.id}
-          enabled={serverBrowserEnabled}
-          top={navigationHeaderHeight + 8}
-          onOpen={openBrowserPreview}
-        />
-      ) : null}
-
-      {showContent ? (
         <KeyboardStickyView
           enabled={keyboardStickyEnabled}
           pointerEvents="box-none"
@@ -1895,11 +1934,11 @@ function ThreadDetailBody(
                         onClose={props.onCloseSideChats}
                       />
                     ) : null}
-                    {props.onCloseBackground && backgroundLine ? (
+                    {backgroundLine ? (
                       <ThreadStatusLine
                         line={backgroundLine}
                         iconColor={themeVariables["--color-icon-subtle"]}
-                        onClose={props.onCloseBackground}
+                        {...(props.onCloseBackground ? { onClose: props.onCloseBackground } : {})}
                       />
                     ) : null}
                     {props.feedbackSubmissions.map((submission) => (
@@ -1975,9 +2014,7 @@ function ThreadDetailBody(
                       <Animated.View
                         className="shrink-0 gap-3 px-4 pb-3"
                         style={
-                          activeUserInputRequestId !== null
-                            ? { paddingBottom: composerBottomInset }
-                            : undefined
+                          questionExpanded ? { paddingBottom: composerBottomInset } : undefined
                         }
                         onLayout={
                           Platform.OS === "ios"
@@ -2013,7 +2050,7 @@ function ThreadDetailBody(
                             maxHeight={pendingUserInputMaxHeight}
                             collapsed={userInputCollapsed}
                             onToggleCollapsed={handleToggleUserInputCollapsed}
-                            onStopThread={props.onStopThread}
+                            onStopThread={userInputCollapsed ? undefined : props.onStopThread}
                             cardProgress={userInputCardProgress}
                             cardCoverage={userInputCardCoverage}
                             onLayout={
@@ -2080,6 +2117,17 @@ function ThreadDetailBody(
                   ) : (
                     <>
                       <ThreadComposer
+                        workspaceTools={
+                          props.draftMode || !props.onOpenGit
+                            ? undefined
+                            : {
+                                machine: props.environmentLabel,
+                                releaseCwd: props.releaseCwd,
+                                onOpenFiles: props.onOpenFiles,
+                                onOpenGit: props.onOpenGit,
+                                onOpenTerminal: props.onOpenTerminal,
+                              }
+                        }
                         isDraft={Boolean(props.draftMode)}
                         canOperateThread={props.canOperateThread}
                         reportedModelSelection={reportedModelSelection}

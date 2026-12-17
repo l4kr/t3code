@@ -998,6 +998,11 @@ it.effect.each(["shutdown", "close"] as const)(
       // A thread that only has the device in its panel has no agent-device session to claim it.
       yield* service.open(other);
       expect(yield* service.agentClaims(target(threadId))).toEqual([]);
+      const blocked = yield* service
+        .agentLauncher({ ...target(other.threadId), exclusive: true, targetArgs: [] })
+        .pipe(Effect.flip);
+      expect(blocked.message).toContain("Another agent");
+      expect(launchers.size).toBe(1);
       yield* bind(other);
       expect((yield* service.agentClaims(target(threadId))).map((claim) => claim.threadId)).toEqual(
         [other.threadId],
@@ -1186,6 +1191,23 @@ describe("sharing a machine with games", () => {
   });
 
   it.effect(
+    "allows the user to open a simulator while the simulator hold still protects against agents",
+    () =>
+      Effect.gen(function* () {
+        const { queue, service } = yield* setup();
+        yield* queue.configureReservation({ action: "reserve", scope: "simulators", minutes: 60 });
+        const agent = yield* service.open(input, { openedBy: "agent" }).pipe(Effect.forkChild);
+        yield* TestClock.adjust("1 second");
+        expect((yield* queue.snapshot).active).toHaveLength(0);
+        yield* Fiber.interrupt(agent);
+        const manual = yield* service.open(input).pipe(Effect.forkChild);
+        yield* TestClock.adjust("21 seconds");
+        expect((yield* Fiber.join(manual)).openedBy).toBe("user");
+        expect((yield* queue.snapshot).reservation?.scope).toBe("simulators");
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
     "reports the place in line before boot and lets a queued open retry once the game ends",
     () =>
       Effect.gen(function* () {
@@ -1231,6 +1253,180 @@ describe("sharing a machine with games", () => {
     },
   ];
 
+  it.effect.each(["parent", "child", "idle child"] as const)(
+    "shares one physical driver along a local task chain and keeps it when the %s closes",
+    (first) =>
+      Effect.gen(function* () {
+        const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+        const child = ThreadId.make("driver");
+        const sibling = ThreadId.make("sibling");
+        const remote = ThreadId.make("remote");
+        const nested = ThreadId.make("nested");
+        const queue = yield* MachineQueue.makeWithHost(
+          environmentId,
+          (id) =>
+            Effect.succeed({
+              ...liveThreadShell(id),
+              ...(id === nested
+                ? {
+                    lineage: {
+                      rootThreadId: threadId,
+                      parentThreadId: child,
+                      relationshipToParent: "subagent" as const,
+                    },
+                  }
+                : id !== threadId
+                  ? {
+                      delegatedFrom: {
+                        threadId,
+                        title: "owner",
+                        environmentId:
+                          id === remote ? EnvironmentId.make("remote-host") : environmentId,
+                      },
+                    }
+                  : {}),
+            }),
+          Effect.succeed([]),
+        ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+        const retired: string[] = [];
+        const { service, devices, closedSessions } = yield* fixture(
+          Effect.void,
+          undefined,
+          false,
+          undefined,
+          false,
+          undefined,
+          {
+            launchers: {
+              bind: ({ session }) => Effect.succeed(session),
+              release: (launcher) =>
+                Effect.sync(() => {
+                  retired.push(launcher);
+                }),
+              prune: () => Effect.void,
+            },
+          },
+        ).pipe(Effect.provideService(MachineQueue.MachineQueue, queue));
+        devices.push(...realDevices);
+        yield* service.configure({ enabled: true, agentAccessEnabled: true });
+        const phone = realDevices[0]!;
+        const target = (id: ThreadId) => ({
+          threadId: id,
+          hostId: LOCAL_DEVICE_HOST_ID,
+          deviceId: phone.id,
+        });
+        const bind = Effect.fn("bind")(function* (id: ThreadId) {
+          yield* service.open({ ...target(id), platform: phone.platform }, { openedBy: "agent" });
+          const agent = yield* service.agentTarget(target(id));
+          const launcher = yield* service.agentLauncher({
+            ...target(id),
+            targetArgs: agent.args,
+            exclusive: true,
+            daemonSession: agent.session,
+          });
+          expect(Option.isSome(launcher)).toBe(true);
+          return agent.session;
+        });
+        const daemon = yield* bind(threadId);
+        expect(yield* service.agentClaims(target(child))).toEqual([]);
+        expect(yield* bind(child)).toBe(daemon);
+        expect(yield* service.agentClaims(target(threadId))).toEqual([]);
+        expect(yield* service.agentClaims(target(nested))).toEqual([]);
+        const rivals = yield* service.agentClaims(target(sibling));
+        expect(rivals).toMatchObject([{ threadId: child }]);
+        expect(yield* service.agentClaims(target(remote))).toHaveLength(2);
+        expect((yield* bind(sibling).pipe(Effect.flip)).message).toContain("Another agent");
+        if (first === "idle child")
+          expect(yield* service.releaseIdleClaim(rivals[0]!, Effect.succeed(true))).toBe(true);
+        else yield* service.close({ threadId: first === "parent" ? threadId : child });
+        expect(closedSessions).toEqual([]);
+        expect(retired).toEqual([]);
+        yield* service.close({ threadId: first === "parent" ? child : threadId });
+        expect(closedSessions).toMatchObject([{ params: { session: daemon } }]);
+        expect(retired).toHaveLength(1);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "yields a physical device only at a resumable boundary and revalidates both successors",
+    () =>
+      Effect.gen(function* () {
+        const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+        const queue = yield* MachineQueue.makeWithHost(
+          environmentId,
+          (id) => Effect.succeed(liveThreadShell(id)),
+          Effect.succeed([]),
+        ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+        const bindings: boolean[] = [];
+        let safe: boolean | "recent" = false;
+        const seen = yield* Deferred.make<void>();
+        const { service, devices } = yield* fixture(
+          Effect.void,
+          undefined,
+          false,
+          undefined,
+          false,
+          undefined,
+          {
+            launchers: {
+              bind: ({ session, revalidate }) =>
+                Effect.sync(() => {
+                  bindings.push(Boolean(revalidate));
+                  return session;
+                }),
+              retireAtBoundary: () =>
+                safe === "recent"
+                  ? Deferred.succeed(seen, undefined).pipe(Effect.as("recent" as const))
+                  : Effect.succeed(safe),
+              prune: () => Effect.void,
+            },
+          },
+        ).pipe(Effect.provideService(MachineQueue.MachineQueue, queue));
+        devices.push(...realDevices);
+        yield* service.configure({ enabled: true, agentAccessEnabled: true });
+        const phone = realDevices[0]!;
+        const take = Effect.fn("take")(function* (holder: ThreadId) {
+          const target = { threadId: holder, hostId: LOCAL_DEVICE_HOST_ID, deviceId: phone.id };
+          const claim = yield* service.open(
+            { ...target, platform: phone.platform },
+            { openedBy: "agent" },
+          );
+          yield* service.agentLauncher({ ...target, targetArgs: [], exclusive: true });
+          return claim;
+        });
+        const holder = yield* take(threadId);
+        const release = service.releaseIdleClaim(
+          holder,
+          Effect.succeed("resumable" as const),
+          ThreadId.make("second"),
+        );
+        expect(yield* release).toBe(false);
+        safe = true;
+        const hold = yield* queue.configureReservation({
+          action: "reserve",
+          scope: "machine",
+          minutes: 60,
+        });
+        expect(yield* release).toBe(false);
+        yield* queue.configureReservation({ action: "end", id: hold!.id });
+        safe = "recent";
+        const waiting = yield* release.pipe(Effect.forkChild);
+        yield* Deferred.await(seen);
+        expect(yield* service.releaseIdleClaim(holder, Effect.succeed(false))).toBe(false);
+        safe = false;
+        yield* TestClock.adjust(Duration.seconds(16));
+        expect(yield* Fiber.join(waiting)).toBe(false);
+        expect(yield* service.releaseIdleClaim(holder, Effect.succeed(true))).toBe(false);
+        safe = true;
+        expect(yield* release).toBe(true);
+        yield* take(ThreadId.make("second"));
+        expect(yield* release).toBe(false);
+        yield* service.close({ threadId: ThreadId.make("second") });
+        yield* take(threadId);
+        expect(bindings).toEqual([false, true, true]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect(
     "hands agents a free real phone before an emulator, outside the queue and beside a game",
     () =>
@@ -1258,6 +1454,35 @@ describe("sharing a machine with games", () => {
         expect((yield* service.preferRealDevice(emulator, ThreadId.make("asker"))).id).toBe(
           "serial",
         );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "holds new physical input for personal use without cancelling an existing user session",
+    () =>
+      Effect.gen(function* () {
+        const { service, queue, devices } = yield* setup();
+        devices.push(...realDevices);
+        const phone = { threadId, deviceId: "serial", platform: "android" } as const;
+        const sim = yield* queue.configureReservation({
+          action: "reserve",
+          scope: "simulators",
+          minutes: 60,
+        });
+        const original = yield* service.open(phone, { openedBy: "agent" });
+        yield* queue.configureReservation({ action: "end", id: sim!.id });
+        const all = yield* queue.configureReservation({
+          action: "reserve",
+          scope: "machine",
+          minutes: 60,
+        });
+        const other = { ...phone, deviceId: "slate", threadId: ThreadId.make("other") };
+        const failure = yield* service.open(other, { openedBy: "agent" }).pipe(Effect.flip);
+        expect(failure.message).toContain("reserved");
+        expect((yield* service.state).sessions).toContainEqual(original);
+        yield* service.open(other, { openedBy: "user" });
+        yield* queue.configureReservation({ action: "end", id: all!.id });
+        yield* service.open(other, { openedBy: "agent" });
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 

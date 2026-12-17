@@ -1,3 +1,6 @@
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { WorkspaceIdentity } from "./sidebar/WorkspaceIdentity";
+import { ReadyQueue, RunningList, WorkBrief, isReadyResult } from "./sidebar/WorkspaceQueue";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -77,7 +80,11 @@ import {
   type ThreadGroup,
   type ThreadId,
 } from "@t3tools/contracts";
-import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
+import {
+  asksParent,
+  isShownUnderParent,
+  resolveListedAncestorThreadRef,
+} from "@t3tools/client-runtime/state/threads";
 
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
@@ -322,6 +329,7 @@ import {
 declare module "@tanstack/react-router" {
   interface HistoryState {
     sidebarFileDropId?: string;
+    intervention?: { returnTo: ScopedThreadRef; target: string };
   }
 }
 
@@ -429,6 +437,7 @@ const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 const PULL_REQUEST_SHELF_EXPANDED_KEY = "t3code:sidebar:pull-request-expanded";
 
+const deferredSchema = Schema.Record(Schema.String, Schema.String);
 const ThreadRequestDialog = lazy(() => import("./chat/ThreadRequestDialog"));
 
 function pendingRequest(thread: EnvironmentThreadShell) {
@@ -436,6 +445,25 @@ function pendingRequest(thread: EnvironmentThreadShell) {
   return request && request.kind !== "auth_refresh" && request.kind !== "dynamic_tool_call"
     ? request
     : null;
+}
+
+function pendingChildDecisions(
+  threads: readonly EnvironmentThreadShell[],
+  visible: readonly EnvironmentThreadShell[],
+  delegated: ReadonlySet<string>,
+) {
+  const decisions = [];
+  for (const child of threads) {
+    if (child.archivedAt !== null || !asksParent(child.source)) continue;
+    const ref = scopeThreadRef(child.environmentId, child.id);
+    if (!isShownUnderParent(ref, child.lineage, delegated)) continue;
+    const ancestor = resolveListedAncestorThreadRef(ref, threads);
+    const parent = visible.find(
+      (entry) => entry.environmentId === ancestor.environmentId && entry.id === ancestor.threadId,
+    );
+    if (parent) decisions.push({ child, parent });
+  }
+  return decisions;
 }
 
 const inboxReturns = createInboxReturnTracker();
@@ -531,10 +559,13 @@ function useSidebarThreads(input: {
   readonly routeRowThreadKey: string | null;
   readonly departingThreadKey: string | null;
   // Set in boring mode: the project groups to fold active threads into, in order.
+  readonly runGroups: readonly SidebarProjectSnapshot[] | null;
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
   // The boring dock opens one shelf at a time; Snoozed wins when the user left both open.
+  readonly workspace: boolean;
+  readonly deferred: Readonly<Record<string, string>>;
   readonly exclusiveShelves: boolean;
   readonly shelvesDocked: boolean;
 }) {
@@ -553,7 +584,8 @@ function useSidebarThreads(input: {
     exclusiveShelves,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
-  const workingShelfEnabled = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
+  const workingShelfEnabled =
+    useClientSettings((s) => s.sidebarWorkingShelfEnabled) || input.workspace;
   const inboxReturnsVersion = useSyncExternalStore(
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
@@ -610,21 +642,57 @@ function useSidebarThreads(input: {
   });
 
   const {
-    pinnedThreads,
+    pinnedThreads: pinned,
     activeThreads: inbox,
-    workingThreads,
+    workingThreads: working,
     pullRequestThreads,
     snoozedThreads,
     settledThreads,
   } = partition;
   const inputThreads =
     input.shelvesDocked && workingShelfEnabled
-      ? inbox.filter((thread) => !thread.group && pendingRequest(thread) !== null)
+      ? (input.workspace ? [...inbox, ...pinned, ...working] : inbox).filter(
+          (thread) => (input.workspace || !thread.group) && pendingRequest(thread) !== null,
+        )
       : EMPTY_THREADS;
-  const activeThreads =
-    inputThreads.length === 0
-      ? inbox
-      : inbox.filter((thread) => thread.group || pendingRequest(thread) === null);
+  const childDecisions = input.workspace
+    ? pendingChildDecisions(threads, partition.visibleThreads, delegatedUnderParent)
+    : [];
+  const inputKeys = new Set(inputThreads.map(threadShellKey));
+  const available = input.workspace ? [...inbox, ...pinned] : EMPTY_THREADS;
+  const runs = input.workspace
+    ? [
+        ...working,
+        ...available.filter(
+          (thread) => (thread.pinnedAt || thread.group) && isThreadWorking(thread),
+        ),
+      ]
+        .filter((thread) => !inputKeys.has(threadShellKey(thread)))
+        .sort(
+          (a, b) =>
+            (a.latestRun?.requestedAt ?? a.createdAt).localeCompare(
+              b.latestRun?.requestedAt ?? b.createdAt,
+            ) || threadShellKey(a).localeCompare(threadShellKey(b)),
+        )
+    : working;
+  const workingThreads = dockOrder(input.runGroups, runs);
+  const workingKeys = new Set(workingThreads.map(threadShellKey));
+  const readyThreads = input.workspace
+    ? available
+        .filter(
+          (thread) =>
+            !workingKeys.has(threadShellKey(thread)) && isReadyResult(thread, input.deferred),
+        )
+        .sort(
+          (a, b) =>
+            (a.latestRun?.completedAt ?? "").localeCompare(b.latestRun?.completedAt ?? "") ||
+            threadShellKey(a).localeCompare(threadShellKey(b)),
+        )
+    : EMPTY_THREADS;
+  const listed = new Set([...inputKeys, ...workingKeys, ...readyThreads.map(threadShellKey)]);
+  const remaining = (thread: EnvironmentThreadShell) => !listed.has(threadShellKey(thread));
+  const activeThreads = listed.size ? inbox.filter(remaining) : inbox;
+  const pinnedThreads = input.workspace ? pinned.filter(remaining) : pinned;
   const settledOpen =
     settledShelfExpanded &&
     !(
@@ -699,12 +767,13 @@ function useSidebarThreads(input: {
           };
         });
   const orderedThreads = [
+    ...readyThreads,
     ...pinnedThreads,
     ...(projectFolders === null
       ? activeThreads
       : projectFolders.flatMap((folder) => folder.threads)),
     ...inputThreads,
-    ...dockOrder(folderGroups, visibleWorkingThreads),
+    ...(input.workspace ? visibleWorkingThreads : dockOrder(folderGroups, visibleWorkingThreads)),
     ...dockOrder(folderGroups, visiblePullRequestThreads),
     ...dockOrder(folderGroups, visibleSnoozedThreads),
     ...dockOrder(folderGroups, renderedSettledThreads),
@@ -713,6 +782,7 @@ function useSidebarThreads(input: {
   for (const [list, section] of [
     [pinnedThreads, "pinned"],
     [activeThreads, "active"],
+    [readyThreads, "active"],
     [inputThreads, "working"],
     [workingThreads, "working"],
     [pullRequestThreads, "pull-request"],
@@ -723,10 +793,15 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    pinnedThreads,
+    workingThreads,
     activeThreads,
+    readyThreads,
+    childDecisions,
     inputThreads,
     threads,
     searchableThreads: [
+      ...readyThreads,
       ...pinnedThreads,
       ...activeThreads,
       ...inputThreads,
@@ -755,7 +830,7 @@ function useSidebarThreads(input: {
     pullRequestShelfExpanded,
     togglePullRequestShelf: () => setPullRequestShelfExpanded((value) => !value),
     openOnlyDockShelf: (shelf: SidebarDockShelf | null) => {
-      setWorkingShelfExpanded(shelf === "working");
+      if (!input.workspace) setWorkingShelfExpanded(shelf === "working");
       setPullRequestShelfExpanded(shelf === "pull-request");
       setSnoozedShelfExpanded(shelf === "snoozed");
       setSettledShelfExpanded(shelf === "settled");
@@ -1077,7 +1152,13 @@ function readRouteThreadKey(router: AnyRouter): string | null {
   return ref === null ? null : scopedThreadKey(ref);
 }
 
-export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
+export default function Sidebar({
+  routeReveal,
+  workspace = false,
+}: {
+  routeReveal: SidebarRouteReveal;
+  workspace?: boolean;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -1481,7 +1562,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const shelfDock = useShelfDockStore((state) => state.host);
   const shelfDockButton = useShelfDockStore((state) => state.button);
-  const shelvesDocked = shelfDock !== null || shelfDockButton !== null;
+  const [deferred, setDeferred] = useLocalStorage<
+    Readonly<Record<string, string>>,
+    Readonly<Record<string, string>>
+  >("l4code:deferred-results", {}, deferredSchema);
+  const [lastDeferred, setLastDeferred] = useState<EnvironmentThreadShell | null>(null);
+  const changingResults = useRef(new Set<string>());
+  const [briefKey, setBriefKey] = useState<string | null>(null);
+  const showBrief = useStableCallback((key: string) => setBriefKey(key));
+  const shelvesDocked = workspace || shelfDock !== null || shelfDockButton !== null;
+  const [compactRows, setCompactRows] = useLocalStorage(
+    "l4code:compact-rows",
+    false,
+    Schema.Boolean,
+  );
+  const [byProject, setByProject] = useLocalStorage(
+    "l4code:running-by-project",
+    false,
+    Schema.Boolean,
+  );
   const folderGroups = boringSidebarEnabled
     ? scopedProjectGroups.length === 0
       ? // An archived project keeps a folder for its active threads, below the rest.
@@ -1492,6 +1591,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedThreads,
     draggableThreadKeys,
     activeThreads,
+    readyThreads,
+    childDecisions,
     inputThreads,
     workingThreads,
     pullRequestThreads,
@@ -1541,10 +1642,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
+    runGroups: workspace && byProject ? (folderGroups ?? projectGroups) : null,
     folderGroups,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
-    exclusiveShelves: boringSidebarEnabled && shelvesDocked,
+    workspace,
+    deferred,
+    exclusiveShelves: boringSidebarEnabled && shelvesDocked && !workspace,
     shelvesDocked,
   });
   publishSidebarOrder({ orderedThreadKeys: allOrderedThreadKeys, threadByKey, sectionByThreadKey });
@@ -1847,7 +1951,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     key: string;
     requestId: string;
   } | null>(null);
-  const dialogThread = dialogTarget && threadByKey.get(dialogTarget.key);
+  const dialogThread =
+    dialogTarget &&
+    (threadByKey.get(dialogTarget.key) ??
+      childDecisions.find(({ child }) => threadShellKey(child) === dialogTarget.key)?.child);
   if (
     dialogTarget &&
     (!dialogThread || pendingRequest(dialogThread)?.id !== dialogTarget.requestId)
@@ -1856,7 +1963,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   }
   const activateRow = useStableCallback((threadRef: ScopedThreadRef) => {
     const key = scopedThreadKey(threadRef);
-    const thread = inputThreads.find((entry) => threadShellKey(entry) === key);
+    const thread =
+      inputThreads.find((entry) => threadShellKey(entry) === key) ??
+      childDecisions.find(({ child }) => threadShellKey(child) === key)?.child;
     const request = thread && pendingRequest(thread);
     if (request) {
       setDialogTarget({ key, requestId: request.id });
@@ -1899,7 +2008,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   ): (() => void) | null => {
     if (readRouteThreadKey(router) !== threadKey) return null;
     const shell = threadByKeyRef.current.get(threadKey);
-    const orderedKeys = orderedThreadKeysRef.current;
+    const reviewing = readyThreads.some((entry) => threadShellKey(entry) === threadKey);
+    const orderedKeys = reviewing ? readyThreads.map(threadShellKey) : orderedThreadKeysRef.current;
     const settledKeys = settledThreadKeysRef.current;
     const snoozedKeys = snoozedThreadKeysRef.current;
     const anchorKey = routeThreadKey === threadKey ? routeRowThreadKey : null;
@@ -1927,9 +2037,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return (
           thread !== null &&
           thread.settledOverride !== "settled" &&
+          (!reviewing || isReadyResult(thread, deferred)) &&
           !effectiveSnoozed(thread, { now })
         );
       });
+      if (readRouteThreadKey(router) !== threadKey) return;
       if (nextRef) navigateToThread(nextRef);
       else if (shell) void handleNewThread(scopeProjectRef(shell.environmentId, shell.projectId));
       else void router.navigate({ to: "/" });
@@ -1981,10 +2093,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
   useEffect(() => registerSettleAndAdvance(attemptSettleStable), [attemptSettleStable]);
   // Send-and-next stops at the end of the list (new thread) instead of wrapping to the top.
-  const planNextThreadStable = useStableCallback(
-    (threadRef: ScopedThreadRef) =>
-      planForwardNavigation(scopedThreadKey(threadRef), undefined, false) ?? (() => {}),
-  );
+  const planNextThreadStable = useStableCallback((threadRef: ScopedThreadRef) => {
+    const key = scopedThreadKey(threadRef);
+    const origin = router.state.location.state.intervention;
+    if (origin?.target === key)
+      return () => {
+        if (readRouteThreadKey(router) === key && readThreadShell(origin.returnTo))
+          void navigateToThread(origin.returnTo);
+      };
+    return planForwardNavigation(key, undefined, false) ?? (() => {});
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's list order in the module-level advanceToNextThread registry
   useEffect(() => registerAdvanceToNextThread(planNextThreadStable), [planNextThreadStable]);
   const settleThreads = (threadKeys: readonly string[]) => {
@@ -3913,16 +4031,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const rowVariant = outline
       ? "outline"
       : inputRow
-        ? "slim"
-        : folderRow
-          ? folderRowsMultiline
-            ? "folder-multiline"
-            : "folder"
-          : isCard
-            ? "card"
-            : boringSidebarEnabled
-              ? "shelf"
-              : "slim";
+        ? workspace
+          ? "workspace-compact"
+          : "slim"
+        : workspace && !folderRow && isCard && Object.keys(storedRowLayout).length === 0
+          ? compactRows
+            ? "workspace-compact"
+            : "workspace"
+          : folderRow
+            ? folderRowsMultiline
+              ? "folder-multiline"
+              : "folder"
+            : isCard
+              ? "card"
+              : boringSidebarEnabled
+                ? "shelf"
+                : "slim";
     return (
       <MemoSidebarListThreadRow
         key={threadKey}
@@ -3997,6 +4121,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
         timestampFormat={timestampFormat}
         onThreadClick={handleThreadClickStable}
+        onBrief={workspace && !inputRow ? showBrief : undefined}
         onRowActivate={activateRow}
         onThreadActivate={navigateToThread}
         onStartRename={startThreadRename}
@@ -4018,42 +4143,111 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
   };
 
-  const boringDockShelves = boringSidebarEnabled
-    ? [
-        {
-          shelf: "working" as const,
-          label: gt({ context: "sidebar section" })`Working`,
-          count: workingThreads.length,
-          expanded: workingShelfExpanded,
-          threads: workingThreads,
-          tail: null,
-        },
-        {
-          shelf: "pull-request" as const,
-          label: gt({ context: "sidebar section" })`Awaiting PR`,
-          count: pullRequestThreads.length,
-          expanded: pullRequestShelfExpanded,
-          threads: pullRequestThreads,
-          tail: null,
-        },
-        {
-          shelf: "snoozed" as const,
-          label: gt({ context: "sidebar section" })`Snoozed`,
-          count: snoozedThreads.length,
-          expanded: snoozedShelfExpanded,
-          threads: snoozedThreads,
-          tail: null,
-        },
-        {
-          shelf: "settled" as const,
-          label: gt({ context: "sidebar section" })`Settled`,
-          count: settledCount,
-          expanded: settledShelfExpanded,
-          threads: renderedSettledThreads,
-          tail: showMoreSettledRow,
-        },
-      ].filter((shelf) => shelf.count > 0)
-    : null;
+  const briefThread = briefKey
+    ? (threadByKey.get(briefKey) ??
+      searchableThreads.find((thread) => threadShellKey(thread) === briefKey))
+    : undefined;
+  const openWorkspaceThread = (thread: EnvironmentThreadShell) => {
+    const target = threadShellKey(thread);
+    const steer =
+      routeThreadRef &&
+      routeThreadKey !== target &&
+      workingThreads.some((entry) => threadShellKey(entry) === target);
+    return navigateToThread(
+      scopeThreadRef(thread.environmentId, thread.id),
+      steer && routeThreadRef ? { intervention: { returnTo: routeThreadRef, target } } : undefined,
+    );
+  };
+  const reviewedThread = readyThreads.find((thread) => threadShellKey(thread) === routeThreadKey);
+  const reviewRoot =
+    reviewedThread &&
+    (reviewedThread.worktreePath ??
+      projectByKey.get(`${reviewedThread.environmentId}:${reviewedThread.projectId}`)
+        ?.workspaceRoot);
+  const workActions = {
+    project: searchProjectTitleOf,
+    projectInfo: (thread: EnvironmentThreadShell) => {
+      const key = `${thread.environmentId}:${thread.projectId}` as const;
+      const project = projectByKey.get(key);
+      const fallbackProjects = projectIconFallbacksByKey.get(key);
+      return project ? { project, ...(fallbackProjects ? { fallbackProjects } : {}) } : undefined;
+    },
+    selected: routeRowThreadKey,
+    open: openWorkspaceThread,
+    inspect: (thread: EnvironmentThreadShell) => setBriefKey(threadShellKey(thread)),
+  };
+  const skipResult = (thread: EnvironmentThreadShell) => {
+    const next = readyThreads[(readyThreads.indexOf(thread) + 1) % readyThreads.length];
+    if (next && next !== thread) void openWorkspaceThread(next);
+  };
+  const changeDisposition = async (thread: EnvironmentThreadShell, later: boolean) => {
+    const key = threadShellKey(thread);
+    const run = thread.latestRun;
+    if (!run || changingResults.current.has(key)) return;
+    if (thread.source.deferredRunId === undefined) {
+      setDeferred((prior) =>
+        later
+          ? { ...prior, [key]: run.runId }
+          : Object.fromEntries(Object.entries(prior).filter(([id]) => id !== key)),
+      );
+    } else {
+      changingResults.current.add(key);
+      const result = await updateThreadMetadata({
+        environmentId: thread.environmentId,
+        input: { threadId: thread.id, resultDisposition: { runId: run.runId, later } },
+      }).finally(() => changingResults.current.delete(key));
+      if (result._tag === "Failure") {
+        if (!isAtomCommandInterrupted(result))
+          toastManager.add({
+            type: "error",
+            title:
+              thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
+              gt`An error occurred.`,
+          });
+        return;
+      }
+    }
+    setLastDeferred(later ? thread : null);
+    if (later && routeRowThreadKey === key && readRouteThreadKey(router) === key)
+      skipResult(thread);
+  };
+  const boringDockShelves =
+    boringSidebarEnabled || workspace
+      ? [
+          {
+            shelf: "working" as const,
+            label: gt({ context: "sidebar section" })`Working`,
+            count: workingThreads.length,
+            expanded: workingShelfExpanded,
+            threads: workingThreads,
+            tail: null,
+          },
+          {
+            shelf: "pull-request" as const,
+            label: gt({ context: "sidebar section" })`Awaiting PR`,
+            count: pullRequestThreads.length,
+            expanded: pullRequestShelfExpanded,
+            threads: pullRequestThreads,
+            tail: null,
+          },
+          {
+            shelf: "snoozed" as const,
+            label: gt({ context: "sidebar section" })`Snoozed`,
+            count: snoozedThreads.length,
+            expanded: snoozedShelfExpanded,
+            threads: snoozedThreads,
+            tail: null,
+          },
+          {
+            shelf: "settled" as const,
+            label: gt({ context: "sidebar section" })`Settled`,
+            count: settledCount,
+            expanded: settledShelfExpanded,
+            threads: renderedSettledThreads,
+            tail: showMoreSettledRow,
+          },
+        ].filter((shelf) => shelf.count > 0 && (!workspace || shelf.shelf !== "working"))
+      : null;
   const openBoringDockShelf = boringDockShelves?.find((shelf) => shelf.expanded) ?? null;
   const shelfDockTabs =
     shelvesDocked && boringDockShelves !== null && boringDockShelves.length > 0 ? (
@@ -4122,17 +4316,93 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ) : null}
     </>
   );
-  const shelfDockSections =
-    inputThreads.length === 0 ? (
-      shelfDockLists
-    ) : (
-      <>
-        <SidebarShelfDockList label={gt`Awaiting Input`}>
-          {inputThreads.map((thread) => renderThreadRow(thread, "working"))}
-        </SidebarShelfDockList>
-        {shelfDockLists}
-      </>
-    );
+  const waitingThreads = workspace
+    ? workingThreads.filter(
+        (thread) =>
+          thread.blockedOnThreadWait ||
+          thread.runtime?.status === "waiting" ||
+          thread.runtime?.status === "idle",
+      )
+    : EMPTY_THREADS;
+  const waitingKeys = new Set(waitingThreads.map(threadShellKey));
+  const decisionCount = inputThreads.length + childDecisions.length;
+  const shelfDockSections = workspace ? (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <RunningList
+        {...workActions}
+        threads={
+          waitingThreads.length
+            ? workingThreads.filter((thread) => !waitingKeys.has(threadShellKey(thread)))
+            : workingThreads
+        }
+        grouped={byProject}
+        group={() => setByProject(!byProject)}
+        machine={(thread) => environmentLabelById.get(thread.environmentId)}
+        expanded={workingShelfExpanded}
+        toggle={toggleWorkingShelf}
+      />
+      <div className="order-first max-h-[34vh] shrink-0 overflow-y-auto">
+        {decisionCount ? (
+          <section className="max-h-[34vh] overflow-y-auto border-b border-sidebar-border pb-1">
+            <div className="flex h-8 items-center gap-2 px-2 text-xs font-medium">
+              <span className="size-2 rounded-full bg-warning" />
+              {gt`Awaiting Input`}
+              <span className="text-muted-foreground">{decisionCount}</span>
+            </div>
+            {childDecisions.map(({ child, parent }) => (
+              <SharedTooltipTrigger
+                key={threadShellKey(child)}
+                label={parent.title + " → " + child.title}
+                side="left"
+                render={
+                  <button
+                    type="button"
+                    className="flex h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 text-start text-sm hover:bg-sidebar-row-hover"
+                    onClick={() => activateRow(scopeThreadRef(child.environmentId, child.id))}
+                  />
+                }
+              >
+                <WorkspaceIdentity info={workActions.projectInfo(child)} />
+                <span className="max-w-[35%] truncate text-secondary-label">{parent.title}</span>
+                <span aria-hidden>→</span>
+                <span className="min-w-0 flex-1 truncate">{child.title}</span>
+                <span className="max-w-1/4 truncate text-xs text-secondary-label">
+                  {environmentLabelById.get(child.environmentId)}
+                </span>
+              </SharedTooltipTrigger>
+            ))}
+            <SidebarShelfDockList label={gt`Awaiting Input`}>
+              {inputThreads.map((thread) => renderThreadRow(thread, "working"))}
+            </SidebarShelfDockList>
+          </section>
+        ) : null}
+      </div>
+      {waitingThreads.length ? (
+        <details className="max-h-[28vh] overflow-y-auto border-t border-sidebar-border">
+          <summary className="cursor-pointer px-2 py-2 text-xs font-medium text-muted-foreground">
+            {gt`Waiting`} · {waitingThreads.length}
+          </summary>
+          <SidebarShelfDockList label={gt`Waiting`}>
+            {waitingThreads.map((thread) => renderThreadRow(thread, "working"))}
+          </SidebarShelfDockList>
+        </details>
+      ) : null}
+      {shelfDockLists ? (
+        <div className="max-h-[38vh] overflow-y-auto border-t border-sidebar-border">
+          {shelfDockLists}
+        </div>
+      ) : null}
+    </div>
+  ) : inputThreads.length === 0 ? (
+    shelfDockLists
+  ) : (
+    <>
+      <SidebarShelfDockList label={gt`Awaiting Input`}>
+        {inputThreads.map((thread) => renderThreadRow(thread, "working"))}
+      </SidebarShelfDockList>
+      {shelfDockLists}
+    </>
+  );
   return (
     <SidebarFolderDrop>
       {dialogThread && dialogTarget ? (
@@ -4149,6 +4419,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             }}
           />
         </Suspense>
+      ) : null}
+      {briefThread ? (
+        <WorkBrief
+          key={briefKey}
+          thread={briefThread}
+          context={[
+            searchProjectTitleOf(briefThread),
+            environmentLabelById.get(briefThread.environmentId),
+            briefThread.branch,
+            briefThread.modelSelection.model,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          close={() => setBriefKey(null)}
+          open={() => {
+            setBriefKey(null);
+            void openWorkspaceThread(briefThread);
+          }}
+        />
       ) : null}
       <SidebarChromeHeader isElectron={isElectron} />
       <SidebarContent
@@ -4206,6 +4495,36 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            {workspace && !isSearchingThreads ? (
+              <ReadyQueue
+                {...workActions}
+                compact={compactRows}
+                setCompact={setCompactRows}
+                threads={readyThreads}
+                idleCount={activeThreads.length + pinnedThreads.length}
+                sections={
+                  !shelfDock && !shelfDockButton ? (
+                    <SidebarShelfDockButton
+                      host={null}
+                      workingCount={workingThreads.length + decisionCount}
+                      routeThreadKey={routeThreadKey}
+                      tabs={shelfDockTabs}
+                    >
+                      {shelfDockSections}
+                    </SidebarShelfDockButton>
+                  ) : null
+                }
+                review={
+                  reviewedThread && reviewRoot
+                    ? { thread: reviewedThread, cwd: reviewRoot }
+                    : undefined
+                }
+                defer={(thread) => void changeDisposition(thread, true)}
+                skip={skipResult}
+                settle={(thread) => attemptSettle(scopeThreadRef(thread.environmentId, thread.id))}
+                undo={lastDeferred ? () => void changeDisposition(lastDeferred, false) : null}
+              />
+            ) : null}
           </SidebarGroup>
         }
       >
@@ -4619,12 +4938,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />
       {shelvesDocked &&
-      inputThreads.length +
-        workingThreads.length +
-        pullRequestThreads.length +
-        snoozedThreads.length +
-        settledCount >
-        0 ? (
+      (workspace ||
+        inputThreads.length +
+          workingThreads.length +
+          pullRequestThreads.length +
+          snoozedThreads.length +
+          settledCount >
+          0) ? (
         shelfDock !== null ? (
           <SidebarShelfDock host={shelfDock} tabs={shelfDockTabs}>
             {shelfDockSections}
@@ -4632,7 +4952,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ) : shelfDockButton !== null ? (
           <SidebarShelfDockButton
             host={shelfDockButton}
-            workingCount={workingThreads.length + inputThreads.length}
+            workingCount={workingThreads.length + decisionCount}
             routeThreadKey={routeThreadKey}
             tabs={shelfDockTabs}
           >

@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
+  ThreadId,
   VcsProjectReleaseCommit,
   VcsProjectReleaseStatusResult,
 } from "@t3tools/contracts";
@@ -26,6 +27,7 @@ import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Spinner } from "../ui/spinner";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
+import { ReleaseQueueButton } from "./ReleaseQueue";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
@@ -224,7 +226,9 @@ function FetchButton({ fetching, onFetch }: { fetching: boolean; onFetch: () => 
 export function ThreadDetailsMerges({
   environmentId,
   cwd,
+  threadId,
 }: {
+  threadId?: ThreadId;
   environmentId: EnvironmentId;
   cwd: string;
 }) {
@@ -245,6 +249,18 @@ export function ThreadDetailsMerges({
   const [fetching, setFetching] = useState(false);
   const releases = query.data;
   if (releases === null || !releases.isRepo) return null;
+
+  if (threadId && releases.releaseQueue && canFetch) {
+    return (
+      <ThreadDetailsSection
+        headingId="thread-details-merges-heading"
+        title={gt`Release queue`}
+        showHeading={false}
+      >
+        <ReleaseQueueButton environmentId={environmentId} cwd={cwd} threadId={threadId} panel />
+      </ThreadDetailsSection>
+    );
+  }
 
   const fetchReleases = async () => {
     if (fetching || !canFetch) return;

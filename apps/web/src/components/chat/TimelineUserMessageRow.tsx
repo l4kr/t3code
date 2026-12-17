@@ -993,7 +993,7 @@ function UserTimelineRow({
 
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble, so both keep the actions on their own line.
-  const floatActions = row.groupedWithNext === true && !coarsePointer;
+  const floatActions = !coarsePointer && (row.groupedWithNext === true || (!note && !folded));
   const messageActions = (
     <div
       className={cn(

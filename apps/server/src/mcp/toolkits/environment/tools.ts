@@ -3,6 +3,7 @@ import {
   BackgroundActivityProfileSelection,
   ExecutionEnvironmentDescriptor,
   HostPressureLevel,
+  MachineReservation,
   McpServerName,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
@@ -176,7 +177,24 @@ export const gameSlotTool = Tool.make("t3_game_slot", {
   }),
 }).annotate(Tool.Destructive, false);
 
+const machineReservationTool = Tool.make("t3_machine_reservation", {
+  ...shared,
+  dependencies: [...shared.dependencies, MachineQueue.MachineQueue],
+  description:
+    "Only on explicit request. Reserve this host's new managed runs, game and device sessions (machine), or simulators only. Default owner is the user. With forThisRun the caller can keep working. Omit minutes to hold until the run ends. Existing jobs and external shells continue. Use status to get the id before extend or end.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    action: Schema.Literals(["status", "reserve", "extend", "end"]),
+    scope: Schema.optionalKey(MachineReservation.fields.scope),
+    minutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))),
+    id: Schema.optionalKey(TrimmedNonEmptyString),
+    forThisRun: Schema.optionalKey(Schema.Boolean),
+  }),
+  success: Schema.Struct({ reservation: Schema.NullOr(MachineReservation) }),
+}).annotate(Tool.Destructive, true);
+
 export const EnvironmentToolkit = Toolkit.make(
+  machineReservationTool,
   gameSlotTool,
   EnvironmentReadTool,
   EnvironmentPreferencesTool,

@@ -1,4 +1,4 @@
-import type { VcsProjectReleaseStatusResult } from "@t3tools/contracts";
+import { ThreadId, type VcsProjectReleaseStatusResult } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
@@ -136,6 +136,559 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
           return yield* fn({ root, bare, repo, worktree });
         }),
       );
+
+    it.effect(
+      "pins only inspected files across worktrees and rejects stale or duplicate requests",
+      () =>
+        withRepos(({ repo, worktree }) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            const service = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+            const threadId = ThreadId.make("fix-1");
+            const file = path.join(worktree, "init.txt");
+            yield* fs.writeFileString(file, "partially staged");
+            yield* runGit(worktree, ["add", "init.txt"]);
+            yield* fs.writeFileString(file, "final");
+            yield* fs.writeFileString(path.join(worktree, "other.txt"), "unrelated");
+            const inspect = service.releaseQueue({ cwd: worktree, action: { kind: "inspect" } });
+            const { inspection } = yield* inspect;
+            if (!inspection) return yield* Effect.die("Missing inspection");
+            expect(inspection.files).toEqual(["init.txt", "other.txt"]);
+            const stage = service.releaseQueue({
+              cwd: worktree,
+              action: {
+                kind: "stage",
+                threadId,
+                title: "Test change",
+                files: ["init.txt"],
+                expected: null,
+                tree: inspection.tree,
+                head: inspection.head,
+                base: inspection.base,
+              },
+            });
+            yield* fs.writeFileString(file, "changed");
+            expect(yield* Effect.isFailure(stage)).toBe(true);
+            yield* fs.writeFileString(file, "final");
+            yield* stage;
+            expect(yield* Effect.isFailure(stage)).toBe(true);
+            const status = yield* service.refreshProjectReleases({ cwd: repo });
+            const item = status.releaseQueue?.staged[0];
+            if (!item) return yield* Effect.die("Missing staged change");
+            expect(item.threadId).toBe(threadId);
+            yield* runGit(repo, ["diff", "--quiet", item.revision, "HEAD", "--", "other.txt"]);
+            yield* runGit(worktree, ["diff", "--quiet", item.revision, "--", "init.txt"]);
+            yield* fs.writeFileString(file, "partially staged");
+            yield* runGit(worktree, ["diff", "--quiet", "--", "init.txt"]);
+            yield* runGit(repo, ["worktree", "remove", "--force", worktree]);
+            const prepare = service.releaseQueue({
+              cwd: repo,
+              action: {
+                kind: "prepare",
+                mode: "preview",
+                threadId: ThreadId.make("preview-1"),
+                target: "simulator",
+                revisions: [item.revision],
+              },
+            });
+            const batch = yield* prepare;
+            expect(batch.queue.current?.revisions).toEqual([item.revision]);
+            expect(yield* Effect.isFailure(prepare)).toBe(true);
+            const ref = batch.queue.current?.revision;
+            if (!ref) return yield* Effect.die("Missing run");
+            yield* runGit(repo, ["update-ref", "refs/l4code/receipts/" + ref, item.base]);
+            const wrong = yield* service.refreshProjectReleases({ cwd: repo });
+            expect(wrong.releaseQueue?.current?.revision).toBe(ref);
+            yield* runGit(repo, ["update-ref", "refs/l4code/receipts/" + ref, item.revision]);
+            const unverified = yield* service.refreshProjectReleases({ cwd: repo });
+            expect(unverified.releaseQueue?.current?.revision).toBe(ref);
+            const proof = {
+              checks: "Review and integrated tests passed",
+              delivery: "Simulator installed",
+              open: "Start App",
+              stop: "Close App",
+            };
+            yield* runGit(repo, [
+              "notes",
+              "--ref=l4code/releases",
+              "add",
+              "-m",
+              JSON.stringify({ ...proof, result: item.revision }),
+              ref,
+            ]);
+            yield* runGit(repo, ["update-ref", "refs/l4code/receipts/" + ref, item.revision]);
+            const previewed = yield* service.refreshProjectReleases({ cwd: repo });
+            expect(previewed.releaseQueue?.history[0]?.result).toBe(item.revision);
+            expect(previewed.releaseQueue?.history[0]?.proof).toEqual({
+              ...proof,
+              result: item.revision,
+            });
+            expect(previewed.releaseQueue?.staged[0]).toEqual(item);
+            const next = yield* service.releaseQueue({
+              cwd: repo,
+              action: {
+                kind: "prepare",
+                mode: "ship",
+                threadId: ThreadId.make("ship-1"),
+                preview: ref,
+                revisions: [item.revision],
+              },
+            });
+            const lock = next.queue.current?.revision;
+            if (!lock) return yield* Effect.die("Missing lock");
+            expect(
+              yield* Effect.isFailure(
+                service.releaseQueue({ cwd: repo, action: { kind: "release", revision: ref } }),
+              ),
+            ).toBe(true);
+            yield* runGit(repo, ["switch", "-c", "mismatched"]);
+            yield* fs.writeFileString(path.join(repo, "other.txt"), "not what I previewed");
+            yield* runGit(repo, ["add", "other.txt"]);
+            yield* runGit(repo, ["commit", "-m", "unrelated"]);
+            const unrelated = (yield* fs.readFileString(
+              path.join(repo, ".git", "refs", "heads", "mismatched"),
+            )).trim();
+            yield* runGit(repo, [
+              "notes",
+              "--ref=l4code/releases",
+              "add",
+              "-m",
+              JSON.stringify({ ...proof, result: unrelated }),
+              lock,
+            ]);
+            yield* runGit(repo, ["update-ref", "refs/l4code/receipts/" + lock, unrelated]);
+            yield* runGit(repo, ["push", "origin", "mismatched:main"]);
+            const mismatch = yield* service.refreshProjectReleases({ cwd: repo });
+            expect(mismatch.releaseQueue?.current?.revision).toBe(lock);
+            expect(mismatch.releaseQueue?.staged).toEqual([item]);
+            expect(mismatch.releaseQueue?.targetHead).toBe(unrelated);
+            yield* service.releaseQueue({ cwd: repo, action: { kind: "release", revision: lock } });
+            yield* runGit(repo, ["switch", "main"]);
+            yield* runGit(repo, ["merge", "--ff-only", "origin/main"]);
+            yield* runGit(repo, ["commit", "--allow-empty", "-m", "later change"]);
+            yield* runGit(repo, ["push", "origin", "main"]);
+            expect(
+              yield* Effect.isFailure(
+                service.releaseQueue({
+                  cwd: repo,
+                  action: {
+                    kind: "prepare",
+                    mode: "ship",
+                    threadId: ThreadId.make("ship-2"),
+                    preview: ref,
+                    revisions: [item.revision],
+                  },
+                }),
+              ),
+            ).toBe(true);
+            const undo = yield* service.releaseQueue({
+              cwd: repo,
+              action: { kind: "unstage", revision: item.revision },
+            });
+            expect(undo.queue.staged).toEqual([]);
+            yield* runGit(repo, ["cat-file", "-e", item.revision]);
+          }),
+        ),
+    );
+
+    it.effect(
+      "stages the dependent branch first without tying unrelated partial fixes to its shared head",
+      () =>
+        withRepos(({ repo, worktree }) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            const service = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+            const save = Effect.fn("save")(function* (id: string, selected?: string[]) {
+              const { inspection } = yield* service.releaseQueue({
+                cwd: worktree,
+                action: { kind: "inspect" },
+              });
+              if (!inspection) return yield* Effect.die("Missing inspection");
+              const { queue } = yield* service.releaseQueue({
+                cwd: worktree,
+                action: {
+                  ...inspection,
+                  kind: "stage",
+                  threadId: ThreadId.make(id),
+                  title: id,
+                  files: selected ?? inspection.files,
+                  expected: null,
+                },
+              });
+              return queue.staged;
+            });
+            yield* fs.writeFileString(path.join(worktree, "init.txt"), "A");
+            yield* runGit(worktree, ["commit", "-am", "base fix"]);
+            yield* runGit(worktree, ["switch", "-c", "feat/two"]);
+            yield* fs.writeFileString(path.join(worktree, "init.txt"), "A and B");
+            yield* runGit(worktree, ["commit", "-am", "depends on A"]);
+            const first = (yield* save("B"))[0];
+            if (!first) return yield* Effect.die("Missing B");
+            const running = (yield* service.releaseQueue({
+              cwd: repo,
+              action: {
+                kind: "prepare",
+                mode: "ship",
+                threadId: ThreadId.make("coordinator"),
+                revisions: [first.revision],
+              },
+            })).queue.current;
+            if (!running) return yield* Effect.die("Missing claim");
+            yield* fs.writeFileString(path.join(worktree, "independent.txt"), "B-side edit");
+            yield* save("independent", ["independent.txt"]);
+            yield* runGit(worktree, ["switch", "feat/one"]);
+            yield* fs.writeFileString(path.join(worktree, "other.txt"), "separate");
+            yield* save("separate", ["other.txt"]);
+            expect(yield* Effect.isFailure(save("A", ["init.txt"]))).toBe(true);
+            yield* service.releaseQueue({
+              cwd: repo,
+              action: { kind: "release", revision: running.revision },
+            });
+            const fixes = yield* save("A", ["init.txt"]);
+            const a = fixes.find((item) => item.threadId === "A");
+            const b = fixes.find((item) => item.threadId === "B");
+            const other = fixes.find((item) => item.threadId === "separate");
+            if (!a || !b || !other) return yield* Effect.die("Missing staged change");
+            expect(b.dependencies).toEqual([a.revision]);
+            expect(a.dependencies).toEqual([]);
+            expect(other.dependencies).toEqual([]);
+            expect(fixes.find((item) => item.threadId === "independent")?.dependencies).toEqual([]);
+            expect(fixes.indexOf(a)).toBeLessThan(fixes.indexOf(b));
+            yield* runGit(worktree, ["switch", "feat/two"]);
+            const later = yield* save("also-independent", ["independent.txt"]);
+            expect(
+              later.find((item) => item.threadId === "also-independent")?.dependencies,
+            ).toEqual([]);
+            expect(
+              yield* Effect.isFailure(
+                service.releaseQueue({
+                  cwd: repo,
+                  action: { kind: "unstage", revision: a.revision },
+                }),
+              ),
+            ).toBe(true);
+          }),
+        ),
+    );
+
+    it.effect(
+      "keeps release history available when queue storage cannot be decoded and refuses mutations",
+      () =>
+        withRepos(({ repo }) =>
+          Effect.gen(function* () {
+            const service = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+            yield* runGit(repo, ["update-ref", "refs/l4code/release-queue", "HEAD"]);
+            const status = yield* service.refreshProjectReleases({ cwd: repo });
+            expect(status.latestReleaseTag).toBe("v0.1.0");
+            expect(status.releaseQueue).toBeUndefined();
+            expect(
+              yield* Effect.isFailure(
+                service.releaseQueue({ cwd: repo, action: { kind: "inspect" } }),
+              ),
+            ).toBe(true);
+          }),
+        ),
+    );
+
+    it.effect(
+      "keeps every conflicting config change and checks dependency boundaries before starting an agent",
+      () =>
+        withRepos(({ repo, worktree }) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            const service = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+            const initial = "limit=10\napi=1\n\n\n\n\n\nworker=1\n";
+            const file = path.join(worktree, "config.ini");
+            yield* fs.writeFileString(path.join(repo, "config.ini"), initial);
+            yield* runGit(repo, ["add", "config.ini"]);
+            yield* runGit(repo, ["commit", "-m", "base limits"]);
+            yield* runGit(repo, ["push", "origin", "main"]);
+            yield* runGit(worktree, ["merge", "--ff-only", "origin/main"]);
+            const save = Effect.fn("save")(function* (id: string, config: string) {
+              yield* fs.writeFileString(file, config);
+              const { inspection } = yield* service.releaseQueue({
+                cwd: worktree,
+                action: { kind: "inspect" },
+              });
+              if (!inspection) return yield* Effect.die("Missing inspection");
+              const result = yield* service.releaseQueue({
+                cwd: worktree,
+                action: {
+                  kind: "stage",
+                  ...inspection,
+                  threadId: ThreadId.make(id),
+                  title: id,
+                  expected: null,
+                },
+              });
+              const item = result.queue.staged.at(-1);
+              if (!item) return yield* Effect.die("Missing saved change");
+              return item;
+            });
+            const first = yield* save("api", initial.replace("api=1", "api=6"));
+            const second = yield* save("workers", initial.replace("worker=1", "worker=7"));
+            const third = yield* save("api-override", initial.replace("api=1", "api=5"));
+            yield* runGit(worktree, ["restore", "config.ini"]);
+            yield* runGit(worktree, ["merge", "--ff-only", first.revision]);
+            yield* runGit(worktree, ["merge", "--no-edit", second.revision]);
+            const text = yield* fs.readFileString(file);
+            const values = text
+              .trim()
+              .split(/\n+/)
+              .map((line) => Number(line.split("=")[1]));
+            expect(values).toEqual([10, 6, 7]);
+            expect((values[1] ?? 0) + (values[2] ?? 0)).toBeGreaterThan(values[0] ?? 0);
+            const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+            const code = yield* spawner.exitCode(
+              ChildProcess.make("git", ["merge", "--no-commit", third.revision], {
+                cwd: worktree,
+                env: { GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com" },
+              }),
+            );
+            expect(code).toBe(1);
+            expect(yield* fs.readFileString(file)).toContain("<<<<<<<");
+            yield* runGit(worktree, ["merge", "--abort"]);
+            const dependent = yield* save("combined", text + "test=1\n");
+            expect(dependent.dependencies).toEqual([first.revision, second.revision]);
+            expect(
+              yield* Effect.isFailure(
+                service.releaseQueue({
+                  cwd: repo,
+                  action: { kind: "unstage", revision: first.revision },
+                }),
+              ),
+            ).toBe(true);
+            expect(
+              yield* Effect.isFailure(
+                service.releaseQueue({
+                  cwd: repo,
+                  action: {
+                    kind: "prepare",
+                    mode: "ship",
+                    threadId: ThreadId.make("coordinator"),
+                    revisions: [dependent.revision],
+                  },
+                }),
+              ),
+            ).toBe(true);
+            const ready = yield* service.releaseQueue({
+              cwd: repo,
+              action: {
+                kind: "prepare",
+                mode: "ship",
+                threadId: ThreadId.make("coordinator"),
+                revisions: [first.revision, second.revision, third.revision, dependent.revision],
+              },
+            });
+            const claim = ready.queue.current;
+            if (!claim) return yield* Effect.die("Missing combined claim");
+            expect(claim.revisions.length).toBe(4);
+            yield* runGit(worktree, ["restore", "config.ini"]);
+            yield* runGit(worktree, ["merge", "--no-edit", "-X", "theirs", dependent.revision]);
+            expect(yield* fs.readFileString(file)).toEqual(text + "test=1\n");
+            const conflict = yield* spawner.exitCode(
+              ChildProcess.make("git", ["merge", "--no-commit", third.revision], {
+                cwd: worktree,
+                env: { GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com" },
+              }),
+            );
+            expect(conflict).toBe(1);
+            const integrated = "limit=12\napi=5\n\n\n\n\n\nworker=7\ntest=1\n";
+            yield* fs.writeFileString(file, integrated);
+            yield* runGit(worktree, ["commit", "-am", "respect overrides and combined capacity"]);
+            for (const id of claim.revisions)
+              yield* runGit(worktree, ["merge-base", "--is-ancestor", id, "HEAD"]);
+            const result = (yield* fs.readFileString(
+              path.join(repo, ".git", "refs", "heads", "feat", "one"),
+            )).trim();
+            const receipt = "refs/l4code/receipts/" + claim.revision;
+            const report = Effect.fn("report")(function* (revision: string) {
+              yield* runGit(repo, [
+                "notes",
+                "--ref=l4code/releases",
+                "add",
+                "-f",
+                "-m",
+                JSON.stringify({
+                  result: revision,
+                  checks: "config totals",
+                  delivery: "published",
+                  deployed: "test host",
+                  running: "health probe 200",
+                }),
+                claim.revision,
+              ]);
+              yield* runGit(repo, ["update-ref", receipt, revision]);
+              return (yield* service.refreshProjectReleases({ cwd: repo })).releaseQueue;
+            });
+            expect((yield* report(result))?.current?.revision).toBe(claim.revision);
+            expect((yield* report(first.revision))?.staged).toHaveLength(4);
+            yield* runGit(worktree, ["push", "origin", "HEAD:main"]);
+            expect((yield* report(first.revision))?.staged).toHaveLength(4);
+            const landed = yield* report(result);
+            expect(landed?.current).toBeNull();
+            expect(landed?.history[0]?.proof).toEqual({
+              result,
+              checks: "config totals",
+              delivery: "published",
+              deployed: "test host",
+              running: "health probe 200",
+            });
+            expect(landed?.staged).toEqual([]);
+            expect(
+              (yield* service.refreshProjectReleases({ cwd: repo })).releaseQueue?.history,
+            ).toHaveLength(1);
+            yield* runGit(repo, ["merge", "--ff-only", "origin/main"]);
+            expect(yield* fs.readFileString(path.join(repo, "config.ini"))).toBe(integrated);
+            yield* runGit(repo, ["diff", "--quiet", "main", "origin/main"]);
+          }),
+        ),
+    );
+
+    it.effect("keeps a fix staged when the ship agent holds it back", () =>
+      withRepos(({ repo, worktree }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const service = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+          const save = Effect.fn("save")(function* (id: string) {
+            yield* fs.writeFileString(path.join(worktree, id + ".txt"), id + "\n");
+            const { inspection } = yield* service.releaseQueue({
+              cwd: worktree,
+              action: { kind: "inspect" },
+            });
+            if (!inspection) return yield* Effect.die("Missing inspection");
+            const result = yield* service.releaseQueue({
+              cwd: worktree,
+              action: {
+                kind: "stage",
+                ...inspection,
+                threadId: ThreadId.make(id),
+                title: id,
+                expected: null,
+              },
+            });
+            const item = result.queue.staged.at(-1);
+            if (!item) return yield* Effect.die("Missing saved change");
+            yield* runGit(worktree, ["clean", "-fdq"]);
+            return item;
+          });
+          const kept = yield* save("alerts");
+          const held = yield* save("polls");
+          const ready = yield* service.releaseQueue({
+            cwd: repo,
+            action: {
+              kind: "prepare",
+              mode: "ship",
+              threadId: ThreadId.make("coordinator"),
+              revisions: [kept.revision, held.revision],
+            },
+          });
+          const claim = ready.queue.current;
+          if (!claim) return yield* Effect.die("Missing claim");
+          yield* runGit(worktree, ["merge", "--ff-only", kept.revision]);
+          yield* runGit(worktree, ["push", "origin", "HEAD:main"]);
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const result = (yield* spawner.string(
+            ChildProcess.make("git", ["rev-parse", "HEAD"], { cwd: worktree }),
+          )).trim();
+          yield* runGit(repo, [
+            "notes",
+            "--ref=l4code/releases",
+            "add",
+            "-m",
+            JSON.stringify({
+              result,
+              checks: "tests",
+              delivery: "pushed",
+              held: [held.revision],
+            }),
+            claim.revision,
+          ]);
+          yield* runGit(repo, ["update-ref", "refs/l4code/receipts/" + claim.revision, result]);
+          const queue = (yield* service.refreshProjectReleases({ cwd: repo })).releaseQueue;
+          expect(queue?.current).toBeNull();
+          expect(queue?.staged.map((fix) => fix.revision)).toEqual([held.revision]);
+          expect(queue?.history[0]?.revisions).toEqual([kept.revision]);
+        }),
+      ),
+    );
+
+    it.effect("ships a preview that held a fix back", () =>
+      withRepos(({ repo, worktree }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const service = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+          const save = Effect.fn("save")(function* (id: string) {
+            yield* fs.writeFileString(path.join(worktree, id + ".txt"), id + "\n");
+            const { inspection } = yield* service.releaseQueue({
+              cwd: worktree,
+              action: { kind: "inspect" },
+            });
+            if (!inspection) return yield* Effect.die("Missing inspection");
+            const result = yield* service.releaseQueue({
+              cwd: worktree,
+              action: {
+                kind: "stage",
+                ...inspection,
+                threadId: ThreadId.make(id),
+                title: id,
+                expected: null,
+              },
+            });
+            const item = result.queue.staged.at(-1);
+            if (!item) return yield* Effect.die("Missing saved change");
+            yield* runGit(worktree, ["clean", "-fdq"]);
+            return item;
+          });
+          const kept = yield* save("alerts");
+          const held = yield* save("polls");
+          const ready = yield* service.releaseQueue({
+            cwd: repo,
+            action: {
+              kind: "prepare",
+              mode: "preview",
+              target: "local",
+              threadId: ThreadId.make("coordinator"),
+              revisions: [kept.revision, held.revision],
+            },
+          });
+          const claim = ready.queue.current;
+          if (!claim) return yield* Effect.die("Missing claim");
+          yield* runGit(worktree, ["merge", "--ff-only", kept.revision]);
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const result = (yield* spawner.string(
+            ChildProcess.make("git", ["rev-parse", "HEAD"], { cwd: worktree }),
+          )).trim();
+          yield* runGit(repo, [
+            "notes",
+            "--ref=l4code/releases",
+            "add",
+            "-m",
+            JSON.stringify({ result, checks: "tests", delivery: "local", held: [held.revision] }),
+            claim.revision,
+          ]);
+          yield* runGit(repo, ["update-ref", "refs/l4code/receipts/" + claim.revision, result]);
+          const previewed = (yield* service.refreshProjectReleases({ cwd: repo })).releaseQueue;
+          expect(previewed?.history[0]?.revisions).toEqual([kept.revision]);
+          const shipping = yield* service.releaseQueue({
+            cwd: repo,
+            action: {
+              kind: "prepare",
+              mode: "ship",
+              threadId: ThreadId.make("shipper"),
+              revisions: [kept.revision],
+              preview: claim.revision,
+            },
+          });
+          expect(shipping.queue.current?.preview).toBe(claim.revision);
+        }),
+      ),
+    );
 
     it.effect(
       "streams live updates across worktrees when commits land and when a release tag is created",

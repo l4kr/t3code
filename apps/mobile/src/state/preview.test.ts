@@ -103,7 +103,10 @@ describe("mobile thread preview tabs", () => {
     const threadA = ThreadId.make("thread-mobile-preview-a");
     const keyA = scopedThreadKey({ environmentId: ENV_ID, threadId: threadA });
     mockPreview.listResponses.set(threadA, {
-      sessions: [makeSnapshot(threadA, "tab-1")],
+      sessions: [
+        makeSnapshot(threadA, "tab-1"),
+        { ...makeSnapshot(threadA, "tab-background"), reveal: false },
+      ],
       serverEpoch: "epoch-1",
       revision: 1,
     });

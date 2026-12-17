@@ -32,7 +32,7 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
 });
 
 it.each(["thread", "draft"] as const)(
-  "a long prompt grows the %s composer to the full chat height and leaves room for a terminal",
+  "a long prompt fills the %s composer and keeps its position under the terminal overlay",
   async (kind) => {
     const style = document.createElement("style");
     style.textContent = stylesheet;
@@ -89,10 +89,15 @@ it.each(["thread", "draft"] as const)(
     await vi.waitFor(() => {
       const canvas = box("[data-chat-canvas]");
       const top = box(
-        kind === "draft" ? "[data-draft-hero-headline]" : "[data-chat-composer-main-surface]",
+        kind === "draft" ? "[data-draft-hero-headline]" : "[data-composer-panel-tabs]",
       ).top;
       expect(top - canvas.top).toBeGreaterThanOrEqual(0);
       expect(top - canvas.top).toBeLessThanOrEqual(32);
+      if (kind === "thread") {
+        const tools = box("[data-composer-panel-tabs]");
+        expect(tools.height).toBeGreaterThan(0);
+        expect(box("[data-chat-composer-main-surface]").top - tools.bottom).toBeLessThanOrEqual(10);
+      }
       const bottom = box("[data-slot=composer-shell]").bottom;
       expect(canvas.bottom - bottom).toBeGreaterThanOrEqual(0);
       expect(canvas.bottom - bottom).toBeLessThanOrEqual(32);
@@ -101,12 +106,18 @@ it.each(["thread", "draft"] as const)(
 
     const tall = editor.element().clientHeight;
     if (kind === "thread") {
+      const originalCanvas = box("[data-chat-canvas]");
+      const originalShell = box("[data-slot=composer-shell]");
       const terminals = useTerminalUiStateStore.getState();
       await act(() => terminals.setTerminalOpen(threadRef, true));
       await vi.waitFor(() => {
         const drawer = box("[data-thread-terminal-drawer]");
         expect(drawer.height).toBeGreaterThanOrEqual(180);
-        expect(box("[data-slot=composer-shell]").bottom).toBeLessThanOrEqual(drawer.top);
+        expect(box("[data-slot=composer-shell]").toJSON()).toEqual(originalShell.toJSON());
+        expect(box("[data-chat-canvas]").toJSON()).toEqual(originalCanvas.toJSON());
+        expect(editor.element().clientHeight).toBe(tall);
+        expect(drawer.top).toBeLessThan(originalShell.bottom);
+        expect(drawer.bottom).toBeLessThanOrEqual(window.innerHeight);
         expect(box("[data-chat-composer-main-surface]").top).toBeGreaterThanOrEqual(
           box("[data-chat-canvas]").top,
         );
@@ -118,12 +129,21 @@ it.each(["thread", "draft"] as const)(
       );
       drawerObserver.observe(drawer);
       await vi.waitFor(() => expect(drawerHeights).not.toEqual([]));
-      await page.viewport(1280, 600);
-      await vi.waitFor(() => expect(box("[data-chat-canvas]").bottom).toBeLessThan(421));
-      await page.viewport(1280, 700);
-      await vi.waitFor(() => expect(box("[data-chat-canvas]").bottom).toBeLessThan(521));
-      await page.viewport(1280, 900);
-      await vi.waitFor(() => expect(box("[data-chat-canvas]").bottom).toBeGreaterThan(600));
+      for (const height of [600, 700, 900]) {
+        await page.viewport(1280, height);
+        await vi.waitFor(() => {
+          expect(box("[data-chat-canvas]").bottom).toBeCloseTo(
+            originalCanvas.bottom + height - 900,
+            0,
+          );
+          expect(box("[data-slot=composer-shell]").bottom).toBeCloseTo(
+            originalShell.bottom + height - 900,
+            0,
+          );
+          expect(box("[data-thread-terminal-drawer]").bottom).toBeLessThanOrEqual(height);
+          expect(editor.element().clientHeight).toBeCloseTo(tall + height - 900, 0);
+        });
+      }
       drawerObserver.disconnect();
       expect(Math.min(...drawerHeights)).toBeGreaterThanOrEqual(180);
       await act(() => terminals.setTerminalOpen(threadRef, false));

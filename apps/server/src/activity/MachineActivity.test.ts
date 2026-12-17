@@ -5,6 +5,9 @@ import type {
   ResourceTelemetryProcess,
   ResourceTelemetrySnapshot,
 } from "@t3tools/contracts";
+import { MachineActivityError } from "@t3tools/contracts";
+import { reservedHost } from "../../testkit/MachineQueue.ts";
+import * as MachineQueue from "./MachineQueue.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ThreadProcesses from "@t3tools/shared/ThreadProcesses";
@@ -174,6 +177,24 @@ describe("processName", () => {
 });
 
 describe("MachineActivity", () => {
+  it.effect("offers known reservation controls while a damaged queue stays unknown", () =>
+    Effect.gen(function* () {
+      const { queue } = yield* reservedHost;
+      const { activity } = yield* makeActivity().pipe(
+        Effect.provideService(MachineQueue.MachineQueue, {
+          ...queue,
+          snapshot: Effect.fail(new MachineActivityError({ reason: "unreadable tickets" })),
+        }),
+      );
+      const snapshot = yield* activity.snapshot;
+      expect(snapshot.queue).toBeUndefined();
+      expect(snapshot.queueUnavailable).toBe(true);
+      const hold = (yield* queue.snapshot).reservation!;
+      expect(snapshot.knownReservation).toEqual(hold);
+      yield* activity.configureQueue({ reservation: { action: "end", id: hold.id } });
+      expect((yield* activity.snapshot).knownReservation).toBeUndefined();
+    }),
+  );
   it.effect("reports T3 Code's own work apart from the simulators it runs", () =>
     Effect.gen(function* () {
       const { activity } = yield* makeActivity();

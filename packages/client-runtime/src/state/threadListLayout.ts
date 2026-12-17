@@ -725,6 +725,7 @@ export interface ThreadListItem {
   readonly pinned: boolean;
   readonly wokeAt: string | null;
   readonly isLast: boolean;
+  readonly projectIcon?: boolean;
 }
 
 export type ThreadListView = "inbox" | "working" | "pullRequest" | "snoozed" | "settled";

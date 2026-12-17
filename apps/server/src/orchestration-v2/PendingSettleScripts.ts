@@ -20,6 +20,11 @@ export class PendingSettleScripts extends Context.Service<
   PendingSettleScripts,
   {
     readonly has: (threadId: ThreadId) => boolean;
+    readonly claim: (
+      threadId: ThreadId,
+      settledAt: DateTime.Utc,
+      covered: ReadonlyArray<UnstartedSettleScript>,
+    ) => Effect.Effect<boolean, SqlError.SqlError>;
     /** Whether this settlement's script still waits: another thread's script may have covered it. */
     readonly isQueued: (threadId: ThreadId, settledAt: DateTime.Utc) => boolean;
     readonly track: (
@@ -67,6 +72,30 @@ const make = Effect.gen(function* () {
   const counts = new Map<ThreadId, number>();
   return PendingSettleScripts.of({
     has: (threadId) => counts.has(threadId) || queued.has(threadId),
+    claim: Effect.fn("PendingSettleScripts.claim")(function* (threadId, settledAt, covered) {
+      const claimed = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const rows = yield* sql`
+          DELETE FROM pending_settle_scripts
+          WHERE thread_id = ${threadId} AND settled_at = ${DateTime.formatIso(settledAt)}
+          RETURNING thread_id
+        `;
+          if (!rows.length) return false;
+          for (const other of covered) {
+            yield* sql`
+            DELETE FROM pending_settle_scripts
+            WHERE thread_id = ${other.threadId} AND settled_at = ${DateTime.formatIso(other.settledAt)}
+          `;
+          }
+          return true;
+        }),
+      );
+      for (const script of [{ threadId, settledAt }, ...(claimed ? covered : [])]) {
+        if (queued.get(script.threadId) === DateTime.formatIso(script.settledAt))
+          queued.delete(script.threadId);
+      }
+      return claimed;
+    }),
     isQueued: (threadId, settledAt) => queued.get(threadId) === DateTime.formatIso(settledAt),
     track: (threadId) => (effect) =>
       Effect.acquireUseRelease(

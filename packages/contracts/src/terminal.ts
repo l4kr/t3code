@@ -330,6 +330,7 @@ export function terminalWritePhase(index: number, count: number) {
 }
 
 export const TerminalResizeInput = Schema.Struct({
+  takeControl: Schema.optionalKey(Schema.Boolean),
   ...TerminalSessionInput.fields,
   cols: TerminalColsSchema,
   rows: TerminalRowsSchema,

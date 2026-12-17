@@ -13,6 +13,7 @@ import * as Path from "effect/Path";
 import {
   agentDeviceCloseOutcome,
   bindAgentDeviceLauncher,
+  retireAtDeviceBoundary,
   launcherInUse,
   ensureAgentDeviceShim,
   pruneAgentDeviceLaunchers,
@@ -187,6 +188,73 @@ exec '${process.execPath.replaceAll("'", "'\"'\"'")}' "$@"
       Effect.provideService(HostProcess.ExecutablePath, process.execPath),
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     ),
+  );
+
+  it.effect(
+    "yields a finished inspection but never a gesture sequence or recording, then requires a fresh inspection",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-device-boundary-" });
+        const entryPath = path.join(stateDir, "cli.mjs");
+        yield* fs.writeFileString(
+          entryPath,
+          'if(process.argv.includes("failure"))process.exitCode=1;',
+        );
+        const bind = (revalidate: boolean) =>
+          bindAgentDeviceLauncher({
+            stateDir,
+            entryPath,
+            session: "one",
+            targetArgs: ["--config", "device.json", "--session", "one"],
+            revalidate,
+            managed: true,
+          });
+        const launcher = yield* bind(false);
+        const dir = path.dirname(launcher);
+        const invoke = (...args: string[]) =>
+          exec(process.execPath, [path.join(dir, "agent-device-launcher.mjs"), ...args]);
+        const run = (...args: string[]) => Effect.promise(() => invoke(...args));
+        const retire = retireAtDeviceBoundary(launcher, Number.MAX_SAFE_INTEGER);
+        yield* run("open", "app");
+        expect(yield* retire).toBe(false);
+        yield* run("snapshot");
+        expect(yield* retireAtDeviceBoundary(launcher, 0)).toBe("recent");
+        yield* Effect.promise(() =>
+          expect(invoke("press", "@e4", "--session", "two")).rejects.toThrow("device_open"),
+        );
+        yield* run("press", "@e4");
+        yield* run("snapshot");
+        expect(yield* retire).toBe(false);
+        yield* run("close");
+        yield* Effect.promise(() => expect(invoke("press", "@e4")).rejects.toThrow("open"));
+        expect(yield* retire).toBe(true);
+        yield* Effect.promise(() => expect(invoke("press", "@e4")).rejects.toThrow("device_open"));
+        yield* pruneAgentDeviceLaunchers({ stateDir, live: new Set() });
+        yield* bind(true);
+        yield* Effect.promise(() => expect(invoke("press", "@e4")).rejects.toThrow("open"));
+        yield* run("open", "app");
+        yield* Effect.promise(() => expect(invoke("snapshot", "failure")).rejects.toThrow());
+        yield* Effect.promise(() => expect(invoke("press", "@e4")).rejects.toThrow("snapshot"));
+        yield* run("snapshot");
+        yield* run("record", "start");
+        expect(yield* retireAtDeviceBoundary(launcher, null)).toBe(false);
+        expect(yield* retire).toBe(false);
+        yield* run("record", "stop");
+        yield* run("close");
+        yield* run("open", "app");
+        yield* run("snapshot");
+        yield* fs.makeDirectory(path.join(dir, "using-device"));
+        expect(yield* retireAtDeviceBoundary(launcher, null)).toBe(false);
+        expect(yield* retire).toBe(false);
+        yield* fs.remove(path.join(dir, "using-device"));
+        expect(yield* retire).toBe(true);
+        yield* pruneAgentDeviceLaunchers({ stateDir, live: new Set() });
+        yield* bind(false);
+        yield* run("screenshot");
+        expect(yield* retire).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it("tells a released session from a close that failed or timed out", () => {

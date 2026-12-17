@@ -13,6 +13,13 @@ import {
   type TaskFolder,
   TaskFolderError,
   type TaskFolderRepository,
+  type ThreadRepositoryAttachment,
+  type ThreadRepositoryRead,
+  type ThreadWorkReport,
+  type ThreadWorkKey,
+  type ThreadWorkOutcome,
+  type WorkspaceReadThreadRepositoryResult,
+  type WorkspaceChangeThreadRepositoryInput,
   type ThreadId,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
@@ -29,6 +36,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -209,6 +217,33 @@ export class TaskFolders extends Context.Service<
       readonly repositoryPath: string;
       readonly startFromOrigin?: boolean | undefined;
     }) => Effect.Effect<TaskFolder, TaskFolderError>;
+    readonly threadWork: TaskFolderStore.TaskFolderStore["Service"]["work"]["threadWork"];
+    readonly reportWork: (
+      threadId: ThreadId,
+      input: ThreadWorkReport,
+    ) => Effect.Effect<{ completed: number; total: number }, TaskFolderError>;
+    readonly investigateWork: (
+      threadId: ThreadId,
+      input: ThreadWorkKey,
+    ) => Effect.Effect<
+      { outcomes: ReadonlyArray<ThreadWorkOutcome>; next: string },
+      TaskFolderError
+    >;
+    readonly lookupWork: (
+      threadId: ThreadId,
+      input: ThreadWorkKey,
+    ) => Effect.Effect<ReadonlyArray<ThreadWorkOutcome>, TaskFolderError>;
+    readonly threadRepositories: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<ThreadRepositoryAttachment>, TaskFolderError>;
+    readonly changeThreadRepository: (
+      input: WorkspaceChangeThreadRepositoryInput,
+      caller: "agent" | "user",
+    ) => Effect.Effect<ReadonlyArray<ThreadRepositoryAttachment>, TaskFolderError>;
+    readonly readThreadRepository: (
+      input: ThreadRepositoryRead & { readonly threadId: ThreadId },
+      mode?: "browse",
+    ) => Effect.Effect<WorkspaceReadThreadRepositoryResult, TaskFolderError>;
     /** The task folder that is, or contains, `target`. */
     readonly find: (target: string) => Effect.Effect<TaskFolder | null, TaskFolderError>;
     /**
@@ -843,21 +878,16 @@ const make = Effect.gen(function* () {
   ) {
     // Clients send `HEAD` when no base was chosen; as a name it would match `origin/HEAD`.
     const wanted = baseBranch?.replace(/^refs\/heads\//, "").replace(/^origin\//, "");
-    const defaultBranch =
-      wanted !== undefined &&
-      wanted !== "" &&
-      wanted !== "HEAD" &&
-      ((yield* git.hasCommit({ cwd, refName: `refs/heads/${wanted}` })) ||
-        (yield* git.hasCommit({ cwd, refName: `refs/remotes/origin/${wanted}` })))
-        ? wanted
-        : ((yield* gitDriver.resolveDefaultBranchName(cwd, "origin")) ??
-          (yield* git.currentBranch(cwd)));
-    let baseRef = "HEAD";
-    if (defaultBranch !== null) {
-      if (yield* git.hasCommit({ cwd, refName: `refs/heads/${defaultBranch}` }))
-        baseRef = defaultBranch;
-      else if (yield* git.hasCommit({ cwd, refName: `refs/remotes/origin/${defaultBranch}` }))
-        baseRef = `origin/${defaultBranch}`;
+    let baseRef: string | null = null;
+    if (wanted && wanted !== "HEAD") {
+      if (yield* git.hasCommit({ cwd, refName: `refs/heads/${wanted}` })) baseRef = wanted;
+      else if (yield* git.hasCommit({ cwd, refName: `refs/remotes/origin/${wanted}` }))
+        baseRef = `origin/${wanted}`;
+    }
+    if (baseRef === null) {
+      const { refs } = yield* git.listRefs({ cwd, limit: 2, refresh: true });
+      baseRef =
+        refs.find((ref) => ref.isDefault)?.name ?? refs.find((ref) => ref.current)?.name ?? "HEAD";
     }
     const remoteBase =
       startFromOrigin && baseRef !== "HEAD"
@@ -954,7 +984,7 @@ const make = Effect.gen(function* () {
     });
 
   const allocateRoot = Effect.fn("TaskFolders.allocateRoot")(function* (
-    taskPlan: TaskFolderPlan,
+    taskPlan: Pick<TaskFolderPlan, "projectId" | "anchor">,
     branch: string,
   ) {
     const parent = resolveWorktreesDirectory(
@@ -1656,6 +1686,281 @@ const make = Effect.gen(function* () {
     return { worktree: { path: taskFolder.projectPath, refName: branch } };
   });
 
+  const threadRepositories: TaskFolders["Service"]["threadRepositories"] = Effect.fn(
+    "TaskFolders.threadRepositories",
+  )(
+    function* (threadId) {
+      const entries = yield* store.threadRepositories(threadId);
+      if (!entries.length) return entries;
+      const thread = yield* projections.getThreadShell(threadId);
+      const registered = yield* projects.listShells({
+        projectIds: entries.map((entry) => entry.projectId),
+      });
+      return yield* Effect.forEach(entries, (entry) =>
+        Effect.gen(function* () {
+          const project = registered.find(
+            (item) => item.id === entry.projectId && item.archivedAt == null,
+          );
+          const { worktreePath, repositoryPath } = entry;
+          if (
+            !project ||
+            thread?.worktreePath !== entry.threadWorktreePath ||
+            (yield* fileSystem.realPath(project.workspaceRoot)) !== repositoryPath
+          )
+            return { ...entry, available: false };
+          if (worktreePath === null) return entry;
+          if (
+            (yield* fileSystem.realPath(worktreePath)) !== worktreePath ||
+            !(yield* linkedGitDir({ worktreePath, repositoryPath }))
+          )
+            return { ...entry, available: false };
+          return entry;
+        }).pipe(Effect.orElseSucceed(() => ({ ...entry, available: false }))),
+      );
+    },
+    Effect.mapError((cause) =>
+      isTaskFolderError(cause) ? cause : fail("read", "Cannot read attachments")(cause),
+    ),
+  );
+
+  const workProject = Effect.fn("TaskFolders.workProject")(
+    function* (threadId: ThreadId, attachmentId?: string) {
+      const thread = yield* projections.getThreadShell(threadId);
+      if (
+        !thread ||
+        thread.archivedAt != null ||
+        thread.deletedAt != null ||
+        projectCommandsForAgent(
+          thread.linkOrigin,
+          thread,
+          managedPolicy.summary?.limits?.maxRuntimeMode,
+        ) !== "permitted"
+      )
+        return yield* new TaskFolderError({
+          operation: "read",
+          detail: "This thread cannot access work reports.",
+        });
+      const runId = thread.activeRunId;
+      if (!attachmentId) return { projectId: thread.projectId, runId };
+      const entry = (yield* threadRepositories(threadId)).find(
+        (candidate) => candidate.attachmentId === attachmentId && candidate.available !== false,
+      );
+      if (!entry)
+        return yield* new TaskFolderError({
+          operation: "read",
+          detail: "Choose a repository attached to this thread.",
+        });
+      return { projectId: entry.projectId, runId };
+    },
+    Effect.mapError((cause) =>
+      isTaskFolderError(cause) ? cause : fail("read", "Cannot read this thread")(cause),
+    ),
+  );
+
+  const readThreadRepository: TaskFolders["Service"]["readThreadRepository"] = Effect.fn(
+    "TaskFolders.readThreadRepository",
+  )(
+    function* (input, mode) {
+      const thread = yield* projections.getThreadShell(input.threadId);
+      const entry = (yield* store.threadRepositories(input.threadId)).find(
+        (candidate) =>
+          candidate.attachmentId === input.attachmentId &&
+          candidate.threadWorktreePath === thread?.worktreePath,
+      );
+      if (
+        !entry ||
+        !thread ||
+        thread.deletedAt != null ||
+        projectCommandsForLink(thread.linkOrigin) !== "permitted"
+      )
+        return yield* new TaskFolderError({
+          operation: "read",
+          detail: "Repository not attached to this thread.",
+        });
+      if (
+        input.path &&
+        (input.path.includes("\\") ||
+          input.path.includes("\0") ||
+          input.path.split("/").some((part) => part === "" || part === "." || part === ".."))
+      )
+        return yield* new TaskFolderError({
+          operation: "read",
+          detail: "Use a relative repository path.",
+        });
+      const { baseline, repositoryPath } = entry;
+      const project = (yield* projects.listShells({ projectIds: [entry.projectId] })).find(
+        (candidate) => candidate.id === entry.projectId,
+      );
+      if (
+        !project ||
+        project.archivedAt != null ||
+        (yield* fileSystem.realPath(project.workspaceRoot)) !== repositoryPath
+      )
+        return yield* new TaskFolderError({
+          operation: "read",
+          detail: "The source project changed.",
+        });
+      const object = input.path ? `${baseline}:${input.path}` : baseline;
+      const browseTree =
+        mode === "browse" &&
+        (!input.path ||
+          (yield* gitDriver.execute({
+            operation: "TaskFolders.readThreadRepository",
+            cwd: repositoryPath,
+            args: ["cat-file", "-t", object],
+            timeoutMs: 5000,
+          })).stdout.trim() === "tree");
+      const result = yield* gitDriver.execute({
+        operation: "TaskFolders.readThreadRepository",
+        cwd: repositoryPath,
+        args: browseTree
+          ? ["ls-tree", "-z", object]
+          : input.path
+            ? ["cat-file", "-p", object]
+            : ["ls-tree", "--name-only", baseline],
+        timeoutMs: 5000,
+        maxOutputBytes: 16384,
+        appendTruncationMarker: true,
+        stopAtOutputLimit: true,
+      });
+      if (browseTree) {
+        const entries = result.stdout
+          .split("\0")
+          .slice(0, -1)
+          .map((line) => ({
+            name: line.slice(line.indexOf("\t") + 1),
+            directory: line.startsWith("040000 "),
+          }));
+        return { baseline, entries, content: "", truncated: result.stdoutTruncated };
+      }
+      return { baseline, content: result.stdout, truncated: result.stdoutTruncated };
+    },
+    Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "none" }),
+    Effect.mapError((cause) =>
+      isTaskFolderError(cause) ? cause : fail("read", "Could not read the pinned revision")(cause),
+    ),
+  );
+
+  const attachmentLocks = yield* KeyedLock.make<ThreadId>();
+  const changeThreadRepository: TaskFolders["Service"]["changeThreadRepository"] = Effect.fn(
+    "TaskFolders.changeThreadRepository",
+  )(function* (input, caller) {
+    const { threadId, projectId, action } = input;
+    const refuse = (detail: string) => new TaskFolderError({ operation: "add-repository", detail });
+    return yield* attachmentLocks.withLock(
+      threadId,
+      Effect.gen(function* () {
+        const thread = yield* projections.getThreadShell(threadId);
+        if (thread === null || thread.archivedAt != null || thread.deletedAt != null)
+          return yield* refuse("The active thread was not found.");
+        if (
+          projectCommandsForLink(thread.linkOrigin) !== "permitted" ||
+          (caller === "agent" &&
+            projectCommandsForAgent(
+              thread.linkOrigin,
+              thread,
+              managedPolicy.summary?.limits?.maxRuntimeMode,
+            ) !== "permitted")
+        )
+          return yield* refuse(
+            "This agent cannot change repository access. Ask the user to attach the project.",
+          );
+        const current = yield* threadRepositories(threadId);
+        const existing = current.find((item) => item.projectId === projectId);
+        if (action === "detach") {
+          if (!existing || existing.attachmentId !== input.attachmentId)
+            return yield* refuse("The attachment changed. Refresh the repository list.");
+          if (caller === "agent" && existing.attachedBy !== "agent")
+            return yield* refuse("Only the user can detach this repository.");
+          yield* store.detach(threadId, existing.attachmentId);
+          return current.filter((entry) => entry !== existing);
+        }
+        if (!input.reason) return yield* refuse("Give a reason for attaching this repository.");
+        const threadWorktreePath = thread.worktreePath;
+        if (!threadWorktreePath || !(yield* exists(threadWorktreePath)))
+          return yield* refuse("Open a worktree thread to attach another project.");
+        if (existing) {
+          if (
+            existing.available === false ||
+            existing.threadWorktreePath !== threadWorktreePath ||
+            (existing.worktreePath === null) !== (action === "reference")
+          )
+            return yield* refuse("Detach the existing repository before changing its access.");
+          return current;
+        }
+        if (current.length >= TASK_FOLDER_DEFAULT_REPOSITORIES_MAX)
+          return yield* refuse("Detach another repository before adding more.");
+        const candidates = (yield* projects.listShells({ projectIds: [projectId] })).filter(
+          (row) => row.id === projectId && row.archivedAt == null,
+        );
+        const project = candidates[0];
+        if (!project || candidates.length !== 1 || projectId === thread.projectId)
+          return yield* refuse("Choose one other registered project on this machine.");
+        const repositoryPath = yield* fileSystem.realPath(project.workspaceRoot);
+        if (!(yield* isRepository(repositoryPath)) || (yield* isSubmodule(repositoryPath)))
+          return yield* refuse("Choose a project rooted at an independent Git repository.");
+        const folder = yield* store.findContaining(threadWorktreePath);
+        const common = yield* comparable(yield* commonGitDir(repositoryPath));
+        for (const checkout of [
+          ...(folder?.projectIsWorktree === false ? [] : [threadWorktreePath]),
+          ...(folder?.repositories ?? []).map((r) => r.worktreePath),
+          ...current.map((r) => r.repositoryPath),
+        ]) {
+          if ((yield* comparable(yield* commonGitDir(checkout))) === common)
+            return yield* refuse("This repository already belongs to the thread.");
+        }
+        const start = yield* repositoryStart(repositoryPath, false);
+        const baseline = (yield* gitDriver.execute({
+          operation: "TaskFolders.attachmentBase",
+          cwd: repositoryPath,
+          args: ["rev-parse", "--verify", "--end-of-options", `${start.refName}^{commit}`],
+        })).stdout.trim();
+        const attachmentId = SecureRandom.uuidV4Unsafe();
+        const branch = action === "edit" ? `l4code/${attachmentId}` : null;
+        let worktreePath: string | null = null;
+        if (branch !== null) {
+          const allocated = yield* allocateRoot({ projectId, anchor: repositoryPath }, branch);
+          worktreePath = yield* fileSystem.realPath(allocated);
+        }
+        const attachment = {
+          projectId,
+          threadWorktreePath,
+          repositoryPath,
+          name: project.title,
+          baseline,
+          branch,
+          worktreePath,
+          reason: input.reason,
+          attachedBy: caller,
+          attachmentId,
+        };
+        const create =
+          branch !== null && worktreePath !== null
+            ? gitDriver
+                .execute({
+                  operation: "TaskFolders.attach",
+                  cwd: repositoryPath,
+                  args: ["worktree", "add", "-b", branch, worktreePath, baseline],
+                  timeoutMs: 120000,
+                })
+                .pipe(Effect.asVoid)
+            : Effect.void;
+        yield* create.pipe(
+          Effect.andThen(store.attach(threadId, attachment)),
+          Effect.uninterruptible,
+        );
+        return [...current, attachment];
+      }).pipe(
+        Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "none" }),
+        Effect.mapError((cause) =>
+          isTaskFolderError(cause)
+            ? cause
+            : fail("add-repository", "Could not attach the repository")(cause),
+        ),
+      ),
+    );
+  });
+
   const addRepository: TaskFolders["Service"]["addRepository"] = Effect.fn(
     "TaskFolders.addRepository",
   )(function* (input) {
@@ -2039,11 +2344,91 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const visibleOutcomes = Effect.fn("TaskFolders.visibleOutcomes")(function* (
+    projectId: ProjectId,
+    input: ThreadWorkKey,
+  ) {
+    const results = yield* store.work.lookupWork(projectId, input);
+    const visible: ThreadWorkOutcome[] = [];
+    const allowed = new Map<ThreadId, boolean>();
+    for (const row of results) {
+      if (row.projectId !== projectId) continue;
+      if (!allowed.has(row.threadId)) {
+        const owner = yield* projections
+          .getThreadShell(row.threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        allowed.set(
+          row.threadId,
+          owner !== null &&
+            owner.deletedAt == null &&
+            projectCommandsForLink(owner.linkOrigin) === "permitted",
+        );
+      }
+      if (allowed.get(row.threadId)) visible.push(row);
+    }
+    return visible;
+  });
+  const boundLookup = <A>(effect: Effect.Effect<A, TaskFolderError>) =>
+    effect.pipe(
+      Effect.timeoutOrElse({
+        duration: "2 seconds",
+        orElse: () =>
+          Effect.fail(
+            new TaskFolderError({
+              operation: "read",
+              detail: "Lookup timed out. Ask which check to run.",
+            }),
+          ),
+      }),
+    );
+
   return TaskFolders.of({
     plan,
     create,
     createForProjectFolder,
     addRepository,
+    changeThreadRepository,
+    readThreadRepository,
+    threadRepositories,
+    threadWork: store.work.threadWork,
+    reportWork: Effect.fn("TaskFolders.reportWork")(function* (threadId, input) {
+      return yield* store.work.reportWork(
+        (yield* workProject(threadId, input.attachmentId)).projectId,
+        threadId,
+        input,
+      );
+    }),
+    lookupWork: Effect.fn("TaskFolders.lookupWork")(function* (threadId, input) {
+      const { projectId } = yield* workProject(threadId, input.attachmentId);
+      return yield* visibleOutcomes(projectId, input);
+    }, boundLookup),
+    investigateWork: Effect.fn("TaskFolders.investigateWork")(function* (threadId, input) {
+      const { projectId, runId } = yield* workProject(threadId, input.attachmentId);
+      if (!runId)
+        return yield* new TaskFolderError({
+          operation: "read",
+          detail: "A prior-work investigation requires an active run.",
+        });
+      return yield* store.work.investigate(
+        threadId,
+        runId,
+        projectId,
+        input,
+        visibleOutcomes(projectId, input).pipe(
+          Effect.tap(() =>
+            Effect.gen(function* () {
+              const current = yield* workProject(threadId, input.attachmentId);
+              if (current.runId !== runId || current.projectId !== projectId)
+                return yield* new TaskFolderError({
+                  operation: "read",
+                  detail:
+                    "The active run or attached project changed. Surface the unresolved decision.",
+                });
+            }),
+          ),
+        ),
+      );
+    }, boundLookup),
     find: store.findContaining,
     remove,
     removeWorktree,

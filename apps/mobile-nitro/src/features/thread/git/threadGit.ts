@@ -1,3 +1,5 @@
+import { attachedGitTarget, type AttachedGitSelection } from "./attachedGit.ts";
+import { filesystemEnvironment } from "../../../state/filesystem.ts";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { resolveChangeRequestLinkTarget } from "@t3tools/client-runtime/change-request-links";
 import { type AtomCommandResult, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -12,6 +14,7 @@ import {
   vcsActionLabelText,
 } from "@t3tools/client-runtime/state/vcs";
 import {
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   type EnvironmentId,
@@ -54,6 +57,7 @@ type Navigation = StackNavigationProp<DetailRoutes>;
 
 /** The thread's checkout: its worktree, else its project folder. */
 export interface ThreadGitTarget extends ScopedThreadRef {
+  readonly attachment?: AttachedGitSelection;
   readonly cwd: string;
   readonly workspaceRoot: string;
   readonly worktreePath: string | null;
@@ -78,13 +82,36 @@ const statusRevalidation = createVcsStatusRevalidationAtomFamily({
 });
 
 /** apps/mobile's selected-thread git state: the checkout, its live status and running action. */
-export function useThreadGit(threadRef: ScopedThreadRef) {
+export function useThreadGit(threadRef: ScopedThreadRef, attachment?: AttachedGitSelection) {
   const m = useMessages();
   const shell = useAtomValue(environmentThreadShells.threadShellAtom(threadRef));
   const detailWorktreePath = useAtomValue(environmentThreadDetails.worktreePathAtom(threadRef));
   const project = useAtomValue(projectAtomOrNone(threadRef.environmentId, shell?.projectId));
-  const worktreePath = detailWorktreePath ?? shell?.worktreePath ?? null;
-  const workspaceRoot = project?.workspaceRoot || null;
+  const primary = detailWorktreePath ?? shell?.worktreePath ?? null;
+  const canRead = useEnvironmentScope(threadRef.environmentId, AuthFilesystemReadScope);
+  const folder = useOptionalAtomValue(
+    attachment && canRead && primary && primary === shell?.worktreePath
+      ? filesystemEnvironment.taskFolder({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId, worktreePath: primary },
+        })
+      : null,
+  );
+  const projects = useOptionalAtomValue(attachment ? environmentProjects.projectsAtom : null);
+  const attached =
+    attachment && primary && projects && folder && AsyncResult.isSuccess(folder) && !folder.waiting
+      ? attachedGitTarget({
+          selection: attachment,
+          attachments: folder.value?.attachments ?? [],
+          projects,
+          environmentId: threadRef.environmentId,
+          worktreePath: primary,
+        })
+      : null;
+  const worktreePath = attachment ? (attached?.cwd ?? null) : primary;
+  const workspaceRoot = attachment
+    ? (attached?.workspaceRoot ?? null)
+    : project?.workspaceRoot || null;
   const cwd = worktreePath ?? workspaceRoot;
   const target: ThreadGitTarget | null =
     cwd === null || workspaceRoot === null || shell === null
@@ -94,8 +121,9 @@ export function useThreadGit(threadRef: ScopedThreadRef) {
           cwd,
           workspaceRoot,
           worktreePath,
-          branch: shell.branch,
-          projectId: shell.projectId,
+          branch: attached ? attached.branch : shell.branch,
+          projectId: attached?.projectId ?? shell.projectId,
+          ...(attachment ? { attachment } : {}),
         };
   const statusAtom =
     cwd === null
@@ -120,6 +148,7 @@ export function useThreadGit(threadRef: ScopedThreadRef) {
   const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
   return {
     target,
+    attached,
     shell,
     status,
     statusError,
@@ -224,21 +253,22 @@ async function syncThreadBranch(
   cwd: string,
   next: { readonly branch: string | null; readonly worktreePath: string | null },
 ): Promise<AtomCommandResult<void, unknown>> {
-  const update = readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)
-    ? await runAtomCommand(
-        appAtomRegistry,
-        threadEnvironment.updateMetadata,
-        {
-          environmentId: target.environmentId,
-          input: {
-            threadId: target.threadId,
-            branch: next.branch,
-            worktreePath: next.worktreePath,
+  const update =
+    !target.attachment && readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)
+      ? await runAtomCommand(
+          appAtomRegistry,
+          threadEnvironment.updateMetadata,
+          {
+            environmentId: target.environmentId,
+            input: {
+              threadId: target.threadId,
+              branch: next.branch,
+              worktreePath: next.worktreePath,
+            },
           },
-        },
-        { reportFailure: false },
-      )
-    : null;
+          { reportFailure: false },
+        )
+      : null;
   await refreshStatus(target, { quiet: true, cwd });
   return update !== null && AsyncResult.isFailure(update)
     ? AsyncResult.failure(update.cause)
@@ -370,7 +400,7 @@ export function runThreadGitAction(
           ...(input.featureBranch ? { featureBranch: input.featureBranch } : {}),
           ...(input.expectedBranch !== undefined ? { expectedBranch: input.expectedBranch } : {}),
           ...(input.filePaths?.length ? { filePaths: [...input.filePaths] } : {}),
-          threadId: target.threadId,
+          ...(target.attachment ? {} : { threadId: target.threadId }),
           ...(input.onProgress ? { onProgress: input.onProgress } : {}),
         },
         { reportFailure: false },
@@ -422,6 +452,8 @@ export function returnToThread(navigation: Navigation, target: ScopedThreadRef) 
   const index = state.routes.findLastIndex(
     (route) =>
       route.name === "Thread" &&
+      (route.params as DetailRoutes["Thread"] | undefined)?.environmentId ===
+        target.environmentId &&
       (route.params as DetailRoutes["Thread"] | undefined)?.threadId === target.threadId,
   );
   const count = state.index - index;
@@ -521,6 +553,7 @@ export async function runThreadGitActionWithPrompt(
     navigation.push("GitConfirm", {
       environmentId: git.target.environmentId,
       threadId: git.target.threadId,
+      ...(git.target.attachment ? { attachment: git.target.attachment } : {}),
       confirmAction: action,
     });
     return;

@@ -82,3 +82,39 @@ describe.each([1.25, 2.2])("renderGhosttySnapshot at a %sx device pixel ratio", 
     expect(pixelsOffBackground(context)).toBe(0);
   });
 });
+
+it("exposes the panel behind default cells while keeping ANSI backgrounds solid during repaints", () => {
+  const context = scaledContext(1);
+  const snapshot: GhosttySnapshot = {
+    cols: 2,
+    rows: 1,
+    foreground: blank.foreground,
+    background,
+    cursor: blank.foreground,
+    cursorX: 0,
+    cursorY: 0,
+    cursorVisible: false,
+    cursorBlinking: false,
+    cursorStyle: 0,
+    dirtyRows: new Set([0]),
+    rowData: [
+      {
+        cells: [blank, { ...blank, background: { r: 0, g: 128, b: 0 } }],
+        text: "",
+        isWrapContinuation: false,
+        wrapsToNext: false,
+      },
+    ],
+  };
+  const options = { ...layout, context, snapshot, cursorOn: false };
+  const pixel = (x: number) => Array.from(context.getImageData(x, 8, 1, 1).data);
+  renderGhosttySnapshot({ ...options, forceFull: true });
+  expect(pixel(7)).toEqual([255, 255, 255, 255]);
+  for (const forceFull of [true, false]) {
+    context.fillStyle = "red";
+    context.fillRect(6, 6, 4, 4);
+    renderGhosttySnapshot({ ...options, forceFull, transparentBackground: true });
+    expect(pixel(7)).toEqual([0, 0, 0, 0]);
+    expect(pixel(15)).toEqual([0, 128, 0, 255]);
+  }
+});

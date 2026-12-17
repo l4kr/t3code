@@ -2,6 +2,18 @@
 
 l4code integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin, Linear, and Jira Cloud to clone/publish repos, review and merge pull requests, manage issues, and watch CI.
 
+## Release several fixes together
+
+On an eligible repository, open **Stage** and inspect the files. **Stage for release** saves the selected work at that revision. You can move on to another result immediately. The Git index, main branch and deployment stay untouched.
+
+Open **Release queue** to review the saved revisions. Choose **Replace staged change** to include later edits or **Unstage** to remove a fix from the queue. Check dependencies and the order of any additional repositories before starting integration.
+
+- **Preview** asks an agent to integrate and check the selection on an isolated target. Choose where to try it. Preview keeps the fixes queued.
+- **Ship preview** uses the verified candidate when its inputs still match. Refresh the preview if the base or selection changed.
+- **Ship** starts integration, review and delivery under the repository's release rules. A repository that deploys on a push to main can go live at that step.
+
+Changes staged while integration is running wait for a later batch. If a delivery is interrupted, check the recorded result for each repository before retrying. A commit reaching main alone does not establish which version is running.
+
 ## Connect an account
 
 Install Git and authenticate on the machine running your l4code server (for remote environments, do this on the remote machine), then click **Rescan** in **Settings → Source control & issues**.

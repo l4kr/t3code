@@ -269,6 +269,18 @@ function windowBoundsEqual(
   );
 }
 
+export function resolvePopoutBounds(
+  bounds: DisplayBounds | undefined,
+  displays: readonly DisplayBounds[],
+  size: Electron.Size,
+) {
+  if (bounds && displays.some((display) => windowFitsWithinDisplay(bounds, display))) return bounds;
+  return {
+    width: Math.min(THREAD_POPOUT_SIZE.width, size.width),
+    height: Math.min(THREAD_POPOUT_SIZE.height, size.height),
+  };
+}
+
 export function resolveInitialMainWindowBounds(
   persistedBounds: DesktopAppSettings.DesktopWindowBounds | null,
   displays: readonly DisplayBounds[],
@@ -489,6 +501,7 @@ export const make = Effect.gen(function* () {
     shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
     const persistedSettings = yield* desktopSettings.get;
     const persistedBounds = persistedSettings.mainWindowBounds;
+    let popoutBounds = persistedSettings.popoutBounds;
     const displayBoundsResult = yield* Effect.sync(() => {
       try {
         return {
@@ -818,8 +831,11 @@ export const make = Effect.gen(function* () {
       return {
         action: "allow",
         overrideBrowserWindowOptions: {
-          width: Math.min(THREAD_POPOUT_SIZE.width, workAreaSize.width),
-          height: Math.min(THREAD_POPOUT_SIZE.height, workAreaSize.height),
+          ...resolvePopoutBounds(
+            threadPopouts.size === 0 ? popoutBounds : undefined,
+            readDisplayBoundsOrEmpty(),
+            workAreaSize,
+          ),
           minWidth: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
           minHeight: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
           autoHideMenuBar: true,
@@ -877,6 +893,40 @@ export const make = Effect.gen(function* () {
     });
     window.webContents.on("did-create-window", (popout, { frameName }) => {
       threadPopouts.set(frameName, popout);
+      let moved = false;
+      const savePosition = () => {
+        if (!moved || popout.isDestroyed() || popout.isFullScreen() || popout.isMinimized()) return;
+        const bounds = DesktopAppSettings.normalizeMainWindowBounds(popout.getNormalBounds());
+        if (
+          !bounds ||
+          (popoutBounds && windowBoundsEqual(bounds, popoutBounds)) ||
+          !readDisplayBoundsOrEmpty().some((display) => windowFitsWithinDisplay(bounds, display))
+        )
+          return;
+        popoutBounds = bounds;
+        runFork(
+          desktopSettings
+            .setPopoutBounds(bounds)
+            .pipe(
+              Effect.catch((error) =>
+                logWindowWarning("failed to persist popout bounds", { message: error.message }),
+              ),
+            ),
+        );
+      };
+      let saving: Fiber.Fiber<void, never> | undefined;
+      const onMove = () => {
+        moved = true;
+        if (saving) runFork(Fiber.interrupt(saving));
+        saving = runFork(
+          Effect.sleep(MAIN_WINDOW_BOUNDS_PERSIST_DEBOUNCE_MS).pipe(
+            Effect.andThen(Effect.sync(savePosition)),
+          ),
+        );
+      };
+      popout.on("move", onMove);
+      popout.on("resize", onMove);
+      popout.on("close", savePosition);
       // The app runs in this window's page. A covered or minimized page stops its frames,
       // timers and resize observers, which would freeze every pop-out it draws.
       holdBackgroundThrottlingOff(window.webContents, "thread-popouts", true);

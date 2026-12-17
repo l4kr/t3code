@@ -330,7 +330,7 @@ export const DefaultAppearancePreference = Schema.Literals(["", "light", "dark",
 export type DefaultAppearancePreference = typeof DefaultAppearancePreference.Type;
 
 export const DEFAULT_BROWSER_VIEWPORT: PreviewViewportSetting = FILL_PREVIEW_VIEWPORT;
-const DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW = true;
+const DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW = false;
 export {
   BROWSER_RECORDING_FRAME_RATES,
   BrowserRecordingFrameRate,
@@ -1485,7 +1485,56 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
   return JSON.stringify([approval.projectId, approval.instanceId, approval.server, approval.tool]);
 }
 
+export const TERMINAL_PROFILE_PALETTES = {
+  light: [
+    "#000000",
+    "#bb0000",
+    "#00bb00",
+    "#bbbb00",
+    "#0000bb",
+    "#bb00bb",
+    "#00bbbb",
+    "#bbbbbb",
+    "#555555",
+    "#ff5555",
+    "#55ff55",
+    "#ffff55",
+    "#5555ff",
+    "#ff55ff",
+    "#55ffff",
+    "#ffffff",
+  ],
+  dark: [
+    "#000000",
+    "#ff0000",
+    "#00f500",
+    "#c8c400",
+    "#00ff00",
+    "#ca30c7",
+    "#03ffff",
+    "#c7c7c7",
+    "#686868",
+    "#ff0000",
+    "#00ff00",
+    "#fffb00",
+    "#262bff",
+    "#ff00ce",
+    "#00ffff",
+    "#ffffff",
+  ],
+} as const;
+
+export const TerminalAppearance = Schema.NullOr(
+  Schema.Struct({
+    family: FontFamilyPreference,
+    size: TerminalFontSize,
+    palette: Schema.Literals(["profile", "theme"]),
+    bold: Schema.Boolean,
+  }),
+);
+
 export const ServerSettings = Schema.Struct({
+  terminalAppearance: TerminalAppearance.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
@@ -2222,6 +2271,7 @@ const ModelSelectionPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  terminalAppearance: Schema.optionalKey(TerminalAppearance),
   rememberCodexMcpToolApproval: Schema.optionalKey(CodexMcpToolApproval),
   revokeCodexMcpToolApprovals: Schema.optionalKey(Schema.Array(CodexMcpToolApproval)),
   setModelFavorites: Schema.optionalKey(

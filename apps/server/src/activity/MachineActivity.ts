@@ -6,6 +6,7 @@ import {
   type MachineActivityDevice,
   type MachineActivityGpu,
   type MachineActivityStopDeviceInput,
+  type MachineReservationChange,
   type ResourceTelemetryProcess,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -20,6 +21,8 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 
+import * as SqlClient from "effect/sql/SqlClient";
+import { waitingForMachine } from "../orchestration-v2/EffectOutbox.ts";
 import * as MachineQueue from "./MachineQueue.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -59,7 +62,10 @@ export class MachineActivity extends Context.Service<
   MachineActivity,
   {
     readonly snapshot: Effect.Effect<MachineActivitySnapshot>;
-    readonly setSimulatorLimit: (limit: number) => Effect.Effect<void, MachineActivityError>;
+    readonly configureQueue: (input: {
+      simulatorLimit?: number;
+      reservation?: MachineReservationChange;
+    }) => Effect.Effect<void, MachineActivityError>;
     readonly stopDevice: (
       input: MachineActivityStopDeviceInput,
     ) => Effect.Effect<void, MachineActivityError>;
@@ -114,6 +120,7 @@ export const make = Effect.gen(function* () {
   const readRows = (options?: Parameters<typeof readDeviceRows>[0]) =>
     readDeviceRows(options).pipe(Effect.orElseSucceed(() => []));
   const queue = Option.getOrUndefined(yield* Effect.serviceOption(MachineQueue.MachineQueue));
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
 
   const deviceNames = devices.state.pipe(
     Effect.map(
@@ -410,8 +417,41 @@ export const make = Effect.gen(function* () {
     const status = yield* (
       queue?.snapshot.pipe(Effect.orElseSucceed(() => undefined)) ?? Effect.undefined
     );
+    const fallback =
+      queue && !status
+        ? yield* queue.reservation.pipe(
+            Effect.map((knownReservation) => (knownReservation ? { knownReservation } : {})),
+            Effect.catch(() =>
+              queue.unreadableReservation.pipe(
+                Effect.map((unreadableReservation) =>
+                  unreadableReservation ? { unreadableReservation } : {},
+                ),
+                Effect.orElseSucceed(() => ({})),
+              ),
+            ),
+          )
+        : {};
+    const waitingRuns =
+      sql && status?.reservation?.scope === "machine"
+        ? yield* waitingForMachine.pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.orElseSucceed(() => undefined),
+          )
+        : undefined;
     return {
-      ...(status ? { queue: status } : {}),
+      ...(status
+        ? {
+            queue: {
+              ...status,
+              supportsReservations: true,
+              ...(waitingRuns
+                ? { waitingRuns: [...new Set([...waitingRuns, ...(status.waitingRuns ?? [])])] }
+                : {}),
+            },
+          }
+        : queue
+          ? { queueUnavailable: true, ...fallback }
+          : {}),
       cpuCount,
       memoryTotalBytes: resources.totalMemoryBytes,
       memoryAvailableBytes: resources.availableMemoryBytes,
@@ -497,15 +537,19 @@ export const make = Effect.gen(function* () {
     yield* terminate(input.pid);
   });
 
-  const setSimulatorLimit = Effect.fn("MachineActivity.setSimulatorLimit")(function* (
-    limit: number,
-  ) {
+  const configureQueue: MachineActivity["Service"]["configureQueue"] = Effect.fn(
+    "MachineActivity.configureQueue",
+  )(function* ({ simulatorLimit, reservation }) {
     if (!queue) return yield* new MachineActivityError({ reason: "Machine queue unavailable." });
-    yield* queue.setSimulatorLimit(limit);
+    if (simulatorLimit !== undefined && !reservation)
+      yield* queue.setSimulatorLimit(simulatorLimit);
+    else if (reservation && simulatorLimit === undefined)
+      yield* queue.configureReservation(reservation);
+    else return yield* new MachineActivityError({ reason: "Choose one queue operation." });
     yield* Cache.invalidate(snapshotCache, "snapshot");
   });
 
-  return MachineActivity.of({ snapshot, stopDevice, setSimulatorLimit });
+  return MachineActivity.of({ snapshot, stopDevice, configureQueue });
 });
 
 export const layer = Layer.effect(MachineActivity, make).pipe(Layer.provide(ProcessRunner.layer));

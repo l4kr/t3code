@@ -44,7 +44,7 @@ export function GitCommitScreen() {
     environmentId: params.environmentId,
     threadId: params.threadId,
   }));
-  const git = useThreadGit(threadRef);
+  const git = useThreadGit(threadRef, params.attachment);
   const { status: slimStatus, target } = git;
   const fullStatusAtom =
     target === null

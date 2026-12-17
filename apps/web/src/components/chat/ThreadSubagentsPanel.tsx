@@ -1,3 +1,5 @@
+import { remoteWorkerInterrupt } from "@t3tools/client-runtime/state/thread-subagents";
+import { RemoteWorkerStop } from "./RemoteWorkerStop";
 import { useAtomValue } from "@effect/atom-react";
 import { textDirection } from "~/textDirection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -371,12 +373,32 @@ function RemoteSubagentRow(props: {
   const provider = ctx.providersByEnvironment
     .get(remoteChild.environmentId)
     ?.find((entry) => entry.instanceId === subagent.providerInstanceId);
+  const stop = remoteWorkerInterrupt(
+    subagent,
+    connected && childShell
+      ? {
+          environmentId: childShell.environmentId,
+          id: childShell.id,
+          activeRunId: childShell.source.activeRunId,
+        }
+      : null,
+  );
   const preview = formatCompactPreview(subagentDetailPreview(subagent));
 
   return (
     <li className="list-none">
       <SubagentRowLayout
         rowId={row.key}
+        endAccessory={
+          stop ? (
+            <RemoteWorkerStop
+              key={stop.input.runId}
+              title={title}
+              target={stop}
+              label={remoteChild.label}
+            />
+          ) : null
+        }
         depth={row.depth}
         avatar={
           <EnvironmentSubagentAvatar

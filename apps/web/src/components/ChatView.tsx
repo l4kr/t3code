@@ -41,6 +41,7 @@ import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
+import { ReleaseQueueLauncher } from "./chat/ReleaseQueue";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
@@ -384,6 +385,7 @@ import {
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
+import { WorkspaceContext } from "./chat/WorkspaceContext";
 import { ShelfDockHost } from "./chat/ShelfDockHost";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
@@ -2390,6 +2392,7 @@ export default function ChatView(props: ChatViewProps) {
         threadRef: detailsCardThread,
         preview: canvasPreview,
         detailsCardInlineOpen: threadPanelInlineOpen,
+        reserveDetailsLane: !embedded && !poppedOut,
       }).detailsCardMode,
   );
   const threadPanelOpen = useRightPanelStore((state) =>
@@ -4096,7 +4099,7 @@ export default function ChatView(props: ChatViewProps) {
       {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
       <div
         className={cn(
-          "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
+          "relative flex min-h-0 min-w-0 flex-col overflow-x-hidden",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
@@ -4160,6 +4163,15 @@ export default function ChatView(props: ChatViewProps) {
         )}
 
         <div className="relative flex min-h-0 min-w-0 flex-1">
+          {hostsShelfDock &&
+          routeThreadDetailRef &&
+          activeThread?.id === routeThreadDetailRef.threadId ? (
+            <ReleaseQueueLauncher
+              environmentId={routeThreadDetailRef.environmentId}
+              threadId={routeThreadDetailRef.threadId}
+              cwd={gitCwd ?? null}
+            />
+          ) : null}
           <ThreadFindCanvas
             findOptions={{
               skills: timelineSkills,
@@ -4429,6 +4441,19 @@ export default function ChatView(props: ChatViewProps) {
                                     environmentId={activeThreadRef.environmentId}
                                     threadId={activeThreadRef.threadId}
                                     surfaces={composerTabSurfaces}
+                                    onFiles={activeProject ? addFilesSurfaceStable : null}
+                                    onDiff={diffAvailable ? addDiffSurfaceStable : null}
+                                    onTerminal={
+                                      canOperateTerminal && activeProject
+                                        ? addTerminalSurfaceStable
+                                        : null
+                                    }
+                                    onBrowser={
+                                      canOperatePreview && browserAvailable
+                                        ? () => createBrowserSurface()
+                                        : null
+                                    }
+                                    onDevice={addDeviceSurfaceStable}
                                     listSurfaces={shouldUsePlanSidebarSheet}
                                     activeSurfaceId={rightPanelState.activeSurfaceId}
                                     shownSurfaceId={
@@ -4734,7 +4759,23 @@ export default function ChatView(props: ChatViewProps) {
                   onConfirm={handleSwitchCheckoutToThreadStable}
                 />
 
-                {poppedOut ? null : <ShelfDockHost />}
+                {poppedOut ? null : (
+                  <ShelfDockHost>
+                    {activeProject ? (
+                      <WorkspaceContext
+                        threadId={isServerThread ? activeThreadRef?.threadId : undefined}
+                        project={activeProject}
+                        machine={activeEnvironment?.label}
+                        branch={gitStatusQuery.data?.refName ?? activeThreadBranch}
+                        cwd={isGitRepo ? gitCwd : null}
+                        status={isGitRepo ? gitStatusAtom : null}
+                        context={activeContextWindow}
+                        onDetails={toggleThreadPanelStable}
+                        onDiff={openChangesFromThreadPanelStable}
+                      />
+                    ) : null}
+                  </ShelfDockHost>
+                )}
 
                 <ThreadDetailsPanel
                   anchor={threadPanelPopoverAnchorRef}

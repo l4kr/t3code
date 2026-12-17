@@ -64,6 +64,7 @@ import {
   settleThread,
   snoozeThread,
   startThreadTurn,
+  steerWorker,
   stopThreadSession,
   unarchiveThread,
   unlinkThreadPullRequest,
@@ -451,6 +452,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     startTurn: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:start-turn",
       execute: startThreadTurn,
+      scheduler,
+      concurrency,
+    }),
+    steerWorker: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:steer-worker",
+      execute: steerWorker,
       scheduler,
       concurrency,
     }),

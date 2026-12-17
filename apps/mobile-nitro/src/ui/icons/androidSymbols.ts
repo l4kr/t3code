@@ -30,6 +30,7 @@ import sym_plug from "./android/plug.svg";
 import sym_calendar_clock from "./android/calendar-clock.svg";
 import sym_camera from "./android/camera.svg";
 import sym_car from "./android/car.svg";
+import sym_cursor_text from "./android/cursor-text.svg";
 import sym_chart_bar from "./android/chart-bar.svg";
 import sym_check from "./android/check.svg";
 import sym_circle_check from "./android/circle-check.svg";
@@ -60,11 +61,8 @@ import sym_mail from "./android/mail.svg";
 import sym_exclamation_mark from "./android/exclamation-mark.svg";
 import sym_alert_circle from "./android/alert-circle.svg";
 import sym_alert_circle_filled from "./android/alert-circle-filled.svg";
-import sym_help_circle_filled from "./android/help-circle-filled.svg";
-import sym_shield_exclamation from "./android/shield-exclamation.svg";
-import sym_user_exclamation from "./android/user-exclamation.svg";
-import sym_user_filled from "./android/user-filled.svg";
 import sym_shield_question from "./android/shield-question.svg";
+import sym_shield_exclamation from "./android/shield-exclamation.svg";
 import sym_alert_triangle from "./android/alert-triangle.svg";
 import sym_alert_triangle_filled from "./android/alert-triangle-filled.svg";
 import sym_eye from "./android/eye.svg";
@@ -74,6 +72,7 @@ import sym_flask from "./android/flask.svg";
 import sym_sitemap from "./android/sitemap.svg";
 import sym_folder from "./android/folder.svg";
 import sym_folder_plus from "./android/folder-plus.svg";
+import sym_player_track_next from "./android/player-track-next.svg";
 import sym_settings from "./android/settings.svg";
 import sym_world from "./android/world.svg";
 import sym_hammer from "./android/hammer.svg";
@@ -89,6 +88,7 @@ import sym_menu2 from "./android/menu2.svg";
 import sym_filter from "./android/filter.svg";
 import sym_filter_filled from "./android/filter-filled.svg";
 import sym_link from "./android/link.svg";
+import sym_list_tree from "./android/list-tree.svg";
 import sym_list_numbers from "./android/list-numbers.svg";
 import sym_lock from "./android/lock.svg";
 import sym_lock_filled from "./android/lock-filled.svg";
@@ -101,11 +101,14 @@ import sym_circle_minus from "./android/circle-minus.svg";
 import sym_moon from "./android/moon.svg";
 import sym_palette from "./android/palette.svg";
 import sym_player_pause from "./android/player-pause.svg";
+import sym_player_pause_filled from "./android/player-pause-filled.svg";
 import sym_pencil from "./android/pencil.svg";
 import sym_users from "./android/users.svg";
 import sym_user_question from "./android/user-question.svg";
 import sym_user_plus from "./android/user-plus.svg";
 import sym_user_circle from "./android/user-circle.svg";
+import sym_user_exclamation from "./android/user-exclamation.svg";
+import sym_user_filled from "./android/user-filled.svg";
 import sym_user_check from "./android/user-check.svg";
 import sym_user_x from "./android/user-x.svg";
 import sym_photo from "./android/photo.svg";
@@ -120,6 +123,9 @@ import sym_network from "./android/network.svg";
 import sym_git_merge from "./android/git-merge.svg";
 import sym_qrcode from "./android/qrcode.svg";
 import sym_message_circle_question from "./android/message-circle-question.svg";
+import sym_help_circle from "./android/help-circle.svg";
+import sym_help_circle_filled from "./android/help-circle-filled.svg";
+import sym_quote from "./android/quote.svg";
 import sym_logout from "./android/logout.svg";
 import sym_external_link from "./android/external-link.svg";
 import sym_layout_sidebar from "./android/layout-sidebar.svg";
@@ -127,6 +133,7 @@ import sym_layout_sidebar_right from "./android/layout-sidebar-right.svg";
 import sym_ban from "./android/ban.svg";
 import sym_adjustments_horizontal from "./android/adjustments-horizontal.svg";
 import sym_circle_dot_filled from "./android/circle-dot-filled.svg";
+import sym_volume from "./android/volume.svg";
 import sym_stack2 from "./android/stack2.svg";
 import sym_share from "./android/share.svg";
 import sym_edit from "./android/edit.svg";
@@ -172,6 +179,7 @@ export const androidSymbolIcons: Record<string, ImageLoader> = {
   "arrow.left.arrow.right": sym_arrows_left_right,
   "arrow.right": sym_arrow_right,
   "arrow.right.circle": sym_arrow_right_circle,
+  "arrow.triangle.2.circlepath": sym_refresh,
   "arrow.turn.left.up": sym_arrow_back_up,
   "arrow.up": sym_arrow_up,
   "arrow.up.circle": sym_arrow_up_circle,
@@ -193,6 +201,7 @@ export const androidSymbolIcons: Record<string, ImageLoader> = {
   "calendar.badge.clock": sym_calendar_clock,
   camera: sym_camera,
   car: sym_car,
+  "character.cursor.ibeam": sym_cursor_text,
   "chart.bar.xaxis": sym_chart_bar,
   checkmark: sym_check,
   "checkmark.circle": sym_circle_check,
@@ -237,6 +246,7 @@ export const androidSymbolIcons: Record<string, ImageLoader> = {
   folder: sym_folder,
   "folder.badge.plus": sym_folder_plus,
   "folder.fill": sym_folder,
+  forward: sym_player_track_next,
   gearshape: sym_settings,
   globe: sym_world,
   hammer: sym_hammer,
@@ -253,6 +263,7 @@ export const androidSymbolIcons: Record<string, ImageLoader> = {
   "line.3.horizontal.decrease.circle": sym_filter,
   "line.3.horizontal.decrease.circle.fill": sym_filter_filled,
   link: sym_link,
+  "list.bullet.indent": sym_list_tree,
   "list.number": sym_list_numbers,
   lock: sym_lock,
   "lock.fill": sym_lock_filled,
@@ -266,7 +277,9 @@ export const androidSymbolIcons: Record<string, ImageLoader> = {
   moon: sym_moon,
   paintbrush: sym_palette,
   pause: sym_player_pause,
+  "pause.fill": sym_player_pause_filled,
   pencil: sym_pencil,
+  "pencil.circle": sym_pencil,
   "person.2": sym_users,
   "person.badge.clock": sym_user_question,
   "person.badge.plus": sym_user_plus,
@@ -288,7 +301,9 @@ export const androidSymbolIcons: Record<string, ImageLoader> = {
   "point.topleft.down.curvedto.point.bottomright.up": sym_git_merge,
   "qrcode.viewfinder": sym_qrcode,
   "questionmark.bubble": sym_message_circle_question,
+  "questionmark.circle": sym_help_circle,
   "questionmark.circle.fill": sym_help_circle_filled,
+  "quote.bubble": sym_quote,
   "rectangle.portrait.and.arrow.right": sym_logout,
   safari: sym_external_link,
   "server.rack": sym_server,
@@ -297,12 +312,14 @@ export const androidSymbolIcons: Record<string, ImageLoader> = {
   "slash.circle": sym_ban,
   "slider.horizontal.3": sym_adjustments_horizontal,
   "smallcircle.filled.circle": sym_circle_dot_filled,
+  "speaker.wave.2": sym_volume,
   "square.3.layers.3d": sym_stack2,
   "square.and.arrow.up": sym_share,
   "square.and.pencil": sym_edit,
   "square.grid.2x2": sym_apps,
   "square.on.square": sym_copy,
   "square.split.2x1": sym_layout_columns,
+  "square.stack": sym_stack2,
   "square.stack.3d.up": sym_stack2,
   star: sym_star,
   "star.fill": sym_star_filled,

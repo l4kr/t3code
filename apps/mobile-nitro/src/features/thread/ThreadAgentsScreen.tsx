@@ -1,5 +1,13 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { useEnvironmentScope } from "../../state/server.ts";
+import { Button } from "../../ui/Button.tsx";
+import { prompt, showAlert } from "../../ui/uikit.ts";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
+import { hasWorkReports } from "@t3tools/client-runtime/state/filesystem";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   deriveWorkflowGroups,
@@ -8,6 +16,7 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   deriveThreadSubagentsOverview,
+  remoteWorkerInterrupt,
   hasAnyThreadSubagents,
   type SubagentThreadTarget,
   subagentThreadTarget,
@@ -37,6 +46,7 @@ import {
   environmentThreadDetails,
   environmentThreadShells,
   threadFamilies,
+  threadEnvironment,
 } from "../../state/threads.ts";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
@@ -52,6 +62,7 @@ import {
 } from "./SubagentMeta.tsx";
 import { resolveSubagentRowPresentation } from "./threadAgentsPresentation.ts";
 import { useThreadInspectorPreviewOpener } from "./threadInspectorContext.ts";
+import { ThreadWorkReports } from "./ThreadWorkReports.tsx";
 import { ThreadWorkflowGroup } from "./ThreadWorkflowGroup.tsx";
 import { useSubagentStop } from "./useSubagentStop.ts";
 
@@ -64,6 +75,7 @@ const EMPTY_SUBAGENTS_SOURCE_ATOM = Atom.make<Pick<
 > | null>(null);
 const EMPTY_DESCENDANT_SUBAGENTS_ATOM = Atom.make<ReadonlyArray<OrchestrationV2ThreadShell>>([]);
 const EMPTY_THREAD_SHELL_ATOM = Atom.make<EnvironmentThreadShell | null>(null);
+const NO_TURN_ITEMS = Atom.make<readonly never[]>([]);
 const NO_FAMILY_MOUNT_ATOM = Atom.make(null);
 const NO_PRESENTATIONS_ATOM: typeof environmentPresentations.presentationsAtom = Atom.make(
   new Map(),
@@ -93,6 +105,12 @@ export function useThreadHasSubagents(threadRef: ScopedThreadRef | null): boolea
       ? EMPTY_DESCENDANT_SUBAGENTS_ATOM
       : environmentThreadShells.descendantSubagentsAtom(threadRef),
   );
+  const hasReports = useAtomValue(
+    threadRef === null
+      ? NO_TURN_ITEMS
+      : environmentThreadDetails.quietVisibleTurnItemsAtom(threadRef),
+    hasWorkReports,
+  );
   const hasRunningSubagent = useAtomValue(
     threadRef === null
       ? EMPTY_THREAD_SHELL_ATOM
@@ -101,13 +119,13 @@ export function useThreadHasSubagents(threadRef: ScopedThreadRef | null): boolea
   );
   return useMemo(() => {
     if (threadRef === null) return false;
-    if (hasRunningSubagent) return true;
+    if (hasRunningSubagent || hasReports) return true;
     return hasAnyThreadSubagents({
       currentThreadId: threadRef.threadId,
       projection: subagentsSource,
       shells: descendantShells,
     });
-  }, [descendantShells, hasRunningSubagent, subagentsSource, threadRef]);
+  }, [descendantShells, hasReports, hasRunningSubagent, subagentsSource, threadRef]);
 }
 
 /**
@@ -224,8 +242,90 @@ function AgentSubtree(props: {
         }
         tree={tree}
       />
+      {node.row.subagent?.remoteChild &&
+      tree.reach.ownConnection(node.row.subagent.remoteChild.environmentId)?.connected ? (
+        <WorkerActions
+          key={node.row.subagent.remoteChild.runId}
+          agent={node.row.subagent}
+          remote={node.row.subagent.remoteChild}
+        />
+      ) : null}
       <AgentBranches nodes={node.children} level={props.level + 1} tree={tree} />
     </>
+  );
+}
+
+function WorkerActions({
+  agent,
+  remote,
+}: {
+  agent: OrchestrationV2Subagent;
+  remote: NonNullable<OrchestrationV2Subagent["remoteChild"]>;
+}) {
+  const m = useMessages();
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState("");
+  const shell = useAtomValue(environmentThreadShells.quietThreadShellAtom(remote));
+  const target = remoteWorkerInterrupt(
+    agent,
+    shell && {
+      environmentId: shell.environmentId,
+      id: shell.id,
+      activeRunId: shell.source.activeRunId,
+    },
+  );
+  const permitted = useEnvironmentScope(remote.environmentId, AuthOrchestrationOperateScope);
+  const stop = useSubagentStop({
+    environmentId: remote.environmentId,
+    subagent: agent,
+    stopTarget: target ? { kind: "thread", input: target.input } : null,
+  });
+  if (!permitted || !target) return null;
+  const title = (agent.title || m(msg("Subagent"))) + " · " + remote.label;
+  const send = async (text: string) => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      threadEnvironment.steerWorker,
+      {
+        environmentId: target.environmentId,
+        input: { ...target.input, text, creationSource: "mobile" },
+      },
+      { reportFailure: false },
+    );
+    setBusy(false);
+    if (result._tag === "Failure") {
+      setDraft(text);
+      const error =
+        errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(msg("An error occurred."));
+      void showAlert(title, error);
+    } else setDraft("");
+  };
+  const steer = () => {
+    void prompt({ title, initialValue: draft, confirmText: m(msg("Send message")) }).then(
+      (value) => {
+        if (value) void send(value);
+      },
+    );
+  };
+  return (
+    <View layout={{ flexDirection: "row", justifyContent: "flex-end", gap: 4 }}>
+      <Button
+        tone="text"
+        label={m(msg("Steer now"))}
+        disabled={busy || stop?.disabled}
+        onPress={steer}
+      />
+      {stop ? (
+        <Button
+          tone="text"
+          label={m(msg({ context: "verb, confirm button" })`Stop`)}
+          disabled={busy || stop.disabled}
+          onPress={stop.onPress}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -360,10 +460,10 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
   const openInspectorPreview = useThreadInspectorPreviewOpener();
   const environmentId = inspector?.environmentId ?? routeParams.environmentId;
   const threadId = inspector?.threadId ?? routeParams.threadId;
-  const [threadRef] = useState<ScopedThreadRef>(() => ({
-    environmentId,
-    threadId,
-  }));
+  const threadRef = useMemo<ScopedThreadRef>(
+    () => ({ environmentId, threadId }),
+    [environmentId, threadId],
+  );
 
   useMountThreadFamily(threadRef, "sheet");
 
@@ -465,45 +565,49 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
         }}
       />
       <ScrollPage gap={16} paddingHorizontal={20} paddingTop={8} paddingBottom={24}>
-        {sections.length === 0 ? (
-          <Text
-            key="empty"
-            fontSize={14}
-            color={theme.muted}
-            textAlign="center"
-            layout={{ paddingTop: 24 }}
-          >
-            {m(msg("No agents yet"))}
-          </Text>
-        ) : (
-          sections.map((section) =>
-            section.kind === "workflow" ? (
-              <ThreadWorkflowGroup
-                key={section.node.row.key}
-                environmentId={threadRef.environmentId}
-                subagent={section.subagent}
-                group={section.group}
-                memberDescendants={overview.workflowMemberDescendants}
-                renderDescendants={(rows) => (
-                  <AgentBranches nodes={nestAgentRows(rows)} level={1} tree={tree} />
-                )}
-                onOpen={(childThreadId: ThreadId, title: string) =>
-                  open({ environmentId: threadRef.environmentId, threadId: childThreadId }, title)
-                }
-              />
-            ) : (
-              <TreeCard key={section.nodes[0]!.row.key}>
-                {section.nodes.map((node, index) => (
-                  <View key={node.row.key}>
-                    {index === 0 ? null : (
-                      <View layout={{ height: 1 }} style={{ background: theme.separator }} />
-                    )}
-                    <AgentSubtree node={node} level={0} branch={null} tree={tree} />
-                  </View>
-                ))}
-              </TreeCard>
-            ),
-          )
+        <ThreadWorkReports
+          target={threadRef}
+          empty={
+            sections.length === 0 ? (
+              <Text
+                key="empty"
+                fontSize={14}
+                color={theme.muted}
+                textAlign="center"
+                layout={{ paddingTop: 24 }}
+              >
+                {m(msg("No agents yet"))}
+              </Text>
+            ) : null
+          }
+        />
+        {sections.map((section) =>
+          section.kind === "workflow" ? (
+            <ThreadWorkflowGroup
+              key={section.node.row.key}
+              environmentId={threadRef.environmentId}
+              subagent={section.subagent}
+              group={section.group}
+              memberDescendants={overview.workflowMemberDescendants}
+              renderDescendants={(rows) => (
+                <AgentBranches nodes={nestAgentRows(rows)} level={1} tree={tree} />
+              )}
+              onOpen={(childThreadId: ThreadId, title: string) =>
+                open({ environmentId: threadRef.environmentId, threadId: childThreadId }, title)
+              }
+            />
+          ) : (
+            <TreeCard key={section.nodes[0]!.row.key}>
+              {section.nodes.map((node, index) => (
+                <View key={node.row.key}>
+                  {index === 0 ? null : (
+                    <View layout={{ height: 1 }} style={{ background: theme.separator }} />
+                  )}
+                  <AgentSubtree node={node} level={0} branch={null} tree={tree} />
+                </View>
+              ))}
+            </TreeCard>
+          ),
         )}
       </ScrollPage>
     </View>

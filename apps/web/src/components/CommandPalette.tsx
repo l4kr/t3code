@@ -1,6 +1,9 @@
+import { openReleaseQueue } from "../releaseQueueShortcut";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
+import { PaletteDetailView, usePaletteAsk, type PaletteDetail } from "./CommandPaletteAsk";
+import { usePaletteFiles } from "./CommandPaletteFiles";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -88,6 +91,7 @@ import {
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
+  LayersIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -426,7 +430,10 @@ function CommandPaletteDialog(props: {
             ? gt`Search project contents`
             : gt`Command palette`
       }
-      className={cn("overflow-hidden", props.mode === "content" && "h-105")}
+      className={cn(
+        "overflow-hidden has-[[data-palette-detail]]:h-[76dvh] has-[[data-palette-detail]]:max-h-none has-[[data-palette-detail]]:max-w-4xl",
+        props.mode === "content" && "h-105",
+      )}
       data-command-palette="true"
       data-palette-mode={props.mode}
       data-testid="command-palette"
@@ -450,7 +457,7 @@ function CommandPaletteDialog(props: {
       ) : props.mode === "content" ? (
         <ProjectContentSearchDialog onOpenChange={props.setOpen} />
       ) : (
-        <OpenCommandPaletteDialog
+        <PaletteSession
           key={props.session}
           openIntent={props.openIntent}
           setOpen={props.setOpen}
@@ -462,7 +469,7 @@ function CommandPaletteDialog(props: {
   );
 }
 
-function OpenCommandPaletteDialog(props: {
+interface PaletteSessionProps {
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
   readonly openChildSearch: (
@@ -470,7 +477,20 @@ function OpenCommandPaletteDialog(props: {
     context: CommandPaletteReturnContext,
   ) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
-}) {
+}
+
+function PaletteSession(props: PaletteSessionProps) {
+  const [detail, show] = useState<PaletteDetail | null>(null);
+  return detail ? (
+    <PaletteDetailView detail={detail} show={show} />
+  ) : (
+    <OpenCommandPaletteDialog {...props} show={show} />
+  );
+}
+
+function OpenCommandPaletteDialog(
+  props: PaletteSessionProps & { show: (detail: PaletteDetail) => void },
+) {
   const gt = useGT();
   const messages = useMessages();
   const router = useRouter();
@@ -1817,6 +1837,19 @@ function OpenCommandPaletteDialog(props: {
 
   if (activeThread != null) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    if (readEnvironmentScope(activeThread.environmentId, AuthSourceControlWriteScope)) {
+      actionItems.push({
+        kind: "action",
+        value: "action:release-queue",
+        title: gt`Release queue`,
+        shortcutCommand: "releaseQueue.open",
+        searchTerms: ["release", "stage", "ship", "preview", "merge"],
+        icon: <LayersIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          openReleaseQueue(threadRef);
+        },
+      });
+    }
     const hasSubagents =
       activeThread.pendingBackgroundTasks.some((task) => task.kind === "subagent") ||
       (activeThread.runningSubagentCount ?? 0) > 0 ||
@@ -2224,6 +2257,19 @@ function OpenCommandPaletteDialog(props: {
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;
+  const searchFiles =
+    (paletteMode === "root" || (paletteMode === "root-browse" && browsePath.filterQuery !== "")) &&
+    !isLinkedThreadSearch &&
+    !query.startsWith(">") &&
+    workspaceFolder === null;
+  const ask = usePaletteAsk(query, props.show, activeThread ?? null);
+  const files = usePaletteFiles(
+    searchFiles ? query : "",
+    activeCopyThreadOrDraft ?? null,
+    previewPanelThreadRef,
+    props.show,
+  );
+  const universal = searchFiles && (paletteMode === "root" || files.exact !== undefined);
   const searchedGroups = filterCommandPaletteGroups(
     {
       activeGroups,
@@ -3064,10 +3110,22 @@ function OpenCommandPaletteDialog(props: {
   } else if (isBrowsing || workspaceFolder !== null) {
     displayedGroups = isBrowsing && !relativePathNeedsActiveProject ? browseGroups : [];
   }
+  if (universal && files.items.length > 0) {
+    displayedGroups = [
+      ...displayedGroups,
+      { value: "files", label: gt`Files`, items: files.items },
+    ];
+  }
   const resultRows = buildCommandPaletteRows(displayedGroups);
   const autoHighlightsFirstRow =
     !isBrowsing && !isRemoteProjectCloneFlow && newProjectFlow === null;
 
+  const selectedValue =
+    universal &&
+    query.trim() &&
+    (highlightedItemValue === null || !resultRows.itemValues.includes(highlightedItemValue))
+      ? ((isBrowsing ? files.exact?.value : undefined) ?? resultRows.itemValues[0] ?? null)
+      : highlightedItemValue;
   const inputPlaceholder =
     workspaceFolder !== null
       ? gt`Choose a workspace folder`
@@ -3178,6 +3236,29 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
 
+    const asksWithoutResults =
+      query.trim() !== "" && !files.pending && resultRows.itemValues.length === 0;
+    if (
+      universal &&
+      event.key === "Enter" &&
+      (isPrimaryModifierPressed(event) ||
+        query !== deferredQuery ||
+        ask.pending ||
+        asksWithoutResults)
+    ) {
+      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+      event.preventDefault();
+      event.stopPropagation();
+      if (
+        (isPrimaryModifierPressed(event) || (asksWithoutResults && query === deferredQuery)) &&
+        !ask.pending &&
+        !event.repeat &&
+        !event.altKey &&
+        !event.shiftKey
+      )
+        void ask.send();
+      return;
+    }
     const command = resolveShortcutCommand(event, keybindings, {
       platform: navigator.platform,
       context: { modelPickerOpen: false, editableFocus: true },
@@ -3264,6 +3345,7 @@ function OpenCommandPaletteDialog(props: {
 
     const shouldSubmitBrowsePath =
       canSubmitBrowsePath &&
+      !files.items.some((file) => file.value === selectedValue) &&
       event.key === "Enter" &&
       (!hasHighlightedBrowseItem || isPrimaryModifierPressed(event));
 
@@ -3355,7 +3437,7 @@ function OpenCommandPaletteDialog(props: {
     if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
       const highlightedItem = findHighlightedCommandPaletteItem(
         displayedGroups,
-        highlightedItemValue ?? firstItemValue ?? null,
+        selectedValue ?? firstItemValue ?? null,
       );
       if (highlightedItem) {
         (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
@@ -3367,7 +3449,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   function executeItem(item: CommandPaletteActionItem | CommandPaletteSubmenuItem): void {
-    if (item.disabled) {
+    if (item.disabled || (universal && ask.pending)) {
       return;
     }
 
@@ -3644,11 +3726,12 @@ function OpenCommandPaletteDialog(props: {
       aria-label={gt`Command palette`}
       autoHighlight={autoHighlightsFirstRow ? "always" : false}
       footerActionLabel={footerActionLabel}
-      footerTrailing={footerTrailing}
-      inputAccessory={inputAccessory}
+      footerTrailing={universal ? ask.destination : footerTrailing}
+      inputAccessory={universal ? ask.controls : inputAccessory}
       inputProps={{
-        className:
-          hasHighlightedNewProjectItem || workspaceFolder !== null
+        className: universal
+          ? "*:data-[slot=autocomplete-input]:pe-28!"
+          : hasHighlightedNewProjectItem || workspaceFolder !== null
             ? "*:data-[slot=autocomplete-input]:pe-38!"
             : addProjectCloneFlow?.step === "repository" || newProjectFlow !== null
               ? "*:data-[slot=autocomplete-input]:pe-32!"
@@ -3658,7 +3741,8 @@ function OpenCommandPaletteDialog(props: {
                     hasHighlightedBrowseItem,
                   })
                 : undefined,
-        placeholder: inputPlaceholder,
+        placeholder: universal ? gt`Search or ask…` : inputPlaceholder,
+        readOnly: universal && ask.pending,
         "aria-describedby": inputAccessory ? submitButtonId : undefined,
         ...(isSubmenu
           ? {
@@ -3737,11 +3821,22 @@ function OpenCommandPaletteDialog(props: {
           <T>Loading folders...</T>
         </div>
       ) : null}
+      {universal ? ask.context : null}
+      {universal && ask.failure ? (
+        <div role="alert" className="px-4 py-2 text-sm text-destructive">
+          {ask.failure}
+        </div>
+      ) : null}
+      {universal && files.failed ? (
+        <div role="status" className="px-4 py-1 text-xs text-muted-foreground">
+          <T>Some files could not be searched.</T>
+        </div>
+      ) : null}
       <CommandPaletteThreadQueryContext value={threadSearchQuery}>
         <CommandPaletteVirtualizedResults
           rows={resultRows.rows}
           listRef={resultListRef}
-          highlightedItemValue={highlightedItemValue}
+          highlightedItemValue={selectedValue}
           isActionsOnly={isActionsOnly}
           keybindings={keybindings}
           onExecuteItem={executeItem}
@@ -3760,11 +3855,13 @@ function OpenCommandPaletteDialog(props: {
                   ? {
                       emptyStateMessage: gt`Press Enter to create this folder and add it as a project.`,
                     }
-                  : isThreadSearchPending
-                    ? { emptyStateMessage: gt`Searching thread messages…` }
-                    : isThreadSearchFailed
-                      ? { emptyStateMessage: gt`Couldn't search thread messages.` }
-                      : {})}
+                  : files.pending
+                    ? { emptyStateMessage: gt`Searching workspace files…` }
+                    : isThreadSearchPending
+                      ? { emptyStateMessage: gt`Searching thread messages…` }
+                      : isThreadSearchFailed
+                        ? { emptyStateMessage: gt`Couldn't search thread messages.` }
+                        : {})}
         />
       </CommandPaletteThreadQueryContext>
     </CommandPaletteContent>

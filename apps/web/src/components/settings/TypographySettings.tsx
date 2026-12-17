@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   DEFAULT_UNIFIED_SETTINGS,
+  TerminalAppearance,
   MAX_CODE_FONT_SIZE,
   MAX_INTERFACE_FONT_SIZE,
   MAX_PROMPT_FONT_SIZE,
@@ -16,6 +17,8 @@ import { useGT } from "gt-react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { isMacPlatform } from "../../lib/utils";
+import { useOptionalSettingsScope } from "./SettingsScopeContext";
+import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import {
   DEFAULT_CODE_FONT_STACK,
@@ -212,17 +215,166 @@ function TerminalFontRow() {
         defaultValue: DEFAULT_UNIFIED_SETTINGS.fontSizeTerminal,
         onChange: (fontSizeTerminal) => updateSettings({ fontSizeTerminal }),
       }}
-      preview={
-        <TerminalFontPreview
-          family={resolveTerminalFontPreference({
-            advanced: true,
-            code: settings.fontFamilyCode,
-            terminal: settings.fontFamilyTerminal,
-          })}
-          size={settings.fontSizeTerminal}
-        />
-      }
     />
+  );
+}
+
+const profileDraftSchema = Schema.NullOr(
+  Schema.Struct({
+    base: Schema.String,
+    draft: TerminalAppearance,
+  }),
+);
+
+function TerminalProfileRow({ advanced }: { advanced: boolean }) {
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const context = useOptionalSettingsScope();
+  const targets = context?.targets ?? [];
+  const [scale, setScale] = useLocalStorage("t3code:terminal-scale", 100, Schema.Finite);
+  const scope = JSON.stringify(context?.scope.environmentIds.toSorted() ?? []);
+  const [saved, save] = useLocalStorage("t3code:terminal-draft:" + scope, null, profileDraftSchema);
+  const localFamily = resolveTerminalFontPreference({
+    advanced,
+    code: settings.fontFamilyCode,
+    terminal: settings.fontFamilyTerminal,
+  });
+  const localSize = resolveTerminalFontSizePreference({
+    advanced,
+    code: settings.fontSizeCode,
+    terminal: settings.fontSizeTerminal,
+  });
+  const initial = {
+    family: localFamily || "FiraMono Nerd Font Mono",
+    size: !advanced && localSize === 13 ? 15 : localSize,
+    palette: "profile" as const,
+    bold: true,
+  };
+  const shared = settings.terminalAppearance;
+  const base = JSON.stringify(
+    targets.map((target) => [target.environmentId, target.settings.terminalAppearance]).toSorted(),
+  );
+  const draft = saved?.draft ?? shared ?? initial;
+  const edit = (value: Partial<typeof draft>) =>
+    save({ base: saved?.base ?? base, draft: { ...draft, ...value } });
+  const conflict =
+    saved && base !== saved.base && JSON.stringify(saved.draft) !== JSON.stringify(shared);
+  const publish = () => {
+    const change = { base, draft };
+    save(null);
+    updateSettings(
+      { terminalAppearance: draft },
+      { onFailed: () => save((current) => current ?? change) },
+    );
+  };
+  return (
+    <>
+      <SettingsRow
+        serverScoped={targets.length > 0}
+        settingKeys={["terminalAppearance"]}
+        title={gt`Shared terminal profile`}
+        description={
+          conflict
+            ? gt`The shared profile changed. Reset your draft or overwrite the shared profile.`
+            : undefined
+        }
+        control={
+          <div className="flex flex-wrap items-center gap-2">
+            {saved ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => save(null)}
+              >{gt`Discard draft`}</Button>
+            ) : shared && targets.length ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset terminal profile`}
+                onClick={() => updateSettings({ terminalAppearance: null })}
+              />
+            ) : null}
+            <Button
+              size="sm"
+              disabled={
+                !targets.length ||
+                Boolean(
+                  shared &&
+                  !saved &&
+                  targets.every(
+                    (target) =>
+                      JSON.stringify(target.settings.terminalAppearance) === JSON.stringify(shared),
+                  ),
+                )
+              }
+              onClick={publish}
+            >
+              {conflict ? gt`Overwrite` : gt`Sync profile`}
+            </Button>
+          </div>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            aria-label={gt`Terminal font`}
+            value={draft.family}
+            maxLength={200}
+            onChange={(event) => edit({ family: event.currentTarget.value })}
+          />
+          <Select
+            value={String(draft.size)}
+            onValueChange={(value) => value && edit({ size: Number(value) })}
+          >
+            <SelectTrigger aria-label={gt`Terminal font size`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              {Array.from({ length: MAX_TERMINAL_FONT_SIZE - MIN_TERMINAL_FONT_SIZE + 1 }, (_, i) =>
+                String(MIN_TERMINAL_FONT_SIZE + i),
+              ).map((size) => (
+                <SelectItem key={size} value={size}>
+                  {size}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={draft.bold} onCheckedChange={(bold) => edit({ bold })} />
+            {gt`Bold`}
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <Switch
+              checked={draft.palette === "theme"}
+              onCheckedChange={(value) => edit({ palette: value ? "theme" : "profile" })}
+            />
+            {gt`Use app colors`}
+          </label>
+        </div>
+        <TerminalFontPreview
+          family={draft.family}
+          size={Math.round((draft.size * scale) / 100)}
+          palette={draft.palette}
+          bold={draft.bold}
+        />
+      </SettingsRow>
+      <SettingsRow
+        devicePreference
+        title={gt`Terminal zoom`}
+        control={
+          <Select value={String(scale)} onValueChange={(next) => next && setScale(Number(next))}>
+            <SelectTrigger aria-label={gt`Terminal zoom`}>
+              <SelectValue>{scale}%</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {[75, 85, 90, 100, 110, 125, 150, 175, 200].map((n) => (
+                <SelectItem key={n} value={String(n)}>
+                  {n}%
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+      />
+    </>
   );
 }
 
@@ -322,7 +474,6 @@ function SeparateFontsRow({
 
 function SimpleFontRows() {
   const gt = useGT();
-  const settings = useScopedSettings();
   return (
     <>
       <InterfaceFontRow preview={<PromptFontPreview />} />
@@ -330,23 +481,7 @@ function SimpleFontRows() {
         title={gt`Monospace font`}
         resetLabel={gt`Reset monospace font to default`}
         description={gt`Code blocks, diffs, file previews, and the terminal.`}
-        preview={
-          <>
-            <CodeFontPreview />
-            <TerminalFontPreview
-              family={resolveTerminalFontPreference({
-                advanced: false,
-                code: settings.fontFamilyCode,
-                terminal: settings.fontFamilyTerminal,
-              })}
-              size={resolveTerminalFontSizePreference({
-                advanced: false,
-                code: settings.fontSizeCode,
-                terminal: settings.fontSizeTerminal,
-              })}
-            />
-          </>
-        }
+        preview={<CodeFontPreview />}
       />
     </>
   );
@@ -373,6 +508,7 @@ export function TypographySection() {
   return (
     <SettingsSection id="typography" title={gt`Typography`}>
       {showAdvanced ? <FontSettingsGroup /> : <SimpleFontRows />}
+      <TerminalProfileRow advanced={showAdvanced} />
       <WordWrapRow />
       <AdvancedSettings
         targetIds={[searchableSetting("separate-fonts").id, searchableSetting("font-smoothing").id]}

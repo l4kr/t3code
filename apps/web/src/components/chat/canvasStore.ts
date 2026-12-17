@@ -165,7 +165,7 @@ export function resolveChatCanvasModel({
       ? {
           left: preferredDetailsCard.x,
           right: preferredDetailsCard.x + preferredDetailsCard.width,
-          bottom: preferredDetailsCard.y,
+          bottom: preferredDetailsCard.y + preferredDetailsCard.height,
         }
       : null;
   const resolveLayout = (card: typeof detailsCard) =>
@@ -180,7 +180,7 @@ export function resolveChatCanvasModel({
       detailsCard: card,
       findBar,
     });
-  const layout = resolveLayout((detailsCardInlineOpen ? detailsCard : null) ?? dockLane);
+  const layout = resolveLayout(dockLane ?? (detailsCardInlineOpen ? detailsCard : null));
   // A closed card reports the presentation it would open in; otherwise opening it under a
   // dragged preview lands inline, flips to a closed popover, and the click does nothing.
   // Before it has measured, it is assumed to fill its column.
@@ -195,15 +195,17 @@ export function resolveChatCanvasModel({
       : null);
   const openLayout =
     detailsCardInlineOpen || !openCard || !preview ? layout : resolveLayout(openCard);
-  const detailsCardPlacement = resolveThreadDetailsCardLayout({
-    container,
-    narrowestWidth: measurements.narrowestWidth ?? measurements.width,
-    width: measurements.detailsCardWidth,
-    lane,
-    frame: openLayout.frame,
-    overlapsDetailsCard: openLayout.overlapsDetailsCard,
-    topInset: detailsCardTopInset,
-  });
+  const detailsCardPlacement = dockLane
+    ? null
+    : resolveThreadDetailsCardLayout({
+        container,
+        narrowestWidth: measurements.narrowestWidth ?? measurements.width,
+        width: measurements.detailsCardWidth,
+        lane,
+        frame: openLayout.frame,
+        overlapsDetailsCard: openLayout.overlapsDetailsCard,
+        topInset: detailsCardTopInset,
+      });
   const detailsCardMode: ThreadPanelPresentation = detailsCardPlacement ? "inline" : "popover";
   return {
     container,

@@ -1,3 +1,5 @@
+import { reservedHost } from "../../testkit/MachineQueue.ts";
+import * as MachineQueue from "../activity/MachineQueue.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no createHmac.
 import * as NodeCrypto from "node:crypto";
 
@@ -153,6 +155,59 @@ const withService = <A, E>(
       return yield* body({ service, launches, sql, secretsByRef });
     }).pipe(Effect.provide(Layer.fresh(serviceLayer)));
   });
+
+it.effect(
+  "keeps windows and independent immediate deliveries until a reserved machine is released",
+  () =>
+    Effect.gen(function* () {
+      const { queue, release } = yield* reservedHost;
+      const workers = new Map<string, Effect.Effect<void>>();
+      yield* withService(
+        ({ service, launches }) =>
+          Effect.gen(function* () {
+            const { task } = yield* service.upsert(
+              yield* webhookTaskInput({
+                schedule: {
+                  type: "webhook",
+                  dedupe: {
+                    replayKey: "{{headers.event}}",
+                    coalesceKey: "{{headers.version}}",
+                    coalesceWindowSeconds: 10,
+                  },
+                },
+              }),
+            );
+            const immediate = requestFor(task, { headers: { event: "original" } });
+            const first = yield* service.triggerWebhook(immediate);
+            assert.equal(first._tag, "accepted");
+            const replay = yield* service.triggerWebhook(immediate);
+            assert.equal(replay._tag === "accepted" && replay.outcome, "duplicate");
+            const second = yield* service.triggerWebhook(
+              requestFor(task, { headers: { event: "other" } }),
+            );
+            assert.equal(second._tag, "accepted");
+            const delivery = yield* service.triggerWebhook(
+              requestFor(task, { headers: { version: "first" } }),
+            );
+            assert.equal(delivery._tag, "accepted");
+            yield* TestClock.adjust("12 seconds");
+            yield* workers.get("webhook-coalescing")!;
+            assert.equal(yield* Queue.size(launches), 0);
+            yield* release.pipe(Effect.orDie);
+            yield* workers.get("webhook-coalescing")!;
+            for (const item of [first, second, delivery]) {
+              assert.equal(
+                (yield* Queue.take(launches)).commandId,
+                `scheduled-task:${task.id}:webhook:${item._tag === "accepted" ? item.deliveryId : ""}`,
+              );
+            }
+            yield* workers.get("webhook-coalescing")!;
+            assert.equal(yield* Queue.size(launches), 0);
+          }),
+        { workers },
+      ).pipe(Effect.provideService(MachineQueue.MachineQueue, queue));
+    }),
+);
 
 it.effect("dispatches exactly the rendered prompt and logs the delivery", () =>
   withService(({ service, launches }) =>
