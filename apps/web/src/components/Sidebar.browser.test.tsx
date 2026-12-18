@@ -1789,7 +1789,7 @@ describe("sidebar thread card layout", () => {
     await expect.element(screen.getByText(settled.title, { exact: true })).toBeVisible();
   });
 
-  it("keeps fifteen runs visible with finished results separate from idle even after reading", async () => {
+  it("keeps fifteen runs visible and moves a finished result to idle once it is read", async () => {
     await using _viewport = await useDesktopViewport();
     using stack = new DisposableStack();
     const style = document.createElement("style");
@@ -1859,7 +1859,7 @@ describe("sidebar thread card layout", () => {
       title: "Released the CLI",
       pinnedAt: "2026-06-21T00:00:00.000Z",
       runtime: null,
-      lastVisitedAt: "2026-06-22T00:00:00.000Z",
+      lastVisitedAt: "2026-06-20T00:30:00.000Z",
       latestRun: {
         runId: RunId.make("completed-run"),
         status: "completed",
@@ -1867,6 +1867,37 @@ describe("sidebar thread card layout", () => {
         startedAt: "2026-06-20T00:00:00.000Z",
         completedAt: "2026-06-20T01:00:00.000Z",
         assistantMessageId: null,
+      },
+    });
+    const recent = makeThreadFixture({
+      ...finished,
+      id: ThreadId.make("recent-thread"),
+      title: "Fixed the installer",
+      pinnedAt: null,
+      latestUserAuthoredMessageAt: "2026-06-20T00:30:00.000Z",
+      latestRun: {
+        ...finished.latestRun!,
+        runId: RunId.make("recent-run"),
+        completedAt: "2026-06-20T02:00:00.000Z",
+      },
+    });
+    const read = makeThreadFixture({
+      ...finished,
+      id: ThreadId.make("read-thread"),
+      title: "Read the release notes",
+      pinnedAt: null,
+      lastVisitedAt: "2026-06-22T00:00:00.000Z",
+    });
+    const failed = makeThreadFixture({
+      ...finished,
+      id: ThreadId.make("failed-thread"),
+      title: "Broke the deploy",
+      pinnedAt: null,
+      latestUserAuthoredMessageAt: "2026-06-19T00:00:00.000Z",
+      latestRun: {
+        ...finished.latestRun!,
+        runId: RunId.make("failed-run"),
+        status: "failed",
       },
     });
     const running = Array.from({ length: 15 }, (_, index) => ({
@@ -1893,7 +1924,16 @@ describe("sidebar thread card layout", () => {
       pinnedAt: index === 0 ? "2026-06-20T00:00:00.000Z" : null,
       title: "Build " + index,
     }));
-    vi.mocked(useQuietThreadShells).mockReturnValue([...running, finished, idle, snoozed, settled]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      ...running,
+      finished,
+      recent,
+      read,
+      failed,
+      idle,
+      snoozed,
+      settled,
+    ]);
     vi.mocked(useServerConfigs).mockReturnValue(
       new Map([
         [
@@ -1922,13 +1962,15 @@ describe("sidebar thread card layout", () => {
     stack.defer(() => useShelfDockStore.setState({ host: null, height: 0 }));
     useShelfDockStore.setState({ host, height: 0 });
 
-    await using _screen = await render(
+    await using screen = await render(
       <SidebarProvider>
         <div className="flex w-64 min-w-0 flex-col overflow-hidden">
           <Sidebar workspace routeReveal={{ observedKey: null, pendingKey: null }} />
         </div>
       </SidebarProvider>,
+      { router: "/" },
     );
+    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
     const dock = () => page.elementLocator(host);
     await expect.element(dock().getByRole("button", { name: /Running.*15/ })).toBeVisible();
     await expect
@@ -1936,8 +1978,30 @@ describe("sidebar thread card layout", () => {
         page.getByRole("region", { name: "Ready" }).getByText(finished.title, { exact: true }),
       )
       .toBeVisible();
+    expect(
+      [
+        ...page
+          .getByRole("region", { name: "Ready" })
+          .element()
+          .querySelectorAll("[data-sidebar-row]"),
+      ].map((row) => row.getAttribute("data-sidebar-row")),
+    ).toEqual(
+      [failed, recent, finished].map((thread) =>
+        scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+      ),
+    );
     await expect.element(page.getByText("Idle", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(read.title, { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("region", { name: "Ready" }).getByText(read.title, { exact: true }))
+      .not.toBeInTheDocument();
     await expect.element(dock().getByText("18 of 20 targets passed")).toBeVisible();
+    await userEvent.click(dock().getByText("Build 3", { exact: true }));
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ params: expect.objectContaining({ threadId: "busy-3" }) }),
+    );
+    expect(page.getByRole("dialog").elements()).toHaveLength(0);
+    navigate.mockClear();
     expect(host.querySelectorAll("[data-workspace-run]")).toHaveLength(15);
     expect(
       host.querySelectorAll("[data-workspace-run]")[14]!.getBoundingClientRect().bottom,
@@ -2008,10 +2072,24 @@ describe("sidebar thread card layout", () => {
         page.getByRole("region", { name: "Ready" }).getByText(finished.title, { exact: true }),
       )
       .toBeVisible();
+    const expectSettledUnderItsButton = async () => {
+      const box = (locator: { element: () => Element }) =>
+        locator.element().getBoundingClientRect();
+      const button = page.getByRole("button", { name: /^Settled/ });
+      const row = page.getByRole("list", { name: "Settled" }).getByText(settled.title);
+      await expect.element(row).toBeVisible();
+      expect(box(button).top).toBeGreaterThanOrEqual(
+        box(page.getByRole("button", { name: /Running.*15/ })).bottom,
+      );
+      expect(box(row).top).toBeGreaterThanOrEqual(box(button).bottom);
+    };
+    await userEvent.click(dock().getByRole("button", { name: /^Settled/ }));
+    await expectSettledUnderItsButton();
     useShelfDockStore.setState({ host: null, height: 0 });
     await expect.element(page.getByRole("region", { name: "Ready" })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Thread sections" }));
     await expect.element(page.getByRole("button", { name: /Running.*15/ })).toBeVisible();
+    await expectSettledUnderItsButton();
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("region", { name: "Ready" })).toBeVisible();
   });

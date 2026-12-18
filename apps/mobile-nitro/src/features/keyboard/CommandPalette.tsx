@@ -133,7 +133,6 @@ const ACTION_ICONS: Readonly<Record<string, string>> = {
   reply: "arrow.up",
   settle: "checkmark",
   later: "clock",
-  skip: "arrow.right",
   copyThreadReference: "link",
   shareWithGuest: "person.badge.plus",
   moveWorkspace: "folder",
@@ -563,7 +562,6 @@ function CommandPaletteContent() {
         ["reply", m(msg("Reply & next")), ["reply", "ready"]],
         ["settle", m(msg("Settle & next")), ["settle", "ready"]],
         ["later", m(msg("Later")), ["later", "ready"]],
-        ["skip", m(msg("Skip")), ["skip", "ready"]],
       ] as const;
       const enabled = reviewActions.filter(([id]) => registered.has(id));
       actions.push(

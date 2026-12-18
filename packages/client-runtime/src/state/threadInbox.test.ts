@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import {
   createInboxReturnTracker,
   isThreadAwaitingPullRequest,
+  isResultUnread,
   isThreadWorking,
   sortInboxThreadsByReturn,
+  sortReadyResults,
 } from "./threadInbox.ts";
 import { resolveThreadListStatus } from "./threadStatus.ts";
 
@@ -427,5 +429,56 @@ describe("isThreadAwaitingPullRequest", () => {
     tracker.observe([merged]);
     expect(tracker.isWorking(merged)).toBe(false);
     expect(tracker.returnedAt(merged)).toBe(50_000);
+  });
+});
+
+describe("ready results", () => {
+  const run = (id: string, status: "completed" | "failed", completedAt: string) => ({
+    runId: RunId.make(id),
+    status,
+    requestedAt: "2026-06-01T00:00:00.000Z",
+    startedAt: "2026-06-01T00:00:00.000Z",
+    completedAt,
+    assistantMessageId: null,
+  });
+  const result = (
+    id: string,
+    status: "completed" | "failed",
+    sentAt: string,
+    lastVisitedAt: string | null = null,
+  ) => ({
+    ...thread(id, false),
+    latestUserAuthoredMessageAt: sentAt,
+    lastVisitedAt,
+    latestRun: run(id, status, "2026-06-01T02:00:00.000Z"),
+  });
+
+  it("is unread until the thread is visited after the run finished", () => {
+    expect(isResultUnread(result("never", "completed", "2026-06-01T00:00:00.000Z"))).toBe(false);
+    expect(isResultUnread(result("never-failed", "failed", "2026-06-01T00:00:00.000Z"))).toBe(true);
+    expect(
+      isResultUnread(
+        result("before", "completed", "2026-06-01T00:00:00.000Z", "2026-06-01T01:00:00.000Z"),
+      ),
+    ).toBe(true);
+    expect(
+      isResultUnread(
+        result("after", "completed", "2026-06-01T00:00:00.000Z", "2026-06-01T02:00:00.000Z"),
+      ),
+    ).toBe(false);
+    expect(isResultUnread({ ...thread("running", true), lastVisitedAt: null })).toBe(false);
+  });
+
+  it("lists failures together first, each group newest message first", () => {
+    const oldOk = result("old-ok", "completed", "2026-06-01T00:10:00.000Z");
+    const newOk = result("new-ok", "completed", "2026-06-01T00:40:00.000Z");
+    const oldFail = result("old-fail", "failed", "2026-06-01T00:20:00.000Z");
+    const newFail = result("new-fail", "failed", "2026-06-01T00:30:00.000Z");
+    expect(sortReadyResults([oldOk, oldFail, newOk, newFail])).toEqual([
+      newFail,
+      oldFail,
+      newOk,
+      oldOk,
+    ]);
   });
 });

@@ -1358,7 +1358,6 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
           KeyEvent.KEYCODE_ENTER -> "reply"
           KeyEvent.KEYCODE_D -> "settle"
           KeyEvent.KEYCODE_L -> "later"
-          KeyEvent.KEYCODE_J -> "skip"
           KeyEvent.KEYCODE_K -> "ask"
           KeyEvent.KEYCODE_H -> "cycleHost"
           else -> null

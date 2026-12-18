@@ -1244,6 +1244,7 @@ describe("Working section beta", () => {
       id: ThreadId.make(id),
       title: id,
       createdAt: "2026-06-01T00:00:00.000Z",
+      lastVisitedAt: "2026-06-01T00:00:00.000Z",
       latestRun: {
         runId: RunId.make(`run-${id}`),
         status: "completed",
@@ -1573,9 +1574,20 @@ describe("Working section beta", () => {
     expect(stageSelection(thread, inspected, ["one.ts", "missing.ts"])).toBeNull();
   });
 
-  it("keeps reviewed results until disposition and never hides a pinned run or a child decision", () => {
-    const early = { ...finishedAt("early", "2026-06-01T01:00:00.000Z"), lastVisitedAt: NOW };
-    const late = finishedAt("late", NOW);
+  it("moves a read result to idle unless it is open, and never hides a pinned run or a child decision", () => {
+    const early = {
+      ...finishedAt("early", "2026-06-01T01:00:00.000Z"),
+      lastVisitedAt: NOW,
+      latestUserAuthoredMessageAt: "2026-06-01T00:20:00.000Z",
+    };
+    const late = {
+      ...finishedAt("late", "2026-06-01T03:00:00.000Z"),
+      latestUserAuthoredMessageAt: "2026-06-01T00:30:00.000Z",
+    };
+    const slow = {
+      ...finishedAt("slow", NOW),
+      latestUserAuthoredMessageAt: "2026-06-01T00:10:00.000Z",
+    };
     const child = {
       ...early,
       environmentId: EnvironmentId.make("remote"),
@@ -1589,27 +1601,47 @@ describe("Working section beta", () => {
       id: ThreadId.make("quiet"),
       source: { ...late.source, latestRunQuiet: true },
     };
-    const all = [late, child, active, early, quiet];
-    const queues = workspaceQueues({ threads: all, now: NOW });
-    expect(queues.ready).toEqual([early, late]);
+    const all = [slow, early, child, active, late, quiet];
+    const read = workspaceQueues({ threads: all, now: NOW });
+    expect(read.ready).toEqual([late, slow]);
+    expect(read.idle).toEqual([early, quiet]);
+    const keep = (thread: EnvironmentThreadShell) => thread.id === early.id;
+    const queues = workspaceQueues({ threads: all, now: NOW, keep });
+    expect(queues.ready).toEqual([late, early, slow]);
     expect(queues.input).toEqual([child]);
     expect(queues.running).toEqual([active]);
     expect(queues.idle).toEqual([quiet]);
     expect(nextReadyThread(queues.ready, late)).toBe(early);
+    expect(nextReadyThread(queues.ready, slow)).toBe(late);
     expect(nextReadyThread(queues.ready, child)).toBeNull();
     const deferred = new Set([reviewKey(early), reviewKey(child)]);
-    const after = workspaceQueues({ threads: all, now: NOW, deferred });
-    expect(after.ready).toEqual([late]);
+    const after = workspaceQueues({ threads: all, now: NOW, deferred, keep });
+    expect(after.ready).toEqual([late, slow]);
     expect(after.input).toEqual([child]);
     expect(after.idle).toContain(early);
     const remote = { ...early, source: { ...early.source, deferredRunId: early.latestRun!.runId } };
     expect(workspaceQueues({ threads: [remote], now: NOW }).idle).toEqual([remote]);
     expect(
-      workspaceQueues({ threads: [{ ...remote, latestRun: late.latestRun }], now: NOW }).ready,
+      workspaceQueues({ threads: [{ ...remote, latestRun: late.latestRun }], now: NOW, keep })
+        .ready,
     ).toHaveLength(1);
-    const retry = { ...early, latestRun: late.latestRun };
+    const retry = { ...early, latestRun: late.latestRun, lastVisitedAt: late.lastVisitedAt };
     expect(workspaceQueues({ threads: [retry], now: NOW, deferred }).ready).toEqual([retry]);
     expect(nextReadyThread([retry], early)).toBeNull();
+  });
+
+  it("lists failed results together before finished ones", () => {
+    const ok = {
+      ...finishedAt("ok", "2026-06-01T03:00:00.000Z"),
+      latestUserAuthoredMessageAt: "2026-06-01T00:30:00.000Z",
+    };
+    const failed = finishedAt("failed", "2026-06-01T01:00:00.000Z");
+    const broke = {
+      ...failed,
+      latestUserAuthoredMessageAt: "2026-06-01T00:10:00.000Z",
+      latestRun: { ...failed.latestRun!, status: "failed" as const },
+    };
+    expect(workspaceQueues({ threads: [ok, broke], now: NOW }).ready).toEqual([broke, ok]);
   });
 
   it("honors Later and undo from other devices for the same run without hiding new decisions", () => {

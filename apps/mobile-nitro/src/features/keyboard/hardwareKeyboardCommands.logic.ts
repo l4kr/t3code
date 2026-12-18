@@ -25,7 +25,6 @@ export type HardwareKeyboardCommand =
   | "reply"
   | "settle"
   | "later"
-  | "skip"
   | "ask"
   | "cycleHost";
 

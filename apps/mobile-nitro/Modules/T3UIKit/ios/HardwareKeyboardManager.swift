@@ -62,7 +62,6 @@ public final class T3HardwareKeyboardManager {
     add("reply", "\r", [.command, .shift], "Reply & Next")
     add("settle", "d", [.command, .shift], "Settle & Next")
     add("later", "l", [.command, .shift], "Later")
-    add("skip", "j", [.command, .shift], "Skip")
     add("ask", "k", [.command, .shift], "Ask")
     add("cycleHost", "h", [.command, .shift], "Next Machine")
     for index in 1...9 {

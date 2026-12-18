@@ -221,6 +221,24 @@ export function sortWorkingThreadsBySend<T extends WorkingSortInput>(threads: re
   return sortNewestFirst(threads, timestamps);
 }
 
+export function isResultUnread(
+  thread: Pick<EnvironmentThreadShell, "latestRun"> &
+    Partial<Pick<EnvironmentThreadShell, "lastVisitedAt">>,
+): boolean {
+  const completedAt = toSortableTimestamp(thread.latestRun?.completedAt ?? undefined);
+  if (completedAt === null) return false;
+  const visitedAt = toSortableTimestamp(thread.lastVisitedAt ?? undefined);
+  // Null keeps imported history read, as the server does; only a failure stays unseen.
+  if (visitedAt === null) return thread.latestRun?.status === "failed";
+  return completedAt > visitedAt;
+}
+
+export function sortReadyResults<T extends WorkingSortInput>(threads: readonly T[]): T[] {
+  const sorted = sortWorkingThreadsBySend(threads);
+  const failed = (thread: T) => thread.latestRun?.status === "failed";
+  return [...sorted.filter(failed), ...sorted.filter((thread) => !failed(thread))];
+}
+
 function sortNewestFirst<T extends Pick<EnvironmentThreadShell, "id" | "environmentId">>(
   threads: readonly T[],
   timestamps: ReadonlyMap<T, number>,

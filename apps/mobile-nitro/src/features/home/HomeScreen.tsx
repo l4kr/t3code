@@ -1,9 +1,11 @@
+import { isResultUnread } from "@t3tools/client-runtime/state/thread-inbox";
 import { useHomeAsk } from "./useHomeAsk.ts";
 import {
   dailyRows,
   dailyViews,
   deferredReviewsAtom,
   workspaceQueues,
+  reviewKey,
   type DailyView,
 } from "../../../../mobile/src/features/threads/workspaceQueue.ts";
 import { useAtomValue } from "@effect/atom-react";
@@ -840,6 +842,19 @@ function ChatsContent() {
   );
   const askHistory = useAtomValue(environmentThreadShells.askThreadShellsAtom);
   const deferred = useAtomValue(deferredReviewsAtom);
+  const selectedThread = threads.find(
+    (thread) => `${thread.environmentId}:${thread.id}` === selectedThreadKey,
+  );
+  const selectedReview = selectedThread ? reviewKey(selectedThread) : null;
+  // A result opened while unread stays in Ready until the user leaves it or it runs again.
+  const [heldReadyKey, setHeldReadyKey] = useState<string | null>(null);
+  const nextHeldReadyKey =
+    selectedThread && isResultUnread(selectedThread)
+      ? selectedReview
+      : heldReadyKey === selectedReview
+        ? heldReadyKey
+        : null;
+  if (nextHeldReadyKey !== heldReadyKey) setHeldReadyKey(nextHeldReadyKey);
   const queues = useMemo(
     () =>
       workspaceQueues({
@@ -850,8 +865,18 @@ function ChatsContent() {
         now: layoutTime,
         deferred,
         isWorking: inbox.isWorking,
+        keep: (thread) => nextHeldReadyKey === reviewKey(thread),
       }),
-    [threads, askHistory, environmentFilter, projectRefs, layoutTime, deferred, inbox.isWorking],
+    [
+      threads,
+      askHistory,
+      environmentFilter,
+      projectRefs,
+      layoutTime,
+      deferred,
+      inbox.isWorking,
+      nextHeldReadyKey,
+    ],
   );
   const baseLayout = useMemo(
     () =>

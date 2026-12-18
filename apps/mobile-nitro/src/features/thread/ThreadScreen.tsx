@@ -12,10 +12,12 @@ import {
   reviewAvailable,
   reviewDeferred,
   workspaceBrief,
+  reviewKey,
   workspaceReview,
 } from "../../../../mobile/src/features/threads/workspaceQueue.ts";
 import { MenuChips, type ChipButton } from "../../ui/MenuChips.tsx";
-import { settleThread } from "../home/threadListActions.ts";
+import { markThreadUnread, settleThread } from "../home/threadListActions.ts";
+import { isResultUnread } from "@t3tools/client-runtime/state/thread-inbox";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
@@ -429,7 +431,7 @@ function useSyncingMessages(threadRef: ScopedThreadRef, hasDetail: boolean) {
   return checkingIn && shown;
 }
 
-const workspaceKeys = ["brief", "stage", "reply", "settle", "later", "skip", "ask"] as const;
+const workspaceKeys = ["brief", "stage", "reply", "settle", "later", "ask"] as const;
 
 function WorkspaceChips({ groups }: { groups: ChipButton[] }) {
   const keys = workspaceKeys.filter((key) => groups.some((group) => group.id === key));
@@ -1171,6 +1173,11 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     releaseStatusResult === null ? null : AsyncResult.getOrElse(releaseStatusResult, () => null);
   const reviewLock = useRef(false);
   const deferred = useAtomValue(deferredReviewsAtom);
+  // A result opened while unread stays in Ready until the user leaves it or it runs again.
+  const [heldReview, setHeldReview] = useState<string | null>(null);
+  if (shell && isResultUnread(shell) && heldReview !== reviewKey(shell))
+    setHeldReview(reviewKey(shell));
+  const held = shell !== null && shell !== undefined && heldReview === reviewKey(shell);
   const workspaceActions = (send: (() => Promise<boolean>) | null) => {
     if (!shell || inspectorPreview !== undefined) return null;
     const review = () =>
@@ -1260,9 +1267,14 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           id: "restore",
           label: m(msg("Back to Ready")),
           icon: "arrow.uturn.backward",
-          onPress: () => review().undo(),
+          onPress: () =>
+            void review()
+              .undo()
+              .then((undone) => {
+                if (undone && !isResultUnread(shell)) markThreadUnread(shell);
+              }),
         });
-      else {
+      else if (held) {
         if (canStage && editorCwd && hasReleaseChanges(releaseStatus))
           groups.push({
             id: "stage",
@@ -1303,20 +1315,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           icon: "checkmark",
           onPress: () => void review().advance(() => settleThread(shell)),
         });
-        groups.push(
-          {
-            id: "later",
-            label: m(msg("Later")),
-            icon: "clock",
-            onPress: () => void review().later(),
-          },
-          {
-            id: "skip",
-            label: m(msg("Skip")),
-            icon: "forward",
-            onPress: () => void review().skip(),
-          },
-        );
+        groups.push({
+          id: "later",
+          label: m(msg("Later")),
+          icon: "clock",
+          onPress: () => void review().later(),
+        });
       }
     }
     if (cwd !== null)

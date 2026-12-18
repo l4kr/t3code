@@ -40,7 +40,9 @@ import {
   createInboxReturnTracker,
   isThreadAwaitingPullRequest,
   inboxActiveOrder,
+  isResultUnread,
   isThreadWorking,
+  sortReadyResults,
 } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   deriveThreadListShelves,
@@ -677,17 +679,30 @@ function useSidebarThreads(input: {
     : working;
   const workingThreads = dockOrder(input.runGroups, runs);
   const workingKeys = new Set(workingThreads.map(threadShellKey));
+  const finished = (thread: EnvironmentThreadShell) =>
+    !workingKeys.has(threadShellKey(thread)) && isReadyResult(thread, input.deferred);
+  const routeThread = available.find((thread) => threadShellKey(thread) === routeRowThreadKey);
+  const routeRunKey = routeThread
+    ? threadShellKey(routeThread) + ":" + routeThread.latestRun?.runId
+    : null;
+  // A result opened while unread stays in Ready until the user leaves it or it runs again.
+  const [heldReadyKey, setHeldReadyKey] = useState<string | null>(null);
+  const nextHeldReadyKey =
+    routeThread && finished(routeThread) && isResultUnread(routeThread)
+      ? routeRunKey
+      : heldReadyKey === routeRunKey
+        ? heldReadyKey
+        : null;
+  if (nextHeldReadyKey !== heldReadyKey) setHeldReadyKey(nextHeldReadyKey);
   const readyThreads = input.workspace
-    ? available
-        .filter(
+    ? sortReadyResults(
+        available.filter(
           (thread) =>
-            !workingKeys.has(threadShellKey(thread)) && isReadyResult(thread, input.deferred),
-        )
-        .sort(
-          (a, b) =>
-            (a.latestRun?.completedAt ?? "").localeCompare(b.latestRun?.completedAt ?? "") ||
-            threadShellKey(a).localeCompare(threadShellKey(b)),
-        )
+            finished(thread) &&
+            (isResultUnread(thread) ||
+              threadShellKey(thread) + ":" + thread.latestRun?.runId === nextHeldReadyKey),
+        ),
+      )
     : EMPTY_THREADS;
   const listed = new Set([...inputKeys, ...workingKeys, ...readyThreads.map(threadShellKey)]);
   const remaining = (thread: EnvironmentThreadShell) => !listed.has(threadShellKey(thread));
@@ -2037,7 +2052,7 @@ export default function Sidebar({
         return (
           thread !== null &&
           thread.settledOverride !== "settled" &&
-          (!reviewing || isReadyResult(thread, deferred)) &&
+          (!reviewing || (isReadyResult(thread, deferred) && isResultUnread(thread))) &&
           !effectiveSnoozed(thread, { now })
         );
       });
@@ -4176,7 +4191,7 @@ export default function Sidebar({
     open: openWorkspaceThread,
     inspect: (thread: EnvironmentThreadShell) => setBriefKey(threadShellKey(thread)),
   };
-  const skipResult = (thread: EnvironmentThreadShell) => {
+  const openNextResult = (thread: EnvironmentThreadShell) => {
     const next = readyThreads[(readyThreads.indexOf(thread) + 1) % readyThreads.length];
     if (next && next !== thread) void openWorkspaceThread(next);
   };
@@ -4208,8 +4223,11 @@ export default function Sidebar({
       }
     }
     setLastDeferred(later ? thread : null);
+    // Undo returns the result to Ready, which lists only unread results.
+    const ref = scopeThreadRef(thread.environmentId, thread.id);
+    if (!later && !isResultUnread(readThreadShell(ref) ?? thread)) markThreadUnread(ref);
     if (later && routeRowThreadKey === key && readRouteThreadKey(router) === key)
-      skipResult(thread);
+      openNextResult(thread);
   };
   const boringDockShelves =
     boringSidebarEnabled || workspace
@@ -4387,11 +4405,10 @@ export default function Sidebar({
           </SidebarShelfDockList>
         </details>
       ) : null}
-      {shelfDockLists ? (
-        <div className="max-h-[38vh] overflow-y-auto border-t border-sidebar-border">
-          {shelfDockLists}
-        </div>
+      {shelfDockTabs ? (
+        <div className="shrink-0 border-t border-sidebar-border py-1">{shelfDockTabs}</div>
       ) : null}
+      {shelfDockLists ? <div className="max-h-[38vh] overflow-y-auto">{shelfDockLists}</div> : null}
     </div>
   ) : inputThreads.length === 0 ? (
     shelfDockLists
@@ -4508,7 +4525,6 @@ export default function Sidebar({
                       host={null}
                       workingCount={workingThreads.length + decisionCount}
                       routeThreadKey={routeThreadKey}
-                      tabs={shelfDockTabs}
                     >
                       {shelfDockSections}
                     </SidebarShelfDockButton>
@@ -4520,7 +4536,6 @@ export default function Sidebar({
                     : undefined
                 }
                 defer={(thread) => void changeDisposition(thread, true)}
-                skip={skipResult}
                 settle={(thread) => attemptSettle(scopeThreadRef(thread.environmentId, thread.id))}
                 undo={lastDeferred ? () => void changeDisposition(lastDeferred, false) : null}
               />
@@ -4946,7 +4961,7 @@ export default function Sidebar({
           settledCount >
           0) ? (
         shelfDock !== null ? (
-          <SidebarShelfDock host={shelfDock} tabs={shelfDockTabs}>
+          <SidebarShelfDock host={shelfDock} tabs={workspace ? undefined : shelfDockTabs}>
             {shelfDockSections}
           </SidebarShelfDock>
         ) : shelfDockButton !== null ? (
@@ -4954,7 +4969,7 @@ export default function Sidebar({
             host={shelfDockButton}
             workingCount={workingThreads.length + decisionCount}
             routeThreadKey={routeThreadKey}
-            tabs={shelfDockTabs}
+            tabs={workspace ? undefined : shelfDockTabs}
           >
             {shelfDockSections}
           </SidebarShelfDockButton>

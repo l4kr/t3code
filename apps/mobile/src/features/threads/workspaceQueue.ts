@@ -13,8 +13,10 @@ import {
 import type { EnvironmentThreadShell as Thread } from "@t3tools/client-runtime/state/shell";
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
 import {
+  isResultUnread,
   isThreadAwaitingPullRequest,
   isThreadWorking,
+  sortReadyResults,
 } from "@t3tools/client-runtime/state/thread-inbox";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
@@ -58,6 +60,7 @@ export function workspaceQueues(input: {
   readonly projectRefs?: readonly Pick<Thread, "environmentId" | "projectId">[] | null | undefined;
   readonly deferred?: ReadonlySet<string>;
   readonly isWorking?: (thread: Thread) => boolean;
+  readonly keep?: (thread: Thread) => boolean;
 }) {
   const scopedProjectKeys = input.projectRefs
     ? new Set(input.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`))
@@ -77,13 +80,15 @@ export function workspaceQueues(input: {
     scopedProjectKeys,
   });
   const working = input.isWorking ?? isThreadWorking;
+  const unread = (thread: Thread) =>
+    !thread.latestRun?.completedAt || isResultUnread(thread) || input.keep?.(thread) === true;
   for (const thread of visible) {
     if (thread.deletedAt !== null || effectiveSnoozed(thread, { now: input.now })) continue;
     if (thread.settledOverride === "settled") continue;
     if (resolveThreadRequest(thread)) queues.input.push(thread);
     else if (
-      needsDecision(thread) &&
-      !(reviewDeferred(thread, input.deferred) && !thread.hasActionableProposedPlan)
+      thread.hasActionableProposedPlan ||
+      (needsDecision(thread) && !reviewDeferred(thread, input.deferred) && unread(thread))
     )
       queues.ready.push(thread);
     else if (working(thread)) {
@@ -98,7 +103,8 @@ export function workspaceQueues(input: {
       thread.latestRun.completedAt &&
       (!thread.unsettledAt || thread.unsettledAt < thread.latestRun.completedAt) &&
       !thread.source.latestRunQuiet &&
-      !reviewDeferred(thread, input.deferred)
+      !reviewDeferred(thread, input.deferred) &&
+      unread(thread)
     )
       queues.ready.push(thread);
     else queues.idle.push(thread);
@@ -109,7 +115,7 @@ export function workspaceQueues(input: {
     thread.pendingUserInputAt ?? thread.latestRun?.completedAt ?? thread.updatedAt;
   const startedAt = (thread: Thread) => thread.latestRun?.requestedAt ?? thread.createdAt;
   queues.input.sort((a, b) => readyAt(a).localeCompare(readyAt(b)) || byIdentity(a, b));
-  queues.ready.sort((a, b) => readyAt(a).localeCompare(readyAt(b)) || byIdentity(a, b));
+  queues.ready = sortReadyResults(queues.ready);
   queues.running.sort((a, b) => startedAt(a).localeCompare(startedAt(b)) || byIdentity(a, b));
   queues.idle.sort(
     (a, b) =>
@@ -193,6 +199,7 @@ export function workspaceReview(input: {
       threads: registry.get(input.shells),
       deferred: registry.get(deferredReviewsAtom),
       now: new Date().toISOString(),
+      keep: (thread) => reviewKey(thread) === key,
     }).ready;
   const advance = (save: () => Promise<boolean>) => advanceReview({ ...input, ready }, save);
   const defer = async (later: boolean) => {

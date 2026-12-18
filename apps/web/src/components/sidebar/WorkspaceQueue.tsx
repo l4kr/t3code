@@ -51,7 +51,6 @@ import {
   InfoIcon,
   PinIcon,
   GroupIcon,
-  SkipForwardIcon,
 } from "lucide-react";
 import { attachReviewRow } from "../../shelfDockStore";
 import { ProjectReleaseOverview } from "../chat/ProjectReleaseOverview";
@@ -186,7 +185,6 @@ export function ReadyQueue({
   review,
   defer,
   settle,
-  skip,
   undo,
   ...actions
 }: Actions &
@@ -197,7 +195,6 @@ export function ReadyQueue({
     review: { thread: Thread; cwd: string } | undefined;
     defer: (thread: Thread) => void;
     settle: (thread: Thread) => void;
-    skip: (thread: Thread) => void;
     undo: (() => void) | null;
   }) {
   const gt = useGT();
@@ -274,8 +271,12 @@ export function ReadyQueue({
           style={{ height: rows * rowHeight + "rem" }}
           className="max-h-[60vh] overflow-y-auto overscroll-contain"
         >
-          {threads.map((thread) => {
+          {threads.map((thread, index) => {
             const key = workKey(thread);
+            const firstAfterFailures =
+              index > 0 &&
+              threads[index - 1]!.latestRun?.status === "failed" &&
+              thread.latestRun?.status !== "failed";
             const active = key === actions.selected;
             const title = [actions.project(thread), thread.group?.name, thread.title]
               .filter(Boolean)
@@ -289,6 +290,7 @@ export function ReadyQueue({
                   "group/ready relative flex items-center rounded-lg px-1 hover:bg-sidebar-row-hover focus-within:bg-sidebar-row-hover",
                   compact ? "h-8" : "h-12",
                   active && "bg-sidebar-row-active",
+                  firstAfterFailures && "rounded-t-none border-t border-sidebar-border",
                 )}
               >
                 <SharedTooltipTrigger
@@ -333,11 +335,6 @@ export function ReadyQueue({
                       icon={<InfoIcon />}
                     />
                     <RowAction name={gt`Later`} action={() => defer(thread)} icon={<ClockIcon />} />
-                    <RowAction
-                      name={gt`Skip`}
-                      action={() => skip(thread)}
-                      icon={<SkipForwardIcon />}
-                    />
                     <RowAction
                       name={gt`Settle & next`}
                       action={() => settle(thread)}
@@ -461,7 +458,7 @@ function RunRow({
               aria-current={key === selected ? "page" : undefined}
               aria-label={context + "\n" + thread.title + "\n" + detail}
               className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 px-1 py-1 text-start [@media(min-height:1050px)]:py-1.5 [@media(min-height:1210px)]:py-2"
-              onClick={() => inspect(thread)}
+              onClick={() => open(thread)}
             />
           }
         >
@@ -502,7 +499,9 @@ function RunRow({
             </span>
           </span>
         </SharedTooltipTrigger>
-        <RowAction name={gt`Open thread`} action={() => open(thread)} icon={<ArrowUpRightIcon />} />
+        <div className="hidden group-focus-within/run:flex group-hover/run:flex [@media(hover:none)]:flex">
+          <RowAction name={gt`Brief`} action={() => inspect(thread)} icon={<InfoIcon />} />
+        </div>
       </li>
     </>
   );
