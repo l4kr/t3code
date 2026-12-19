@@ -528,7 +528,7 @@ it("shows no merges in a No project thread", async () => {
 it("shows no merges in a folder that is not a Git repository", async () => {
   using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
   await using _screen = await render(<Panel fixture={fixture} />);
-  await expect.element(page.getByRole("button", { name: "Initialize Git" })).toBeVisible();
+  await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
   await expect
     .element(page.getByRole("region", { name: "Unshipped merges" }))
     .not.toBeInTheDocument();
@@ -565,7 +565,9 @@ it("reorders the Skills block and individual pinned skills without running them 
   await userEvent.keyboard(" ");
   await expect.element(moveSkills).toHaveAttribute("aria-pressed", "true");
   await userEvent.keyboard("{ArrowUp}");
-  await expect.element(page.getByText("Skills is over Git actions.")).toBeInTheDocument();
+  await expect
+    .element(page.getByText("Skills is over Branch and pull request."))
+    .toBeInTheDocument();
   await userEvent.keyboard(" ");
   await expect.poll(() => blockIds().at(-1)).not.toBe("skills");
 

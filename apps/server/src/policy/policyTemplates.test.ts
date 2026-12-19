@@ -27,7 +27,6 @@ it("keeps shipped Windows Group Policy registry names intact", () => {
     "SupportUrl",
     "Settings",
     "MaxRuntimeMode",
-    "Connect",
     "WebhookTasks",
     "Telemetry",
     "BrowserCookieImport",

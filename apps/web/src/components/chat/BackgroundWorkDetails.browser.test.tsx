@@ -108,7 +108,8 @@ it("opens full command details for short labels and keeps pending tasks current"
   );
   await using screen = await render(view("Audit"));
   await screen.getByRole("button", { name: "Details", exact: true }).click();
-  await vi.waitFor(() => expect(page.getByRole("dialog").element().textContent).toContain(command));
+  const details = page.getByRole("region", { name: "Background work" });
+  await vi.waitFor(() => expect(details.element().textContent).toContain(command));
   await expect.element(page.getByText("Command output stream")).toBeVisible();
   await screen.rerender(view("Audit", "completed", true, "command", false));
   await expect.element(page.getByText("Command output stream")).toBeVisible();
@@ -116,12 +117,12 @@ it("opens full command details for short labels and keeps pending tasks current"
   await expect.element(page.getByText("Command output stream")).not.toBeInTheDocument();
 
   await screen.rerender(view("Check remaining modules", "running"));
-  await expect.element(page.getByRole("dialog").getByText("Check remaining modules")).toBeVisible();
+  await expect.element(details.getByText("Check remaining modules")).toBeVisible();
   await expect.element(page.getByText("Command output stream")).toBeVisible();
   await screen.rerender(view("Native fallback", "completed", false));
   await expect.element(page.getByText("Command output stream")).toBeVisible();
-  await page.getByRole("button", { name: "Close", exact: true }).click();
-  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect.element(details).not.toBeInTheDocument();
 });
 
 it("offers to open a subagent running in a linked environment", async () => {

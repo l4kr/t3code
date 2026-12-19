@@ -136,11 +136,12 @@ it("compares releases across hosts on demand and opens the queue of a project wi
     .toHaveTextContent("Read-only");
   expect(subscribed()).toEqual(["local", "remote"]);
   await remote.getByRole("button").click();
-  const queue = page.getByRole("dialog", { name: "Release queue" });
+  const queue = page.getByRole("dialog", { name: "Staged" });
   await expect.element(queue.getByText("Pending fix")).toBeVisible();
   expect(queue.getByText("origin/main").query()).not.toBeNull();
   expect(queue.getByText("v4.0").query()).not.toBeNull();
   await expect.element(queue.getByRole("button", { name: "Ship preview" })).not.toBeInTheDocument();
+  await queue.getByText("History").click();
   await expect.element(queue.getByText("ff000000 → ff000002")).toBeVisible();
   await expect.element(queue.getByText("Agent report")).toBeVisible();
   await expect.element(queue.getByText("Running")).toBeVisible();

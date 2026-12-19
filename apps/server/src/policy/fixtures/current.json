@@ -123,6 +123,7 @@
       },
       "locked": true
     },
+    "terminalAppearance": { "value": null, "locked": true },
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",

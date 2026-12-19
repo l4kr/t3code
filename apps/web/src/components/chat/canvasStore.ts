@@ -20,6 +20,7 @@ export interface CardLaneAnchor {
   readonly width: number;
   /** How far from the canvas's end edge the card, or its stand-in during a transition, starts. */
   readonly cardReserve: number;
+  readonly laneReserve?: number;
   readonly chatLeft: number;
 }
 
@@ -83,6 +84,7 @@ const sameMeasurements = (a: ChatCanvasMeasurements, b: ChatCanvasMeasurements) 
   a.narrowestWidth === b.narrowestWidth &&
   a.transition?.from.width === b.transition?.from.width &&
   a.transition?.from.cardReserve === b.transition?.from.cardReserve &&
+  a.transition?.from.laneReserve === b.transition?.from.laneReserve &&
   a.transition?.from.chatLeft === b.transition?.from.chatLeft &&
   a.transition?.endWidth === b.transition?.endWidth &&
   a.height === b.height &&
@@ -265,24 +267,67 @@ export function resolveChatCanvasModel({
   };
 }
 
+function anchorLaneReserve(measurements: ChatCanvasMeasurements, anchor: CardLaneAnchor) {
+  return (
+    anchor.laneReserve ??
+    Math.max(0, anchor.cardReserve - (measurements.padding - DETAILS_CARD_CLEARANCE))
+  );
+}
+
 function layoutBesideCard(
   measurements: ChatCanvasMeasurements,
   width: number,
   cardReserve: number,
+  laneReserve: number,
 ) {
-  return resolveChatCanvasLayout({
-    container: { width, height: measurements.height },
-    preview: null,
-    padding: measurements.padding,
-    maxChatWidth: measurements.maxChatWidth,
-    maxHtmlPreviewWidth: measurements.maxHtmlPreviewWidth,
-    minChatWidth: measurements.minChatWidth,
-    detailsCard: {
-      left: width - cardReserve,
-      right: width - cardReserve + measurements.detailsCardWidth,
-      bottom: 0,
-    },
-  });
+  const { padding, maxChatWidth, maxHtmlPreviewWidth } = measurements;
+  const laneRight = width - padding - laneReserve;
+  const centeredWidth = Math.max(0, Math.min(maxChatWidth, width - padding * 2));
+  const normalWidth = Math.max(0, Math.min(centeredWidth, laneRight - padding));
+  const centeredLeft = (width - cardReserve - normalWidth) / 2;
+  const normalLeft = Math.max(padding, Math.min(centeredLeft, laneRight - normalWidth));
+  const chat = {
+    left: normalLeft,
+    width: normalWidth,
+    insetStart: 0,
+    insetEnd: Math.max(0, width - normalLeft * 2 - normalWidth),
+  };
+  const htmlPreviewWidth = Math.min(maxHtmlPreviewWidth, laneRight - padding);
+  const htmlPreview =
+    htmlPreviewWidth > chat.width
+      ? {
+          left: Math.max(
+            padding,
+            Math.min(chat.left + (chat.width - htmlPreviewWidth) / 2, laneRight - htmlPreviewWidth),
+          ),
+          width: htmlPreviewWidth,
+        }
+      : { left: chat.left, width: chat.width };
+  return { chat, htmlPreview };
+}
+
+function interpolateReserve(
+  width: number,
+  fromWidth: number,
+  toWidth: number,
+  fromReserve: number,
+  toReserve: number,
+) {
+  const [narrowWidth, wideWidth, narrowReserve, wideReserve] =
+    fromWidth < toWidth
+      ? [fromWidth, toWidth, fromReserve, toReserve]
+      : [toWidth, fromWidth, toReserve, fromReserve];
+  const rise =
+    fromWidth === toWidth ? 0 : (wideReserve - narrowReserve) / (wideWidth - narrowWidth);
+  const anchorWidth = fromWidth === toWidth ? toWidth : wideWidth;
+  const anchorReserve = fromWidth === toWidth ? toReserve : wideReserve;
+  const slope = rise > 0 ? Math.max(1, rise) : rise;
+  const min = rise === 0 ? toReserve : Math.min(fromReserve, toReserve);
+  const max = rise === 0 ? toReserve : Math.max(fromReserve, toReserve);
+  return {
+    value: Math.min(max, Math.max(min, anchorReserve + (width - anchorWidth) * slope)),
+    live: `clamp(${min}px, ${anchorReserve}px + (100% - ${anchorWidth}px) * ${slope}, ${max}px)`,
+  };
 }
 
 // An open inline card's lane once the canvas settles at `width`. Without a card the reserve is
@@ -295,11 +340,15 @@ function settledCardLane(measurements: ChatCanvasMeasurements, width: number): C
     frame: null,
     topInset: measurements.findBar?.bottom ?? 0,
   });
-  const cardReserve = card ? width - card.x : measurements.padding - DETAILS_CARD_CLEARANCE;
+  const cardReserve = card ? width - card.x : 0;
+  const laneReserve = card
+    ? Math.max(0, cardReserve - (measurements.padding - DETAILS_CARD_CLEARANCE))
+    : 0;
   return {
     width,
     cardReserve,
-    chatLeft: layoutBesideCard(measurements, width, cardReserve).chat.left,
+    laneReserve,
+    chatLeft: layoutBesideCard(measurements, width, cardReserve, laneReserve).chat.left,
   };
 }
 
@@ -311,28 +360,24 @@ function waitingCardLane(measurements: ChatCanvasMeasurements) {
   const { transition, width } = measurements;
   const to = settledCardLane(measurements, transition?.endWidth ?? width);
   const from = transition?.from ?? to;
-  const [narrow, wide] = from.width < to.width ? [from, to] : [to, from];
-  const rise =
-    from.width === to.width
-      ? 0
-      : (wide.cardReserve - narrow.cardReserve) / (wide.width - narrow.width);
-  const anchor = from.width === to.width ? to : wide;
-  const slope = rise > 0 ? Math.max(1, rise) : rise;
-  const min = rise === 0 ? to.cardReserve : Math.min(from.cardReserve, to.cardReserve);
-  const max = rise === 0 ? to.cardReserve : Math.max(from.cardReserve, to.cardReserve);
-  const cardReserve = Math.min(
-    max,
-    Math.max(min, anchor.cardReserve + (width - anchor.width) * slope),
+  const card = interpolateReserve(width, from.width, to.width, from.cardReserve, to.cardReserve);
+  const lane = interpolateReserve(
+    width,
+    from.width,
+    to.width,
+    anchorLaneReserve(measurements, from),
+    anchorLaneReserve(measurements, to),
   );
   const maxChatLeft = Math.max(from.chatLeft, to.chatLeft);
-  const layout = layoutBesideCard(measurements, width, cardReserve);
+  const layout = layoutBesideCard(measurements, width, card.value, lane.value);
   return {
     layout,
-    cardReserve,
+    cardReserve: card.value,
+    laneReserve: lane.value,
     chatLeft: Math.min(layout.chat.left, maxChatLeft),
     maxChatLeft,
-    // The reserve against the live width, which the measured one trails by a frame.
-    liveCardReserve: `clamp(${min}px, ${anchor.cardReserve}px + (100% - ${anchor.width}px) * ${slope}, ${max}px)`,
+    liveCardReserve: card.live,
+    liveLaneReserve: lane.live,
   };
 }
 
@@ -341,8 +386,8 @@ function waitingCardLane(measurements: ChatCanvasMeasurements) {
  * it, so one that replaces a running transition carries on from the frame it interrupted.
  */
 export function resolveCardLaneAnchor(measurements: ChatCanvasMeasurements): CardLaneAnchor {
-  const { cardReserve, chatLeft } = waitingCardLane(measurements);
-  return { width: measurements.width, cardReserve, chatLeft };
+  const { cardReserve, laneReserve, chatLeft } = waitingCardLane(measurements);
+  return { width: measurements.width, cardReserve, laneReserve, chatLeft };
 }
 
 // An open card that does not fit throughout a panel transition is hidden until it ends. Meanwhile
@@ -383,6 +428,6 @@ function reserveWaitingCardLane(
     // resolveChatCanvasLayout's end inset beside the stand-in, for the live width: the chat stops
     // at the card's clearance, a chat at full width is pushed off center by it, and its left edge
     // stays within maxChatLeft.
-    chatLaneInsetEnd: `max(0px, min(${lane.liveCardReserve} - ${padding - DETAILS_CARD_CLEARANCE}px, 2 * ${lane.liveCardReserve} + ${DETAILS_CARD_CLEARANCE * 2 + maxChatWidth}px - 100%), 100% - ${lane.maxChatLeft * 2 + maxChatWidth}px)`,
+    chatLaneInsetEnd: `max(0px, min(max(${lane.liveLaneReserve}, 100% - ${padding * 2 + maxChatWidth}px), max(${lane.liveCardReserve}, 2 * ${lane.liveLaneReserve} + ${padding * 2 + maxChatWidth}px - 100%)), 100% - ${lane.maxChatLeft * 2 + maxChatWidth}px)`,
   };
 }

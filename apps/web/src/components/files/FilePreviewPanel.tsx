@@ -1078,7 +1078,12 @@ function EditableFileSurface({
         editorPositionKey && revealRequestId === 0
           ? codeSelections.get(editorPositionKey)
           : undefined;
-      if (selections?.length) editor.setViewState({ selections });
+      if (selections?.length) {
+        editor.setViewState({
+          selections,
+          view: { scrollLeft: editor.getViewState().view?.scrollLeft ?? 0 },
+        });
+      }
       onEditorChange(editor);
     },
     onComplete: ({ editor }) => {

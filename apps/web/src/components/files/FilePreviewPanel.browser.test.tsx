@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   readError: null as ProjectReadFileError | null,
   fileRefresh: vi.fn(),
   optimistic: null as ProjectReadFileResult | null,
+  optimisticTarget: null as { environmentId: EnvironmentId; cwd: string } | null,
   optimisticListeners: new Set<() => void>(),
   writeFile: vi.fn(),
   assetUrl: { _tag: "Loading" } as import("~/assets/assetUrls").AssetUrlState,
@@ -168,32 +169,52 @@ vi.mock(import("../DiffWorkerPoolProvider"), () => ({
 }));
 vi.mock(import("./projectFilesQueryState"), async (original) => ({
   ...(await original()),
-  useProjectFileQuery: vi.fn(() => {
-    const optimistic = useSyncExternalStore(
-      (listener) => {
-        state.optimisticListeners.add(listener);
-        return () => state.optimisticListeners.delete(listener);
-      },
-      () => state.optimistic,
-    );
-    return {
-      data: optimistic ?? state.file,
-      error: null,
-      isPending: false,
-      readError: state.readError,
-      isNotFile: false,
-      isFile: true,
-      refresh: state.fileRefresh,
-    };
-  }),
-  getOptimisticProjectFileQueryData: () => state.optimistic,
+  useProjectFileQuery: vi.fn(
+    (environmentId: EnvironmentId, cwd: string, relativePath: string | null) => {
+      const optimistic = useSyncExternalStore(
+        (listener) => {
+          state.optimisticListeners.add(listener);
+          return () => state.optimisticListeners.delete(listener);
+        },
+        () => state.optimistic,
+      );
+      const matchingOptimistic =
+        optimistic !== null &&
+        state.optimisticTarget?.environmentId === environmentId &&
+        state.optimisticTarget.cwd === cwd &&
+        optimistic.relativePath === relativePath
+          ? optimistic
+          : null;
+      return {
+        data: state.file === null ? null : (matchingOptimistic ?? state.file),
+        error: null,
+        isPending: false,
+        readError: state.readError,
+        isNotFile: false,
+        isFile: true,
+        refresh: state.fileRefresh,
+      };
+    },
+  ),
+  getOptimisticProjectFileQueryData: (
+    environmentId: EnvironmentId,
+    cwd: string,
+    relativePath: string,
+  ) =>
+    state.optimistic !== null &&
+    state.optimisticTarget?.environmentId === environmentId &&
+    state.optimisticTarget.cwd === cwd &&
+    state.optimistic.relativePath === relativePath
+      ? state.optimistic
+      : null,
   getUnsavedProjectFileQueryData: () => null,
   setProjectFileQueryData: (
-    _environmentId: EnvironmentId,
-    _cwd: string,
+    environmentId: EnvironmentId,
+    cwd: string,
     relativePath: string,
     contents: string,
   ) => {
+    state.optimisticTarget = { environmentId, cwd };
     state.optimistic = { relativePath, contents, truncated: false, byteLength: contents.length };
     for (const listener of state.optimisticListeners) listener();
   },
@@ -216,6 +237,7 @@ function setup() {
   state.readError = null;
   state.fileRefresh.mockReset();
   state.optimistic = null;
+  state.optimisticTarget = null;
   state.assetUrl = { _tag: "Loading" };
   state.assetUrlForRevision = null;
   state.assetResources = [];
@@ -401,7 +423,11 @@ describe("source file focus", () => {
 
     await vi.waitFor(() => expect(editor()?.getAttribute("contenteditable")).toBe("true"));
     await userEvent.click(editor()!);
-    await userEvent.keyboard("{Control>}{Home}{/Control}x");
+    await userEvent.keyboard(
+      isMacPlatform(navigator.platform)
+        ? "{Meta>}{ArrowUp}{/Meta}x"
+        : "{Control>}{Home}{/Control}x",
+    );
     await vi.waitFor(() => expect(editor()?.textContent).toContain("xconst server"));
     expect(state.optimistic?.contents).toContain("xconst server");
     await userEvent.keyboard(
