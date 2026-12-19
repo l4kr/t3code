@@ -1,34 +1,29 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { projectCommitUrl } from "@t3tools/client-runtime/change-request-links";
+import { publicationError } from "@t3tools/client-runtime/global-instructions";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import {
-  isAtomCommandOutcomeUnknown,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthFilesystemWriteScope,
-  AuthOrchestrationOperateScope,
-  ThreadId,
   type ScopedThreadRef,
+  type VcsPublishFileResult,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import { Editor, type EditorFactory } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
-import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
+import { useOpenLink } from "~/browser/useOpenLink";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
-import { newMessageId, newThreadId } from "~/lib/utils";
-import { useProjects, useQuietThreadShell, useQuietThreadShells } from "~/state/entities";
+import { newMessageId } from "~/lib/utils";
+import { useProjects } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
-import { threadEnvironment } from "~/state/threads";
-import { useOrchestrationCommand } from "~/state/use-orchestration-command";
-import { buildThreadRouteParams } from "~/threadRoutes";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { vcsEnvironment } from "~/state/vcs";
 import ChatMarkdown from "../ChatMarkdown";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import { Button } from "../ui/button";
@@ -38,13 +33,11 @@ import {
   instructionSources,
   preparePublication,
   classifyInstructionDraft,
-  instructionPublication,
-  instructionRetry,
 } from "@t3tools/shared/globalInstructions";
 import { useProjectEntriesQuery, useProjectFileQuery } from "./projectFilesQueryState";
 import { useEditableAfterHighlight } from "./useEditableAfterHighlight";
 
-const trackingSchema = Schema.NullOr(ThreadId);
+type PublishedFile = Extract<VcsPublishFileResult, { status: "published" }>;
 const draftSchema = Schema.NullOr(
   Schema.Struct({
     original: Schema.String,
@@ -92,132 +85,66 @@ function Publication({
   project,
   path,
   threadRef,
-  onClose,
 }: {
   project: EnvironmentProject;
   path: string;
   threadRef: ScopedThreadRef;
-  onClose: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const navigate = useNavigate();
+  const openLink = useOpenLink(threadRef);
   const { workspaceRoot: cwd, environmentId } = project;
   const key = JSON.stringify([environmentId, project.id, cwd, path]);
   const source = useProjectFileQuery(environmentId, cwd, path);
   const [draft, setDraft] = useLocalStorage("l4code:instructions:" + key, null, draftSchema);
-  const [tracking, setTracking] = useLocalStorage(
-    "l4code:publication:" + key,
-    null,
-    trackingSchema,
-  );
-  const tracked = useQuietThreadShell(tracking ? scopeThreadRef(environmentId, tracking) : null);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [published, setPublished] = useState<PublishedFile | null>(null);
   const guard = useRef(false);
   const file = source.data;
   const text = draft?.contents ?? file?.contents;
   const state = classifyInstructionDraft(draft, file?.contents);
-  const stale = state === "conflict";
-  const allowed = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const writable = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
-  const parent = useQuietThreadShell(threadRef);
-  const recent = useQuietThreadShells().find(
-    (item) => item.environmentId === environmentId && item.projectId === project.id,
-  );
-  const configured = useEnvironmentSettings(
-    environmentId,
-    (settings) => settings.defaultModelSelection,
-  );
-  const modelSelection =
-    project.defaultModelSelection ??
-    configured ??
-    recent?.modelSelection ??
-    (parent?.environmentId === environmentId ? parent.modelSelection : null);
-  const start = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
-  const busy = Boolean(tracking && !tracked?.latestRun?.completedAt);
-  const report =
-    tracked?.projectId === project.id && tracked.source.latestVisibleMessage?.role === "assistant"
-      ? tracked.source.latestVisibleMessage.text
+  const permitted = useAtomValue(vcsEnvironment.publishFile.permissionAtom(environmentId));
+  const send = useAtomCommand(vcsEnvironment.publishFile, { reportFailure: false });
+  const change =
+    draft && file && !file.truncated && !file.readOnly && file.exists !== false
+      ? preparePublication(path, draft, file.contents)
       : null;
-  const submit = async (
-    input: ReturnType<typeof instructionPublication> | ReturnType<typeof instructionRetry>,
-    trackingId?: ThreadId,
-  ) => {
-    if (guard.current) return;
+  const canPublish =
+    permitted && writable && change && !pending && !source.isPending && !source.error;
+  const publish = async () => {
+    if (!canPublish || guard.current) return;
     guard.current = true;
     setPending(true);
+    setEditing(false);
     setError(null);
-    try {
-      const result = await start({ environmentId, input });
-      if (result._tag === "Failure") {
-        if (trackingId && isAtomCommandOutcomeUnknown(result)) setTracking(trackingId);
-        setError(
-          thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
-            gt`Could not start publication.`,
-        );
-      } else if (trackingId) {
-        setTracking(trackingId);
-        setEditing(false);
-      }
-    } catch (cause) {
-      setError(thrownErrorMessage(cause, messages) ?? gt`Could not start publication.`);
+    setPublished(null);
+    const result = await send({ environmentId, input: { cwd, ...change } });
+    if (result._tag === "Failure")
+      setError(publicationError(squashAtomCommandFailure(result), messages));
+    else if (result.value.status === "published") {
+      setPublished(result.value);
+      setDraft(null);
     }
+    source.refresh();
     guard.current = false;
     setPending(false);
   };
-  const retry = async () => {
-    if (
-      !tracked ||
-      tracked.projectId !== project.id ||
-      busy ||
-      guard.current ||
-      !allowed ||
-      !writable ||
-      !report
-    )
-      return;
-    await submit(instructionRetry(tracked, newMessageId()));
-  };
-  const canPublish =
-    allowed &&
-    writable &&
-    modelSelection &&
-    file &&
-    draft &&
-    !busy &&
-    state === "draft" &&
-    !pending &&
-    !source.isPending &&
-    !source.error &&
-    !file.truncated &&
-    !file.readOnly &&
-    file.exists !== false &&
-    draft.contents !== draft.original &&
-    draft.contents.trim().length > 0;
-  const publish = async () => {
-    if (!canPublish || !modelSelection || !file || !draft || guard.current) return;
-    const change = preparePublication(path, draft, file.contents);
-    if (!change) return;
-    const threadId = newThreadId();
-    const title = gt`Publish ${{ path }}`;
-    const runtimeMode =
-      parent?.environmentId === environmentId ? parent.runtimeMode : "approval-required";
-    await submit(
-      instructionPublication({
-        threadId,
-        messageId: newMessageId(),
-        modelSelection,
-        runtimeMode,
-        title,
-        projectId: project.id,
-        cwd,
-        change,
-      }),
-      threadId,
-    );
-  };
+  const commitUrl = published
+    ? projectCommitUrl(project.repositoryIdentity, published.commit)
+    : null;
+  const alert =
+    error ??
+    source.error ??
+    (state === "conflict"
+      ? gt`Source changed. Your draft is preserved.`
+      : file?.truncated
+        ? gt`File too large`
+        : published && !published.checkoutUpdated
+          ? gt`Published, but this checkout could not be updated.`
+          : null);
   return (
     <>
       <div className="flex flex-wrap items-center gap-1">
@@ -242,56 +169,25 @@ function Publication({
             disabled={pending}
             onClick={() => {
               setEditing(false);
+              setError(null);
               setDraft(null);
-              if (!tracked) setTracking(null);
             }}
           >{gt`Discard draft`}</Button>
         ) : null}
-        {tracking ? (
+        {commitUrl ? (
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
-            onClick={() => {
-              onClose();
-              void navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(scopeThreadRef(environmentId, tracking)),
-              });
-            }}
-          >{gt`Track publication`}</Button>
+            onClick={(event) => void openLink(commitUrl, { event })}
+          >{gt`View commit`}</Button>
         ) : null}
-        <Button
-          className="ms-auto"
-          size="sm"
-          disabled={!canPublish}
-          onClick={() => void publish()}
-        >{gt`Publish`}</Button>
+        <Button className="ms-auto" size="sm" disabled={!canPublish} onClick={() => void publish()}>
+          {pending ? gt`Publishing…` : published ? gt`Published` : gt`Publish`}
+        </Button>
       </div>
-      {report ? (
-        <div className="flex items-start gap-2 rounded-md border p-2 text-xs">
-          <div className="min-w-0 flex-1">
-            <div className="mb-1 text-muted-foreground">{gt`Agent report`}</div>
-            <div className="max-h-24 overflow-auto whitespace-pre-wrap break-words">{report}</div>
-          </div>
-          {allowed && writable && !busy ? (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={pending}
-              onClick={() => void retry()}
-            >{gt`Retry`}</Button>
-          ) : null}
-        </div>
-      ) : null}
-      {error || source.error || stale || !modelSelection || file?.truncated ? (
+      {alert ? (
         <div role="alert" className="text-sm text-destructive">
-          {error ??
-            source.error ??
-            (stale
-              ? gt`Source changed. Your draft is preserved.`
-              : !modelSelection
-                ? gt`Select a default model for this project.`
-                : gt`File too large`)}
+          {alert}
         </div>
       ) : null}
       {text !== undefined ? (
@@ -303,8 +199,9 @@ function Publication({
               onChange={(contents) => {
                 const original =
                   state === "applied" ? file?.contents : (draft?.original ?? file?.contents);
-                if (original !== undefined)
-                  setDraft(contents === original ? null : { original, contents });
+                if (original === undefined) return;
+                setPublished(null);
+                setDraft(contents === original ? null : { original, contents });
               }}
             />
           </DiffWorkerPoolProvider>
@@ -326,11 +223,9 @@ function Publication({
 function Sources({
   project,
   threadRef,
-  onClose,
 }: {
   project: EnvironmentProject;
   threadRef: ScopedThreadRef;
-  onClose: () => void;
 }) {
   const gt = useGT();
   const skills = useProjectEntriesQuery(project.environmentId, project.workspaceRoot, "skills");
@@ -351,13 +246,7 @@ function Sources({
         </SelectPopup>
       </Select>
       {skills.error ? <div role="alert">{skills.error}</div> : null}
-      <Publication
-        key={path}
-        project={project}
-        path={path}
-        threadRef={threadRef}
-        onClose={onClose}
-      />
+      <Publication key={path} project={project} path={path} threadRef={threadRef} />
     </>
   );
 }
@@ -418,12 +307,7 @@ export default function GlobalInstructions({
               gt`Open Lstack as a project to edit global instructions.`
             )}
             {project ? (
-              <Sources
-                key={keyOf(project)}
-                project={project}
-                threadRef={threadRef}
-                onClose={onClose}
-              />
+              <Sources key={keyOf(project)} project={project} threadRef={threadRef} />
             ) : null}
           </div>
         </DialogPanel>

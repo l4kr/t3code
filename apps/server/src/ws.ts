@@ -4819,6 +4819,10 @@ const layerWsRpc = (
                   ),
               }),
             ),
+          [WS_METHODS.vcsPublishFile]: (input) =>
+            gitWorkflow
+              .publishFile(input)
+              .pipe(Effect.ensuring(refreshStatusForCwd(input.cwd).pipe(Effect.ignore))),
           [WS_METHODS.gitRunStackedAction]: (input) =>
             Stream.unwrap(
               Effect.context<Effect.Services<ReturnType<typeof assertCheckoutIdle>>>().pipe(

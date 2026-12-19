@@ -6,15 +6,14 @@ import { AsyncResult } from "effect/reactivity";
 import {
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
-  AuthOrchestrationOperateScope,
-  MessageId,
-  ThreadId,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { projectCommitUrl } from "@t3tools/client-runtime/change-request-links";
 import {
   instructionEditor,
   instructionEditorAtom,
   instructionProjects,
+  publicationError,
 } from "@t3tools/client-runtime/global-instructions";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -22,16 +21,12 @@ import { instructionSources } from "@t3tools/shared/globalInstructions";
 
 import { msg } from "gt-i18n";
 import { useMessages } from "../../i18n/messages.ts";
-import { randomUUID } from "../../platform/native.ts";
+import { openUrl } from "../../platform/native.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import {
-  environmentProjects,
-  environmentThreadShells,
-  threadEnvironment,
-} from "../../state/threads.ts";
+import { environmentProjects } from "../../state/threads.ts";
+import { vcsEnvironment } from "../../state/vcs.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
-import { environmentPresentations } from "../../state/environments.ts";
 import { GroupedSection as Section } from "../../ui/Grouped.tsx";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ChoiceRow, ActionRow, Note, FieldRow } from "./controls.tsx";
@@ -88,42 +83,40 @@ function Source({ project, path }: { project: EnvironmentProject; path: string }
   const m = useMessages();
 
   const { environmentId, workspaceRoot: cwd } = project;
-  const allowed = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const permitted = useAtomValue(vcsEnvironment.publishFile.permissionAtom(environmentId));
   const writable = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
-  const settings = useAtomValue(environmentPresentations.presentationAtom(environmentId))
-    ?.serverConfig?.settings;
-  const threads = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
   const atom = projectEnvironment.readFile({ environmentId, input: { cwd, relativePath: path } });
   const result = useAtomValue(atom);
   const file = AsyncResult.getOrElse(result, () => null);
   const editor = useAtomValue(instructionEditorAtom(project, path));
   const [mode, setMode] = useState<"read" | "source" | "edit">("read");
-  const title = m(msg`Publish ${{ path }}`);
   const view = instructionEditor({
     registry: appAtomRegistry,
     project,
     path,
     editor,
     file,
-    threads,
-    settings,
-    title,
-    allowed: allowed && writable && !result.waiting && AsyncResult.isSuccess(result),
-    launch: (command) => runAtomCommand(appAtomRegistry, threadEnvironment.startTurn, command),
-    threadId: () => ThreadId.make(randomUUID()),
-    messageId: () => MessageId.make(randomUUID()),
+    allowed: permitted && writable && !result.waiting && AsyncResult.isSuccess(result),
+    publish: (command) =>
+      runAtomCommand(appAtomRegistry, vcsEnvironment.publishFile, command, {
+        reportFailure: false,
+      }),
+    refresh: () => appAtomRegistry.refresh(atom),
   });
-  const warning = editor.failed
-    ? m(msg("Could not start publication."))
+  const warning = editor.error
+    ? publicationError(editor.error, m)
     : view.state === "conflict"
       ? m(msg("Source changed. Your draft is preserved."))
       : file?.truncated
         ? m(msg("File too large"))
-        : view.missingModel
-          ? m(msg("Select a default model for this project."))
-          : AsyncResult.isFailure(result) || file?.exists === false
-            ? m(msg("Offline"))
+        : AsyncResult.isFailure(result) || file?.exists === false
+          ? m(msg("Offline"))
+          : editor.published?.checkoutUpdated === false
+            ? m(msg("Published, but this checkout could not be updated."))
             : null;
+  const commitUrl = editor.published
+    ? projectCommitUrl(project.repositoryIdentity, editor.published.commit)
+    : null;
   const actions = [
     { label: m(msg("Refresh")), run: () => appAtomRegistry.refresh(atom) },
     ...(view.text !== undefined
@@ -152,7 +145,7 @@ function Source({ project, path }: { project: EnvironmentProject; path: string }
             },
           },
           {
-            label: m(msg("Publish")),
+            label: editor.busy ? m(msg("Publishing…")) : m(msg("Publish")),
             disabled: !view.canPublish,
             run: () => {
               setMode("read");
@@ -161,7 +154,7 @@ function Source({ project, path }: { project: EnvironmentProject; path: string }
           },
         ]
       : []),
-    ...(view.canRetry ? [{ label: m(msg("Retry")), run: () => void view.retry() }] : []),
+    ...(commitUrl ? [{ label: m(msg("View commit")), run: () => openUrl(commitUrl) }] : []),
   ];
   return (
     <>
@@ -175,7 +168,6 @@ function Source({ project, path }: { project: EnvironmentProject; path: string }
         />
       ))}
       {warning ? <Note>{warning}</Note> : null}
-      {view.report ? <Note>{m(msg("Agent report")) + " · " + view.report}</Note> : null}
       {view.text !== undefined ? (
         mode === "source" ? (
           <View layout={{ height: 400 }}>

@@ -1,30 +1,29 @@
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import type {
   EnvironmentId,
-  ThreadId,
-  MessageId,
   ProjectReadFileResult,
-  ServerSettings,
+  VcsPublishFileInput,
+  VcsPublishFileResult,
 } from "@t3tools/contracts";
-import {
-  classifyInstructionDraft,
-  instructionPublication,
-  instructionRetry,
-  preparePublication,
-} from "@t3tools/shared/globalInstructions";
-import type { StartThreadTurnInput } from "./operations/commands.ts";
-import type { EnvironmentProject, EnvironmentThreadShell } from "./state/models.ts";
-import { type AtomCommandResult, isAtomCommandOutcomeUnknown } from "./state/runtime.ts";
+import { classifyInstructionDraft, preparePublication } from "@t3tools/shared/globalInstructions";
+import { msg, type M } from "gt-i18n";
+import { thrownErrorMessage } from "./errors/translatable.ts";
+import { gitCommandErrorDetail } from "./errors/git.ts";
+import type { EnvironmentProject } from "./state/models.ts";
+import { type AtomCommandResult, squashAtomCommandFailure } from "./state/runtime.ts";
+
+type Draft = { original: string; contents: string };
+type Published = Extract<VcsPublishFileResult, { status: "published" }>;
 
 type Editor = {
-  draft: { original: string; contents: string } | null;
-  threadId: ThreadId | null;
+  draft: Draft | null;
   busy: boolean;
-  failed: boolean;
+  error: unknown;
+  published: Published | null;
 };
 
 const editorAtom = Atom.family((_key: string) =>
-  Atom.make<Editor>({ draft: null, threadId: null, busy: false, failed: false }).pipe(
+  Atom.make<Editor>({ draft: null, busy: false, error: null, published: null }).pipe(
     Atom.keepAlive,
   ),
 );
@@ -47,104 +46,66 @@ export function instructionProjects(
   );
 }
 
+export function publicationError(error: unknown, resolve: M) {
+  return (
+    gitCommandErrorDetail(error) ??
+    thrownErrorMessage(error, resolve) ??
+    resolve(msg("Could not publish."))
+  );
+}
+
 export function instructionEditor(options: {
   registry: AtomRegistry.AtomRegistry;
   project: EnvironmentProject;
   path: string;
   editor: Editor;
   file: ProjectReadFileResult | null;
-  threads: readonly EnvironmentThreadShell[];
-  settings: ServerSettings | undefined;
   allowed: boolean;
-  launch: (command: {
+  publish: (command: {
     environmentId: EnvironmentId;
-    input: StartThreadTurnInput;
-  }) => Promise<AtomCommandResult<unknown, unknown>>;
-  threadId: () => ThreadId;
-  messageId: () => MessageId;
-  title: string;
+    input: VcsPublishFileInput;
+  }) => Promise<AtomCommandResult<VcsPublishFileResult, unknown>>;
+  refresh: () => void;
 }) {
-  const { registry, project, path, editor, file, threads, settings } = options;
+  const { registry, project, path, editor, file } = options;
   const { environmentId, workspaceRoot: cwd } = project;
   const atom = instructionEditorAtom(project, path);
   const update = (patch: Partial<Editor>) =>
     registry.set(atom, { ...registry.get(atom), ...patch });
-  const local = threads.filter((item) => item.environmentId === environmentId);
-  const tracked = editor.threadId
-    ? local.find((item) => item.id === editor.threadId && item.projectId === project.id)
-    : undefined;
-  const recent = local.find((item) => item.projectId === project.id) ?? local[0];
-  const modelSelection =
-    project.defaultModelSelection ?? settings?.defaultModelSelection ?? recent?.modelSelection;
-  const runtimeMode = settings?.defaultRuntimeMode ?? "approval-required";
   const current = file?.exists === false || file?.truncated ? undefined : file?.contents;
   const state = classifyInstructionDraft(editor.draft, current);
-  const text = editor.draft?.contents ?? current;
-  const report =
-    tracked?.source.latestVisibleMessage?.role === "assistant"
-      ? tracked.source.latestVisibleMessage.text
-      : null;
-  const busy = editor.busy || Boolean(editor.threadId && !tracked?.latestRun?.completedAt);
-  const canPublish = Boolean(
-    options.allowed &&
-    !file?.readOnly &&
-    !busy &&
-    editor.draft?.contents.trim() &&
-    state === "draft" &&
-    modelSelection,
-  );
-  const canRetry = Boolean(options.allowed && !busy && tracked && report);
-  const send = async (retry: boolean) => {
-    if (registry.get(atom) !== editor || !(retry ? canRetry : canPublish)) return;
-    const threadId = retry && tracked ? tracked.id : options.threadId();
-    const change =
-      editor.draft && current !== undefined
-        ? preparePublication(path, editor.draft, current)
-        : null;
-    const input =
-      retry && tracked
-        ? instructionRetry(tracked, options.messageId())
-        : change && modelSelection
-          ? instructionPublication({
-              threadId,
-              messageId: options.messageId(),
-              modelSelection,
-              runtimeMode,
-              title: options.title,
-              projectId: project.id,
-              cwd,
-              change,
-            })
-          : null;
-    if (!input) return;
-    update({ busy: true, failed: false });
-    try {
-      const result = await options.launch({ environmentId, input });
-      if (result._tag === "Failure")
-        update({ failed: true, ...(isAtomCommandOutcomeUnknown(result) ? { threadId } : {}) });
-      else update({ threadId });
-    } catch {
-      update({ failed: true });
-    } finally {
-      update({ busy: false });
-    }
-  };
+  const change =
+    editor.draft && current !== undefined ? preparePublication(path, editor.draft, current) : null;
+  const canPublish = Boolean(options.allowed && !file?.readOnly && !editor.busy && change);
   return {
     state,
-    text,
-    busy,
-    report,
+    text: editor.draft?.contents ?? current,
     canPublish,
-    canRetry,
-    missingModel: !modelSelection,
-    discard: () => update({ draft: null, failed: false, ...(!tracked ? { threadId: null } : {}) }),
+    discard: () => update({ draft: null, error: null }),
     change: (contents: string) => {
       const latest = registry.get(atom).draft;
       const original = latest?.contents === current ? current : (latest?.original ?? current);
       if (original !== undefined)
-        update({ draft: original === contents ? null : { original, contents } });
+        update({
+          draft: original === contents ? null : { original, contents },
+          error: null,
+          published: null,
+        });
     },
-    publish: () => send(false),
-    retry: () => send(true),
+    publish: async () => {
+      if (registry.get(atom) !== editor || !canPublish || !change) return;
+      update({ busy: true, error: null, published: null });
+      try {
+        const result = await options.publish({ environmentId, input: { cwd, ...change } });
+        if (result._tag === "Failure") update({ error: squashAtomCommandFailure(result) });
+        else if (result.value.status === "published")
+          update({ draft: null, published: result.value });
+      } catch (error) {
+        update({ error });
+      } finally {
+        update({ busy: false });
+        options.refresh();
+      }
+    },
   };
 }

@@ -4,6 +4,7 @@ import {
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -75,6 +76,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.projectCloneCancel]: AuthSourceControlWriteScope,
   [WS_METHODS.projectCloneRetry]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsPull]: AuthSourceControlWriteScope,
+  [WS_METHODS.vcsPublishFile]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsFetchProjectReleases]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsReleaseQueue]: AuthSourceControlWriteScope,
   [WS_METHODS.gitRunStackedAction]: AuthSourceControlWriteScope,
@@ -153,6 +155,9 @@ export function clientRpcRequiredScopes(
   }
   if (method === WS_METHODS.workspaceChangeThreadRepository) {
     return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope, AuthFilesystemReadScope];
+  }
+  if (method === WS_METHODS.vcsPublishFile) {
+    return [AuthSourceControlWriteScope, AuthFilesystemWriteScope];
   }
   if (method === WS_METHODS.guestShareCreate) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];

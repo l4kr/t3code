@@ -3,8 +3,6 @@ import {
   instructionSources,
   preparePublication,
   classifyInstructionDraft,
-  instructionPublication,
-  instructionRetry,
 } from "@t3tools/shared/globalInstructions";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import {
@@ -12,13 +10,7 @@ import {
   instructionEditor,
   instructionProjects,
 } from "@t3tools/client-runtime/global-instructions";
-import {
-  EnvironmentId,
-  MessageId,
-  ProjectId,
-  ThreadId,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, type VcsPublishFileInput } from "@t3tools/contracts";
 
 describe("Lstack instructions", () => {
   it("only offers provider-specific sources and one file per shared skill", () => {
@@ -52,43 +44,11 @@ describe("Lstack instructions", () => {
     expect(preparePublication("skills/../SKILL.md", draft, "abc")).toBeNull();
     const result = preparePublication(source, draft, draft.original);
     expect(result).toEqual({
-      path: source,
-      originalSha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      relativePath: source,
+      original: draft.original,
       contents: draft.contents,
     });
   });
-});
-
-it("publishes exactly one source in an isolated checkout and retries without another push", () => {
-  const threadId = ThreadId.make("publish");
-  const messageId = MessageId.make("message");
-  const change = preparePublication(
-    "AGENTS.claude.md",
-    { original: "old", contents: "updated" },
-    "old",
-  )!;
-  const turn = instructionPublication({
-    threadId,
-    messageId,
-    modelSelection: { instanceId: ProviderInstanceId.make("provider"), model: "model" },
-    runtimeMode: "approval-required",
-    title: "publish",
-    projectId: ProjectId.make("Lstack"),
-    cwd: "/repo",
-    change,
-  });
-  expect(turn.bootstrap.prepareWorktree).toEqual({
-    projectCwd: "/repo",
-    baseBranch: "origin/main",
-    startFromOrigin: true,
-    requireWorktree: true,
-  });
-  expect(turn.bootstrap.runSetupScript).toBe(false);
-  expect(turn.message.text).toContain(JSON.stringify(change));
-  const retry = instructionRetry({ id: threadId, runtimeMode: "approval-required" }, messageId);
-  expect(retry.threadId).toBe(threadId);
-  expect(retry.message.text).toContain("Do not edit files or push");
-  expect(retry).not.toHaveProperty("bootstrap");
 });
 
 it("keeps a native instruction draft on its original host and only publishes a current writable source once", async () => {
@@ -98,7 +58,7 @@ it("keeps a native instruction draft on its original host and only publishes a c
     id: ProjectId.make("lstack"),
     title: "Lstack",
     workspaceRoot: "/repos/Lstack",
-    defaultModelSelection: { instanceId: ProviderInstanceId.make("provider"), model: "model" },
+    defaultModelSelection: null,
     scripts: [],
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
@@ -106,7 +66,14 @@ it("keeps a native instruction draft on its original host and only publishes a c
   const elsewhere = { ...project, environmentId: EnvironmentId.make("away") };
   const path = "AGENTS.claude.md";
   const atom = instructionEditorAtom(project, path);
-  const launches: string[] = [];
+  const sent: Array<{ environmentId: string; input: VcsPublishFileInput }> = [];
+  const published = {
+    status: "published",
+    commit: "abc",
+    branch: "main",
+    checkoutUpdated: true,
+  } as const;
+  const replies = [{ status: "source-changed" } as const, published];
   const view = (contents = "old", readOnly = false) =>
     instructionEditor({
       registry,
@@ -120,16 +87,12 @@ it("keeps a native instruction draft on its original host and only publishes a c
         truncated: false,
         readOnly,
       },
-      settings: undefined,
-      threads: [],
       allowed: true,
-      title: "publish",
-      threadId: () => ThreadId.make("t"),
-      messageId: () => MessageId.make("m"),
-      launch: async ({ environmentId }) => {
-        launches.push(environmentId);
-        return AsyncResult.success(undefined);
+      publish: async (command) => {
+        sent.push(command);
+        return AsyncResult.success(replies.shift() ?? published);
       },
+      refresh: () => {},
     });
   try {
     expect(instructionProjects([project, elsewhere], project.environmentId)).toEqual([project]);
@@ -140,9 +103,16 @@ it("keeps a native instruction draft on its original host and only publishes a c
     expect(view("old", true).canPublish).toBe(false);
     const ready = view();
     await Promise.all([ready.publish(), ready.publish()]);
-    expect(launches).toEqual(["home"]);
-    expect(view().canPublish).toBe(false);
-    expect(view("new").state).toBe("applied");
+    expect(sent).toEqual([
+      {
+        environmentId: "home",
+        input: { cwd: "/repos/Lstack", relativePath: path, original: "old", contents: "new" },
+      },
+    ]);
+    expect(view().text).toBe("new");
+    await view().publish();
+    expect(registry.get(atom)).toMatchObject({ draft: null, busy: false, published });
+    expect(view("new").text).toBe("new");
   } finally {
     registry.dispose();
   }
