@@ -11,8 +11,6 @@ import { useRouter } from "@tanstack/react-router";
 import { ChevronRightIcon, CpuIcon, MemoryStickIcon, Smartphone } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { useShelfDockStore } from "~/shelfDockStore";
 import { RelativeTimeLabel } from "./SidebarThreadRow";
 import { MachineMeter } from "./MachineMeter";
 import { MachineQueue, QueueStatus } from "./MachineQueue";
@@ -48,31 +46,22 @@ import {
 } from "./SidebarThreadResourceIndicator";
 
 export function SidebarMachineActivity() {
-  const dock = useShelfDockStore((state) => state.host);
   const { environments } = useEnvironments();
   const connected = environments.filter(
     (environment) => environment.connection.phase === "connected",
   );
   if (connected.length === 0) return null;
-  const rows = (
-    <div
-      className={cn(
-        "flex min-w-0 flex-col empty:hidden",
-        dock &&
-          "dropdown-glass order-last row-start-3 col-start-1 mt-2 max-h-40 shrink-0 overflow-y-auto rounded-2xl p-1",
-      )}
-    >
+  return (
+    <div className="flex max-h-36 min-w-0 flex-col overflow-y-auto empty:hidden">
       {connected.map((environment) => (
         <MachineActivityRow
           key={environment.environmentId}
           environmentId={environment.environmentId}
           label={environment.label}
-          docked={dock !== null}
         />
       ))}
     </div>
   );
-  return dock ? createPortal(rows, dock) : rows;
 }
 
 function Usage({
@@ -94,11 +83,9 @@ function Usage({
 function MachineActivityRow({
   environmentId,
   label,
-  docked,
 }: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
-  readonly docked: boolean;
 }) {
   const query = useEnvironmentQuery(
     machineActivityEnvironment.snapshot({ environmentId, input: {} }),
@@ -150,7 +137,7 @@ function MachineActivityRow({
           <MachineStorageIndicator environmentId={environmentId} />
         </span>
       </PopoverTrigger>
-      <PopoverPopup side="top" align={docked ? "end" : "start"} padding="compact" width="md">
+      <PopoverPopup side="top" align="start" padding="compact" width="md">
         <MachineActivityDetails
           environmentId={environmentId}
           activity={activity}

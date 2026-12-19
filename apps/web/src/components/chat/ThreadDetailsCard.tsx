@@ -66,7 +66,7 @@ export function ThreadDetailsCard({
   const height = placement
     ? placement.height - (shelfDockHeight > 0 ? shelfDockHeight + THREAD_DETAILS_CARD_GAP : 0)
     : Math.max(0, (canvas?.container.height ?? 0) - 52);
-  const density = resolveThreadDetailsCardDensity(height, contentHeights);
+  const density = docked ? "full" : resolveThreadDetailsCardDensity(height, contentHeights);
   const measureDetailsCard = canvas?.measureDetailsCard;
   const cardWidth = preferredPlacement?.width;
   // The mode derives from canvas measurements, the preview frame and the
@@ -76,11 +76,11 @@ export function ThreadDetailsCard({
   // opened as a popover before it measured can turn out to fit beside a preview.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the open flag in the right panel store from popover to inline when the derived mode turns inline
   useLayoutEffect(() => {
-    if (mode !== "inline" || !popoverOpen) return;
+    if ((mode !== "inline" && docked === null) || !popoverOpen) return;
     const panels = useRightPanelStore.getState();
     panels.setThreadPanelOpen(threadRef, "popover", false);
     panels.setThreadPanelOpen(threadRef, "inline", true);
-  }, [mode, popoverOpen, threadRef]);
+  }, [mode, docked, popoverOpen, threadRef]);
   const [contentElement, setContentElement] = useState<HTMLDivElement | null>(null);
   const { environmentId, threadId } = threadRef;
   // Re-measures when the density or measurement key changes, so each density's
@@ -130,7 +130,7 @@ export function ThreadDetailsCard({
     <div
       className={cn(
         "isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden",
-        docked ? "max-h-[50vh]" : "dropdown-glass rounded-2xl",
+        docked ? "min-h-0 flex-1" : "dropdown-glass rounded-2xl",
         mode === "popover" &&
           !docked &&
           "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
@@ -176,13 +176,14 @@ export function ThreadDetailsCard({
         useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", open);
       }}
     >
-      {docked && popoverOpen
+      {docked && inlineOpen
         ? createPortal(
             <div
               {...detailsArea}
               data-workspace-focus-key={`details:${threadRef.environmentId}:${threadRef.threadId}`}
               data-density={density}
               data-thread-details-panel="docked"
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
             >
               {card}
             </div>,

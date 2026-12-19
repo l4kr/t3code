@@ -116,7 +116,7 @@ it("reopens after a normal close", async () => {
   await expect.element(page.getByText("Details for thread-b")).toBeVisible();
 });
 
-it("opens inside the workspace card instead of over the running threads", async () => {
+it("opens inside the workspace card by default instead of over the running threads", async () => {
   using fixture = setup();
   await using screen = await render(
     <>
@@ -126,14 +126,15 @@ it("opens inside the workspace card instead of over the running threads", async 
       <Card threadRef={threadB} inline={false} fixture={fixture} />
     </>,
   );
-  const setOpen = (open: boolean) =>
-    act(() => useRightPanelStore.getState().setThreadPanelOpen(threadB, "popover", open));
-  await setOpen(true);
   const docked = screen
     .getByRole("region", { name: "Workspace card" })
     .getByText("Details for thread-b");
   await expect.element(docked).toBeVisible();
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  const setOpen = (open: boolean) =>
+    act(() => useRightPanelStore.getState().setThreadPanelOpen(threadB, "inline", open));
   await setOpen(false);
   await expect.element(docked).not.toBeInTheDocument();
+  await setOpen(true);
+  await expect.element(docked).toBeVisible();
 });

@@ -82,7 +82,7 @@ function limitTone(left: number, ahead: boolean): UsageTone {
   return null;
 }
 
-function openUsageLimits() {
+export function openUsageLimits() {
   saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
 }
 
@@ -92,9 +92,11 @@ export function ThreadDetailsUsage({
   model,
   sources,
   cwd,
+  docked = false,
 }: Omit<ThreadDetailsUsageInput, "contextWindow"> & {
   readonly environmentId: EnvironmentId;
   readonly cwd: string | null;
+  readonly docked?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -106,11 +108,17 @@ export function ThreadDetailsUsage({
   const limitsRef = useRef<HTMLDivElement>(null);
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
+  const [saved, setCollapsed] = useLocalStorage(
+    `t3code:thread-details:collapsed-limits:${JSON.stringify([environmentId, providerInstanceId])}`,
+    {},
+    CollapsedLimitGroups,
+  );
   const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
 
   const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
   const limits = resolved?.kind === "instance" ? resolved.limits : undefined;
+  if ((!resolved && quotas.length === 0) || (docked && !limits?.needsUsageAccess)) return null;
   const notice = limits && limitsNotice(limits, m);
   const windows =
     resolved?.kind === "pool" ? resolved.windows : notice ? [] : (limits?.windows ?? []);
@@ -141,11 +149,6 @@ export function ThreadDetailsUsage({
     );
     return { key, group, limits, weeklyLimits };
   });
-  const [saved, setCollapsed] = useLocalStorage(
-    `t3code:thread-details:collapsed-limits:${JSON.stringify([environmentId, providerInstanceId])}`,
-    {},
-    CollapsedLimitGroups,
-  );
   function collapsedGroups(value: typeof saved) {
     if (!isLegacyCollapsed(value)) return value;
     // The old array implicitly marked every other visible group as open.
@@ -155,7 +158,6 @@ export function ThreadDetailsUsage({
     ]);
   }
   const collapsed = collapsedGroups(saved);
-  if (!resolved && quotas.length === 0) return null;
 
   return (
     <ThreadDetailsSection
@@ -419,7 +421,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
   );
 }
 
-function limitReading(
+export function limitReading(
   window: ServerProviderUsageWindow | LimitPoolWindow,
   now: number,
   showUsed: boolean,
@@ -447,7 +449,7 @@ function limitReading(
   return { window, pool, weeklyMembers, left, displayed, pace, timeLeft, next, ahead, tone };
 }
 
-function limitValueColor(tone: UsageTone) {
+export function limitValueColor(tone: UsageTone) {
   return tone === "error"
     ? "text-error-foreground"
     : tone === "warning"
@@ -455,13 +457,14 @@ function limitValueColor(tone: UsageTone) {
       : "text-foreground";
 }
 
-function LimitRow({
+export function LimitRow({
   anchor,
   reading,
   member,
   now,
   accountLabel,
   showUsed,
+  onNavigate,
 }: {
   readonly anchor: RefObject<HTMLDivElement | null>;
   readonly reading: ReturnType<typeof limitReading>;
@@ -469,6 +472,7 @@ function LimitRow({
   readonly now: number;
   readonly accountLabel: string | undefined;
   readonly showUsed: boolean;
+  readonly onNavigate?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -520,7 +524,10 @@ function LimitRow({
         render={
           <Link
             to="/usage"
-            onClick={openUsageLimits}
+            onClick={() => {
+              openUsageLimits();
+              onNavigate?.();
+            }}
             // A description is only read on focus, so NVDA browse mode would skip these details.
             aria-label={[
               accounts > 1 ? title : gt`${{ label: window.label }}: ${{ value: ariaValue }}`,

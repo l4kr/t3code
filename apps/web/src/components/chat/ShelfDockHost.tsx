@@ -34,7 +34,7 @@ export function ShelfDockHost({ children }: { children?: React.ReactNode }) {
       data-workspace-rail=""
       ref={attachShelfDockHost}
       data-shelf-dock-host
-      className="absolute z-20 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto_auto]"
+      className="absolute z-20 flex flex-col gap-2"
       style={{
         right: gutter.right,
         bottom: THREAD_DETAILS_CARD_GAP,

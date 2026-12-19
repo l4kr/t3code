@@ -266,7 +266,7 @@ it("shows each running simulator once, the shared wait order and a limit for jus
   await using _screen = await render(<SidebarMachineActivity />);
   const trigger = page.getByRole("button", { name: /Mac/ });
   expect(trigger.element().textContent).toContain("2/2");
-  expect(dock.contains(trigger.element())).toBe(true);
+  expect(dock.contains(trigger.element())).toBe(false);
   await trigger.click();
   const waiting = page.getByRole("list", { name: "Waiting" });
   await expect.element(waiting).toBeVisible();
@@ -329,16 +329,11 @@ it("wraps a busy machine inside a narrow sidebar and keeps its name readable", a
     },
   });
   mocks.label = "kirari-workstation";
-  using stack = new DisposableStack();
-  const dock = document.createElement("div");
-  dock.className = "absolute right-3 bottom-3 flex w-60 flex-col";
-  document.body.append(dock);
-  useShelfDockStore.setState({ host: dock });
-  stack.defer(() => {
-    useShelfDockStore.setState({ host: null });
-    dock.remove();
-  });
-  await using _screen = await render(<SidebarMachineActivity />);
+  await using _screen = await render(
+    <div className="flex w-60 flex-col">
+      <SidebarMachineActivity />
+    </div>,
+  );
   const trigger = page.getByRole("button", { name: /kirari/ });
   await expect.element(trigger).toBeVisible();
   const row = trigger.element();

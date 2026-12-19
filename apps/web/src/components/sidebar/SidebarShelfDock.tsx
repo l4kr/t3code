@@ -44,12 +44,14 @@ export function SidebarShelfDock(props: {
 }) {
   if (props.host.hasAttribute("data-workspace-rail")) {
     return createPortal(
-      <div
-        ref={attachSidebarTree}
-        data-testid="shelf-dock"
-        className="row-start-1 col-start-1 flex max-h-full min-w-0 min-h-0 flex-col self-start overflow-hidden rounded-xl border border-border/60 bg-sidebar p-1"
-      >
-        {props.children}
+      <div className="order-1 flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          ref={attachSidebarTree}
+          data-testid="shelf-dock"
+          className="flex max-h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border/60 bg-sidebar p-1"
+        >
+          {props.children}
+        </div>
       </div>,
       props.host,
     );

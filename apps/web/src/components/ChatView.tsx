@@ -406,6 +406,7 @@ import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
 import { WorkspaceContext } from "./chat/WorkspaceContext";
 import { ShelfDockHost } from "./chat/ShelfDockHost";
+import { useShelfDockStore } from "../shelfDockStore";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
   offersWorkspaceModes,
@@ -2451,19 +2452,22 @@ export default function ChatView(props: ChatViewProps) {
   const threadPanelInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
   );
-  // Selects only the mode, so canvas resizes rerender the chat view only when the
-  // card switches presentation.
-  const threadPanelPresentation = useStore(
-    chatCanvasStore,
+  const hostsShelfDock = !embedded && !poppedOut;
+  const detailsDocked = useShelfDockStore(
     (state) =>
-      resolveChatCanvasModel({
-        measurements: selectCanvasMeasurements(state, rightPanelInline),
-        detailsCardMeasurement: state.detailsCardMeasurement,
-        threadRef: detailsCardThread,
-        preview: canvasPreview,
-        detailsCardInlineOpen: threadPanelInlineOpen,
-        reserveDetailsLane: !embedded && !poppedOut,
-      }).detailsCardMode,
+      hostsShelfDock && state.details !== null && state.details.ownerDocument === ownerDocument,
+  );
+  const threadPanelPresentation = useStore(chatCanvasStore, (state) =>
+    detailsDocked
+      ? "inline"
+      : resolveChatCanvasModel({
+          measurements: selectCanvasMeasurements(state, rightPanelInline),
+          detailsCardMeasurement: state.detailsCardMeasurement,
+          threadRef: detailsCardThread,
+          preview: canvasPreview,
+          detailsCardInlineOpen: threadPanelInlineOpen,
+          reserveDetailsLane: hostsShelfDock,
+        }).detailsCardMode,
   );
   const threadPanelOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(
@@ -2472,7 +2476,6 @@ export default function ChatView(props: ChatViewProps) {
       threadPanelPresentation,
     ),
   );
-  const hostsShelfDock = !embedded && !poppedOut;
   const shelvesNeedButton = useStore(chatCanvasStore, (state) => {
     if (!hostsShelfDock) return false;
     const measurements = selectCanvasMeasurements(state, rightPanelInline);

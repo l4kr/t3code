@@ -14,6 +14,7 @@ import {
   LaptopIcon,
   Undo2Icon,
 } from "lucide-react";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { attachDetailsDock } from "../../shelfDockStore";
@@ -21,6 +22,7 @@ import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { ThreadDetailsContext } from "./ThreadDetailsUsage";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import { resolveThreadDetailsVisibility } from "./threadDetailsItems";
 import { ReleaseQueueButton } from "./ReleaseQueue";
 import { resolveChangesTotals } from "../GitActionsControl.logic";
 
@@ -59,6 +61,7 @@ export function WorkspaceContext({
 }) {
   const gt = useGT();
   const tall = useMediaQuery("(min-height: 1000px)");
+  const visible = useClientSettings(resolveThreadDetailsVisibility);
   const git = useEnvironmentQuery(status).data;
   const changes = resolveChangesTotals(git);
   const { environmentId } = project;
@@ -67,22 +70,23 @@ export function WorkspaceContext({
     cwd && permitted ? vcsEnvironment.projectReleases({ environmentId, input: { cwd } }) : null,
   ).data?.releaseQueue;
   const summary = tall && !detailsOpen;
+  const showHeaderMachine = Boolean(machine) && (!detailsOpen || !visible.environment);
   const target = { environmentId, projectId: project.id, ...(threadId ? { threadId } : {}) };
   return (
     <div
       data-workspace-context=""
-      className="row-start-2 col-start-1 mt-2 min-w-0 rounded-xl border border-border/60 bg-sidebar p-1"
+      className="order-2 flex max-h-[min(42%,30rem)] min-h-0 min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border border-border/60 bg-sidebar p-1"
     >
       <button
         type="button"
         aria-label={gt`Thread details`}
         aria-expanded={detailsOpen}
         onClick={onDetails}
-        className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-start hover:bg-sidebar-row-hover focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex w-full shrink-0 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-start hover:bg-sidebar-row-hover focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring"
       >
         <ProjectFavicon project={project} className="size-5 shrink-0" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{project.title}</span>
-        {machine ? (
+        {showHeaderMachine ? (
           <span className="flex min-w-0 max-w-[48%] items-center gap-1.5 text-xs text-secondary-label">
             <LaptopIcon className="size-3.5 shrink-0" />
             <span className="truncate">{machine}</span>
@@ -92,7 +96,10 @@ export function WorkspaceContext({
           className={cn("size-3.5 shrink-0 text-muted-foreground", !detailsOpen && "rotate-180")}
         />
       </button>
-      <div ref={attachDetailsDock} />
+      <div
+        ref={attachDetailsDock}
+        className="flex min-h-0 flex-1 flex-col overflow-hidden empty:hidden"
+      />
       {summary && branch ? (
         <ThreadDetailsControl size="sm" variant="ghost" onClick={onDetails}>
           <GitBranchIcon />
@@ -113,7 +120,7 @@ export function WorkspaceContext({
       ) : null}
       {summary && context ? <ThreadDetailsContext usage={context} /> : null}
       {queue || onSettle ? (
-        <div className="grid auto-cols-fr grid-flow-col gap-1.5 p-1.5">
+        <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-1.5 p-1.5">
           {queue && cwd && threadId ? (
             <ReleaseQueueButton
               {...target}
@@ -136,7 +143,7 @@ export function WorkspaceContext({
         </div>
       ) : null}
       {queue && cwd ? (
-        <div className="px-1.5 pb-1.5">
+        <div className="shrink-0 px-1.5 pb-1.5">
           <ReleaseQueueButton {...target} cwd={cwd} card="staged" />
         </div>
       ) : null}

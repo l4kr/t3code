@@ -51,6 +51,7 @@ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
+import { AllAgentsUsage } from "./AllAgentsUsage";
 import { SidebarMachineActivity } from "./SidebarMachineActivity";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
@@ -382,6 +383,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
       </div>
+      <AllAgentsUsage />
       <SidebarMachineActivity />
       <div className={cn(isElectron && "drag-region")}>
         <SidebarUtilityMenu />

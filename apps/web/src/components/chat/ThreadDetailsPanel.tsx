@@ -412,6 +412,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               {...props.usage}
               environmentId={props.environmentId}
               cwd={props.gitCwd}
+              docked={docked}
             />
           ) : null,
           context:
