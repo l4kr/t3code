@@ -6609,7 +6609,6 @@
       }
     ]
   ],
-  "498919a0542a5d2b": "Ziel",
   "498a5d03221a9f8c": "l4code startet das WSL-Backend mit der neuen Distribution neu. Sitzungen, die noch in der aktuellen Distribution laufen, werden unterbrochen.",
   "4992466c2c61f2c6": "Gemeinsame Codex-Konfiguration, Sitzungen und Zustand.",
   "49948e775d2c43a0": ["Diese Umgebung kann kein Audio transkribieren: ", ["reason"], "."],
@@ -11804,7 +11803,6 @@
   "80efb3b748eec039": [["counts"], " auf jedem Rechner"],
   "80f2e896f90df81a": "Die Umgebung ist nicht verbunden.",
   "80f4072d6a200117": "Wird ausgecheckt...",
-  "80f7630ac601bc2b": "In Unterhaltung zeigen",
   "8101d1c902969bf7": "Pull Requests konnten nicht geladen werden",
   "8108b43f25cfe8f1": "Benutzerdefinierte Modelle werden immer in der Auswahl angezeigt",
   "8112bef16ed1f818": [
@@ -12833,7 +12831,6 @@
   "8c876bf61f962449": "Nach einer Runde eine vorhergesagte nächste Nachricht im leeren Eingabefeld anzeigen, sofern der Anbieter das unterstützt. Im Web und auf dem Desktop übernimmt Tab sie, auf Mobilgeräten die Leertaste. Jede ist eine zusätzliche gecachte Anfrage in deinem Tarif. Offene Threads übernehmen eine Änderung eventuell erst nach einem Neustart.",
   "8c92f29a2b29adb5": "Nicht committete Änderungen",
   "8c93ad0dee246874": "Die ChatGPT-Anmeldung in der primären Umgebung wurde unterbrochen. Versuche es erneut.",
-  "8c97d7fc6e82e14d": "Seit deinem letzten Besuch",
   "8c9cb890056dbc1b": "Thread in ein Projekt verschieben",
   "8c9d1c453d4bda99": "Bisherige Fragen",
   "8cab6f88570418eb": "Der Browserspeicher hat die Aktualisierung abgelehnt, daher könnte dieser Eintrag nach dem Neuladen noch da sein.",
@@ -15430,7 +15427,6 @@
   "a9406cb603a18154": "Angehängte Bilder",
   "a9432f05227b9193": "Diff ausklappen",
   "a94654682a3c939c": "Vorschauen von Einträgen sind auf 10 MB begrenzt.",
-  "a949dd61d295acbb": "Letzte Entscheidung",
   "a94b0ca26f435c08": [
     [
       "term",
@@ -20811,7 +20807,6 @@
   "e2c568e32501dd8e": "Gespeichert und aktiv",
   "e2d0451ba6d5d4b9": ["„", ["name"], "“ des Designs muss eine literale CSS-Farbe sein."],
   "e2d530b6975f1016": "Hinweis zum Anbieter-Update schließen",
-  "e2db01cec7ce378d": "Kurzüberblick",
   "e2dd1df33d37f171": "ChatGPT-Nutzungslimit erreicht",
   "e2e660429c930759": "Für Chat-Apps kopieren",
   "e2e8254c030c566c": "Vor Agent verborgen",
@@ -21235,7 +21230,6 @@
   "e861546c2df47d46": "Grund",
   "e86e515f1ecc08b7": "Diese Umgebungssitzung wurde widerrufen. Kopple dieses Gerät erneut, um den Zugriff wiederherzustellen.",
   "e87047c865c6386e": "Erlaubt begrenzte Hintergrundprüfungen, solange ein abonnierter Client verbunden ist.",
-  "e882da171c4bcb78": "Beobachteter Exitcode",
   "e89641b1ab544173": "Dieses Tabellenblatt konnte nicht geöffnet werden.",
   "e89974d6fdbe5552": "Aus diesem Thread entfernen",
   "e899a947a2091ee6": "Schlüsselname",

@@ -6532,7 +6532,6 @@
       }
     ]
   ],
-  "498919a0542a5d2b": "Goal",
   "498a5d03221a9f8c": "l4code will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.",
   "4992466c2c61f2c6": "Shared Codex config, sessions, and state.",
   "49948e775d2c43a0": ["This environment can’t transcribe audio: ", ["reason"], "."],
@@ -11666,7 +11665,6 @@
   "80efb3b748eec039": [["counts"], " on every machine"],
   "80f2e896f90df81a": "The environment is not connected.",
   "80f4072d6a200117": "Checking out...",
-  "80f7630ac601bc2b": "Show in conversation",
   "8101d1c902969bf7": "Could not load pull requests",
   "8108b43f25cfe8f1": "Custom models are always shown in the picker",
   "8112bef16ed1f818": [
@@ -12687,7 +12685,6 @@
   "8c876bf61f962449": "Show a predicted next message in the empty composer after a turn, for providers that support it. Tab uses it on web and desktop, Space on mobile. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.",
   "8c92f29a2b29adb5": "Uncommitted changes",
   "8c93ad0dee246874": "ChatGPT sign-in on the primary environment was interrupted. Try again.",
-  "8c97d7fc6e82e14d": "Since your last visit",
   "8c9cb890056dbc1b": "Move thread to project",
   "8c9d1c453d4bda99": "Ask history",
   "8cab6f88570418eb": "Browser storage rejected the update, so this entry could still be there after a reload.",
@@ -15244,7 +15241,6 @@
   "a9406cb603a18154": "Attached images",
   "a9432f05227b9193": "Expand diff",
   "a94654682a3c939c": "Entry previews are limited to 10 MB.",
-  "a949dd61d295acbb": "Last decision",
   "a94b0ca26f435c08": [
     "More ",
     [
@@ -20508,7 +20504,6 @@
   "e2c568e32501dd8e": "Saved and running",
   "e2d0451ba6d5d4b9": ["The theme's \"", ["name"], "\" must be a literal CSS color."],
   "e2d530b6975f1016": "Dismiss provider update notice",
-  "e2db01cec7ce378d": "Brief",
   "e2dd1df33d37f171": "ChatGPT usage limit reached",
   "e2e660429c930759": "Copy for chat apps",
   "e2e8254c030c566c": "Hidden from agent",
@@ -20934,7 +20929,6 @@
   "e861546c2df47d46": "Reason",
   "e86e515f1ecc08b7": "This environment session was revoked. Pair this device again to restore access.",
   "e87047c865c6386e": "Allows scoped background probes while any subscribed client remains connected.",
-  "e882da171c4bcb78": "Observed exit code",
   "e89641b1ab544173": "This sheet could not be opened.",
   "e89974d6fdbe5552": "Remove from this thread",
   "e899a947a2091ee6": "Key name",

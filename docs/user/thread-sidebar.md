@@ -47,7 +47,7 @@ If a turn fails because its workspace folder is missing, l4code pauses sending a
 
 ### Review work without losing your place
 
-On web and desktop, start with **Ready** for finished results you haven't read yet. Failed runs sit together at the top, then the rest with the thread you messaged last first. A result stays in **Ready** while you have it open and moves to **Idle** once you leave it; **Later** moves it without opening it, and **Mark unread** brings it back. Hover a row and open **Brief** to check the goal, the latest report and available evidence.
+On web and desktop, start with **Ready** for finished results you haven't read yet. Failed runs sit together at the top, then the rest with the thread you messaged last first. A result stays in **Ready** while you have it open and moves to **Idle** once you leave it; **Later** moves it without opening it, and **Mark unread** brings it back.
 
 **Running** shows current activity on the right when there is room. Click a run to open its conversation. To answer a question from a different thread, choose it under **Awaiting Input**. Escape dismisses the request without answering. A typed answer stays with the request. A password clears when you dismiss it.
 

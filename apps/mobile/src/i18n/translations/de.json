@@ -1826,7 +1826,6 @@
   "236a3358c0e50ed0": "Allgemein",
   "2376abb5040f2fe6": ["Neuester Stand auf ", ["branch"], " gepullt"],
   "23bf53d6d6f69a61": "Filter hinzufügen",
-  "23cc5aaa9124554a": "Befehl",
   "23da9c9c12918c95": "Speicherkarte",
   "23f502eecfad76da": "Autor-Filter schließen",
   "24072b0c95f5549b": [
@@ -3439,7 +3438,6 @@
     ],
     ")."
   ],
-  "400332c710cab6ac": "Checks",
   "4004d4b5a854dac4": ["Auf ", ["label"], " über ", ["via"], " · Arbeitet"],
   "400a0f9306c4cf67": "Renderer",
   "403fdca2e97382a8": "Dateien nicht verfügbar",
@@ -3941,7 +3939,6 @@
   ],
   "497c9e51db9e4bce": "Nur Entwürfe",
   "498701a5b08b60f0": "Thread in ein Projekt verschieben",
-  "498919a0542a5d2b": "Ziel",
   "4999654db9f660b2": "Zurück zum Dokument",
   "499d4cb718be8538": "Nutzungslimit erreicht",
   "49b406b255637447": "Vorschau nur für Dateien unter 50 MB.",
@@ -6905,7 +6902,6 @@
   "809d0e3585ae77f9": "Subagenten-Threads können keine Nebenchats starten.",
   "80aef62df7099103": "Vorschau einer HTML-Seite anzeigen",
   "80b18b870e99f87f": "Füge sie im Tracker hinzu, um sie hier zu verwenden.",
-  "80bf44187a893984": "Letzter Stand",
   "80c7d5ba3fa1bc47": "Öffnet den Thread dieses Agenten",
   "80cd3498537b75c5": "Command palette",
   "80cef7d8c9f3f8c4": "hat Konflikte",

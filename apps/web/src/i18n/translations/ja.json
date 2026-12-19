@@ -21471,7 +21471,6 @@
       }
     ]
   ],
-  "e2db01cec7ce378d": "Brief",
   "2e39e8c8279662d7": "Wake thread now",
   "a8f30f631e2b010e": "Waiting to sync with its environment",
   "374dac09151d4578": "Pending",
@@ -21680,12 +21679,7 @@
   "ccbbc3e6068263d0": "Group by project",
   "f651bdf1d35f65da": "Settle & next",
   "cb67196e4b547780": "Resize Ready",
-  "80f7630ac601bc2b": "Show in conversation",
   "97040363f1f62ee7": "Show details",
-  "498919a0542a5d2b": "Goal",
-  "8c97d7fc6e82e14d": "Since your last visit",
-  "a949dd61d295acbb": "Last decision",
-  "e882da171c4bcb78": "Observed exit code",
   "47431d88dd4b93f9": "update l4code on that machine",
   "4a537961b4c9ed6d": "not connected",
   "b65827a0bb2842d9": "needs a manual update",

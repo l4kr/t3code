@@ -1562,7 +1562,6 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
           KeyEvent.KEYCODE_T -> "terminal"
           KeyEvent.KEYCODE_R -> "review"
           KeyEvent.KEYCODE_C -> "copyThreadReference"
-          KeyEvent.KEYCODE_B -> "brief"
           KeyEvent.KEYCODE_G -> "stage"
           KeyEvent.KEYCODE_ENTER -> "reply"
           KeyEvent.KEYCODE_D -> "settle"

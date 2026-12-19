@@ -6599,7 +6599,6 @@
       }
     ]
   ],
-  "498919a0542a5d2b": "Objetivo",
   "498a5d03221a9f8c": "l4code reiniciará el backend de WSL en la nueva distro. Las sesiones que sigan en ejecución en la distro actual se interrumpirán.",
   "4992466c2c61f2c6": "Configuración, sesiones y estado de Codex compartidos.",
   "49948e775d2c43a0": ["Este entorno no puede transcribir audio: ", ["reason"], "."],
@@ -11807,7 +11806,6 @@
   "80efb3b748eec039": [["counts"], " en todas las máquinas"],
   "80f2e896f90df81a": "El entorno no está conectado.",
   "80f4072d6a200117": "Haciendo checkout...",
-  "80f7630ac601bc2b": "Mostrar en la conversación",
   "8101d1c902969bf7": "No se pudieron cargar las pull requests",
   "8108b43f25cfe8f1": "Los modelos personalizados siempre se muestran en el selector",
   "8112bef16ed1f818": [
@@ -12836,7 +12834,6 @@
   "8c876bf61f962449": "Muestra un mensaje siguiente previsto en el cuadro de mensaje vacío tras un turno, en los proveedores que lo admiten. Tab lo usa en la web y el escritorio, y Espacio en el móvil. Cada uno es una solicitud extra en caché de tu plan. Los hilos abiertos pueden necesitar reiniciarse para aplicar un cambio.",
   "8c92f29a2b29adb5": "Cambios sin commit",
   "8c93ad0dee246874": "Se interrumpió el inicio de sesión en ChatGPT en el entorno principal. Vuelve a intentarlo.",
-  "8c97d7fc6e82e14d": "Desde tu última visita",
   "8c9cb890056dbc1b": "Mover el hilo a un proyecto",
   "8c9d1c453d4bda99": "Historial de preguntas",
   "8cab6f88570418eb": "El almacenamiento del navegador rechazó la actualización, así que esta entrada podría seguir ahí tras recargar.",
@@ -15422,7 +15419,6 @@
   "a9406cb603a18154": "Imágenes adjuntas",
   "a9432f05227b9193": "Expandir diff",
   "a94654682a3c939c": "Las vistas previas de entradas están limitadas a 10 MB.",
-  "a949dd61d295acbb": "Última decisión",
   "a94b0ca26f435c08": [
     "Más acciones de la ",
     [
@@ -20753,7 +20749,6 @@
   "e2c568e32501dd8e": "Guardado y en ejecución",
   "e2d0451ba6d5d4b9": ["El \"", ["name"], "\" del tema debe ser un color CSS literal."],
   "e2d530b6975f1016": "Descartar aviso de actualización del proveedor",
-  "e2db01cec7ce378d": "Resumen",
   "e2dd1df33d37f171": "Se alcanzó el límite de uso de ChatGPT",
   "e2e660429c930759": "Copiar para apps de chat",
   "e2e8254c030c566c": "Oculto para el agente",
@@ -21183,7 +21178,6 @@
   "e861546c2df47d46": "Motivo",
   "e86e515f1ecc08b7": "Esta sesión del entorno fue revocada. Empareja este dispositivo de nuevo para restaurar el acceso.",
   "e87047c865c6386e": "Permite comprobaciones en segundo plano acotadas mientras haya algún cliente suscrito conectado.",
-  "e882da171c4bcb78": "Código de salida observado",
   "e89641b1ab544173": "No se pudo abrir esta hoja.",
   "e89974d6fdbe5552": "Quitar de este hilo",
   "e899a947a2091ee6": "Nombre de la clave",

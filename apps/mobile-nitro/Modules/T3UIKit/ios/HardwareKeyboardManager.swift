@@ -57,7 +57,6 @@ public final class T3HardwareKeyboardManager {
     add("copyThreadReference", "c", [.command, .shift], "Copy PR Link or Thread")
     add("toggleSidebar", "\\", .command, "Toggle Sidebar")
     add("toggleInspector", "i", [.command, .alternate], "Toggle Inspector")
-    add("brief", "b", [.command, .shift], "Brief")
     add("stage", "g", [.command, .shift], "Stage & Next")
     add("reply", "\r", [.command, .shift], "Reply & Next")
     add("settle", "d", [.command, .shift], "Settle & Next")

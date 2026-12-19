@@ -8,21 +8,16 @@ import { isPendingUserInputOptionSelected } from "@t3tools/client-runtime/state/
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from "react-native";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { orchestrationEnvironment } from "../../state/orchestration";
 import { environmentThreadShells, environmentThreadDetails } from "../../state/threads";
 import {
-  evidenceOutput,
   useAskSheet,
   type AskSheet,
-  type BriefSheet,
   type CloseSheet,
-  type Evidence,
   type WorkspaceSheet,
 } from "./useWorkspaceSheet";
 
@@ -58,11 +53,7 @@ export function WorkspaceSheetHost() {
             </Text>
             <Chip label={gt`Close`} onPress={() => close()} />
           </View>
-          {sheet.kind === "ask" ? (
-            <Ask sheet={sheet} close={close} />
-          ) : (
-            <Brief sheet={sheet} close={close} />
-          )}
+          <Ask sheet={sheet} close={close} />
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -142,68 +133,6 @@ function Ask({ sheet, close }: { sheet: AskSheet; close: CloseSheet }) {
         {state.more ? <Button label={gt`Load more`} tone="text" onPress={state.more} /> : null}
       </ScrollView>
     </>
-  );
-}
-
-function Brief({ sheet, close }: { sheet: BriefSheet; close: CloseSheet }) {
-  const gt = useGT();
-  const [chosen, setChosen] = useState<Evidence | null>(null);
-  return (
-    <>
-      <View className="flex-row flex-wrap gap-2">
-        {chosen ? <Chip label={gt`Brief`} onPress={() => setChosen(null)} /> : null}
-        {sheet.sources.map((source) => (
-          <Chip
-            key={source.type}
-            label={source.label}
-            onPress={() => close(() => sheet.jump(source))}
-          />
-        ))}
-        {sheet.evidence.map((source) => (
-          <Chip
-            key={source.row.sourceItemId}
-            label={source.label}
-            selected={chosen === source}
-            onPress={() => setChosen(source)}
-          />
-        ))}
-      </View>
-      <ScrollView key={chosen?.row.sourceItemId ?? "summary"} style={{ flexShrink: 1 }}>
-        <Text
-          selectable
-          className={chosen ? "font-mono text-sm text-foreground" : "text-foreground"}
-        >
-          {chosen?.body ?? sheet.text}
-        </Text>
-        {chosen?.fetch ? (
-          <Output
-            evidence={chosen}
-            target={{ environmentId: sheet.environmentId, input: chosen.fetch }}
-          />
-        ) : null}
-      </ScrollView>
-    </>
-  );
-}
-
-function Output({
-  target,
-  evidence,
-}: {
-  target: Parameters<typeof orchestrationEnvironment.turnItem>[0];
-  evidence: Evidence;
-}) {
-  const gt = useGT();
-  const result = useAtomValue(orchestrationEnvironment.turnItem(target));
-  return (
-    <Text selectable className="pt-3 font-mono text-sm text-foreground">
-      {evidenceOutput(evidence, result, {
-        failed: gt`Couldn't load output.`,
-        missing: gt`Output is no longer available.`,
-        loading: gt`Loading output…`,
-        empty: gt`No output.`,
-      })}
-    </Text>
   );
 }
 

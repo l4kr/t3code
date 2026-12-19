@@ -1835,7 +1835,6 @@
   "236a3358c0e50ed0": "Geral",
   "2376abb5040f2fe6": ["Pull mais recente feito em ", ["branch"]],
   "23bf53d6d6f69a61": "Adicionar filtro",
-  "23cc5aaa9124554a": "Comando",
   "23da9c9c12918c95": "Mapa de armazenamento",
   "23f502eecfad76da": "Fechar filtro de autores",
   "24072b0c95f5549b": [
@@ -3433,7 +3432,6 @@
     ],
     ")."
   ],
-  "400332c710cab6ac": "Verificações",
   "4004d4b5a854dac4": ["Em ", ["label"], " via ", ["via"], " · Trabalhando"],
   "400a0f9306c4cf67": "Renderizador",
   "403fdca2e97382a8": "Arquivos indisponíveis",
@@ -3924,7 +3922,6 @@
   ],
   "497c9e51db9e4bce": "Só rascunhos",
   "498701a5b08b60f0": "Mover conversa para projeto",
-  "498919a0542a5d2b": "Meta",
   "4999654db9f660b2": "Voltar ao documento",
   "499d4cb718be8538": "Limite de uso atingido",
   "49b406b255637447": "Pré-visualização limitada a arquivos com menos de 50 MB.",
@@ -6883,7 +6880,6 @@
   "809d0e3585ae77f9": "Threads de subagentes não podem iniciar chats paralelos.",
   "80aef62df7099103": "Pré-visualizar uma página HTML",
   "80b18b870e99f87f": "Adicione-os no rastreador para usá-los aqui.",
-  "80bf44187a893984": "Última atualização",
   "80c7d5ba3fa1bc47": "Abre a thread deste agente",
   "80cd3498537b75c5": "Command palette",
   "80cef7d8c9f3f8c4": "tem conflitos",

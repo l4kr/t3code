@@ -6559,7 +6559,6 @@
       }
     ]
   ],
-  "498919a0542a5d2b": "Mål",
   "498a5d03221a9f8c": "l4code startar om WSL-backenden på den nya distributionen. Sessioner som fortfarande körs på den nuvarande distributionen avbryts.",
   "4992466c2c61f2c6": "Delad Codex-konfiguration, sessioner och tillstånd.",
   "49948e775d2c43a0": ["Miljön kan inte transkribera ljud: ", ["reason"], "."],
@@ -11729,7 +11728,6 @@
   "80efb3b748eec039": [["counts"], " på alla datorer"],
   "80f2e896f90df81a": "Miljön är inte ansluten.",
   "80f4072d6a200117": "Checkar ut...",
-  "80f7630ac601bc2b": "Visa i konversation",
   "8101d1c902969bf7": "Kunde inte läsa in pull requests",
   "8108b43f25cfe8f1": "Anpassade modeller visas alltid i väljaren",
   "8112bef16ed1f818": [
@@ -12757,7 +12755,6 @@
   "8c876bf61f962449": "Visa ett förutsagt nästa meddelande i det tomma inmatningsfältet efter en omgång, för leverantörer som stöder det. Tab använder det på webben och datorn, mellanslag i mobilen. Varje förslag är en extra cachad begäran i ditt abonnemang. Öppna trådar kan behöva startas om för att ta in en ändring.",
   "8c92f29a2b29adb5": "Ej committade ändringar",
   "8c93ad0dee246874": "ChatGPT-inloggningen i den primära miljön avbröts. Försök igen.",
-  "8c97d7fc6e82e14d": "Sedan ditt senaste besök",
   "8c9cb890056dbc1b": "Flytta tråden till ett projekt",
   "8c9d1c453d4bda99": "Frågehistorik",
   "8cab6f88570418eb": "Webbläsarens lagring avvisade uppdateringen, så posten kan finnas kvar efter en omladdning.",
@@ -15332,7 +15329,6 @@
   "a9406cb603a18154": "Bifogade bilder",
   "a9432f05227b9193": "Fäll ut diff",
   "a94654682a3c939c": "Förhandsvisning av poster är begränsad till 10 MB.",
-  "a949dd61d295acbb": "Senaste beslut",
   "a94b0ca26f435c08": [
     "Fler åtgärder för ",
     [
@@ -20631,7 +20627,6 @@
   "e2c568e32501dd8e": "Sparad och körs",
   "e2d0451ba6d5d4b9": ["Temats ”", ["name"], "” måste vara en literal CSS-färg."],
   "e2d530b6975f1016": "Stäng meddelandet om leverantörsuppdatering",
-  "e2db01cec7ce378d": "Översikt",
   "e2dd1df33d37f171": "Användningsgränsen för ChatGPT har nåtts",
   "e2e660429c930759": "Kopiera för chattappar",
   "e2e8254c030c566c": "Dolt för agenten",
@@ -21057,7 +21052,6 @@
   "e861546c2df47d46": "Orsak",
   "e86e515f1ecc08b7": "Den här miljösessionen har återkallats. Parkoppla den här enheten igen för att återställa åtkomsten.",
   "e87047c865c6386e": "Tillåter avgränsade bakgrundskontroller så länge någon prenumererande klient är ansluten.",
-  "e882da171c4bcb78": "Observerad slutkod",
   "e89641b1ab544173": "Bladet kunde inte öppnas.",
   "e89974d6fdbe5552": "Ta bort från den här tråden",
   "e899a947a2091ee6": "Nyckelnamn",

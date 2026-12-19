@@ -11,7 +11,6 @@ import {
   deferredReviewsAtom,
   reviewAvailable,
   reviewDeferred,
-  workspaceBrief,
   reviewKey,
   workspaceReview,
 } from "../../../../mobile/src/features/threads/workspaceQueue.ts";
@@ -85,17 +84,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { msg, part, plural } from "gt-i18n";
-import {
-  memo,
-  type Ref,
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import {
   ListDataSource,
@@ -464,7 +453,7 @@ function useSyncingMessages(threadRef: ScopedThreadRef, hasDetail: boolean) {
   return checkingIn && shown;
 }
 
-const workspaceKeys = ["brief", "stage", "reply", "settle", "later", "ask"] as const;
+const workspaceKeys = ["stage", "reply", "settle", "later", "ask"] as const;
 
 function WorkspaceChips({ groups }: { groups: ChipButton[] }) {
   const keys = workspaceKeys.filter((key) => groups.some((group) => group.id === key));
@@ -553,15 +542,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     );
   };
 
-  const [briefJump, setBriefJump] = useState<{
-    run: string | undefined;
-    source: ReturnType<typeof workspaceBrief>["sources"][number];
-  } | null>(null);
-  const revealBriefSourceRef = useRef<
-    ((source: ReturnType<typeof workspaceBrief>["sources"][number]) => void) | null
-  >(null);
-  const briefSource =
-    briefJump && briefJump.run === shell?.latestRun?.runId ? briefJump.source : null;
   const projectId = shell?.projectId ?? thread?.projection.thread.projectId ?? null;
   const project = useAtomValue(projectAtomOrNone(environmentId, projectId));
   const projectGroupingMode = useAtomValue(preferencesAtom, (p) => p.projectGroupingMode);
@@ -1182,43 +1162,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             subtitle: "",
           }),
       });
-    const groups: ChipButton[] = [
-      {
-        id: "brief",
-        label: m(msg("Brief")),
-        icon: "info.circle",
-        onPress: () => {
-          const result = workspaceBrief(
-            shell,
-            appAtomRegistry.get(environmentThreadDetails.visibleTurnItemsAtom(threadRef)),
-            environmentLabel,
-            {
-              goal: m(msg("Goal")),
-              update: m(msg("Latest update")),
-              checks: m(msg("Checks")),
-              error: m(msg("Error")),
-              approval: m(msg("Approval needed")),
-              input: m(msg("Input needed")),
-              command: m(msg("Command")),
-              decision: m(msg("Reply")),
-            },
-            m,
-          );
-
-          openWorkspaceSheet({
-            kind: "brief",
-            title: shell.title,
-            environmentId,
-            ...result,
-            jump: (source) => {
-              if (!navigation.isFocused()) return;
-              revealBriefSourceRef.current?.(source);
-              setBriefJump({ source, run: shell.latestRun?.runId });
-            },
-          });
-        },
-      },
-    ];
+    const groups: ChipButton[] = [];
     if (canOperate && !isAsk && reviewAvailable(shell)) {
       if (reviewDeferred(shell, deferred))
         groups.push({
@@ -1700,8 +1644,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           cwd={cwd}
           canQuoteBase={hasComposer && canOperate}
           openAgents={openAgents}
-          briefSource={briefSource}
-          revealBriefSourceRef={revealBriefSourceRef}
           railWidth={railWidth}
           contentSidesLeft={contentSides.left}
           contentSidesRight={contentSides.right}
@@ -1807,10 +1749,6 @@ interface ThreadTimelinePaneProps {
   readonly cwd: string | null;
   readonly canQuoteBase: boolean;
   readonly openAgents: () => void;
-  readonly briefSource: ReturnType<typeof workspaceBrief>["sources"][number] | null;
-  readonly revealBriefSourceRef: Ref<
-    ((source: ReturnType<typeof workspaceBrief>["sources"][number]) => void) | null
-  >;
   readonly railWidth: number;
   readonly contentSidesLeft: number;
   readonly contentSidesRight: number;
@@ -1837,8 +1775,6 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     cwd,
     canQuoteBase,
     openAgents,
-    briefSource,
-    revealBriefSourceRef,
     railWidth,
     contentSidesLeft,
     contentSidesRight,
@@ -1919,23 +1855,6 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         },
       }),
   );
-  useImperativeHandle(
-    revealBriefSourceRef,
-    () => (source) => {
-      if (source.type === "assistant-message" && source.runId && !expandedRuns.has(source.runId)) {
-        let shown = false;
-        for (let i = 0; i < rows.itemCount; i += 1) {
-          if (rows.getItem(i).key === source.messageId) {
-            shown = true;
-            break;
-          }
-        }
-        if (!shown) foldExpansion.toggle(source.runId, []);
-      }
-    },
-    [expandedRuns, foldExpansion, rows],
-  );
-
   const pendingMessage = useAtomValue(threadPendingMessageAtom(scopedThreadKey(threadRef)));
   const outboxEntry = useMemo(
     () => (pendingMessage === null ? null : pendingMessageEntry(pendingMessage)),
@@ -2033,7 +1952,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       feedCache,
       {
         toolCallVisibility,
-        revealedMessageId: briefSource?.messageId ?? null,
+        revealedMessageId: null,
         windowsHost,
         hasSubagents,
         environmentId,
@@ -2268,7 +2187,6 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       if (prewarmTimer !== undefined) clearTimeout(prewarmTimer);
     };
   }, [
-    briefSource,
     activeWorkStartedAt,
     embedWidth,
     environmentId,
@@ -2370,11 +2288,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         dataSource={rows}
         renderers={renderers}
         estimatedItemSize={140}
-        {...(briefSource
-          ? { anchorItem: { type: briefSource.type, key: briefSource.messageId } }
-          : openAnchorKey
-            ? { anchorItem: { type: "user-message", key: openAnchorKey } }
-            : {})}
+        {...(openAnchorKey ? { anchorItem: { type: "user-message", key: openAnchorKey } } : {})}
         // UIKit insets top/bottom safe area; KeyboardInset covers the composer up to its top edge.
         contentPadding={{
           left: contentSidesLeft,
@@ -2385,7 +2299,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         layout={{ flex: 1 }}
       />
     ),
-    [rows, briefSource, openAnchorKey, contentSidesLeft, contentSidesRight],
+    [rows, openAnchorKey, contentSidesLeft, contentSidesRight],
   );
 
   const showEmptyPlaceholder =

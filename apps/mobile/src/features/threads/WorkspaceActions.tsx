@@ -1,8 +1,6 @@
 import { hasReleaseChanges } from "@t3tools/client-runtime/release-batch";
 import { openWorkspaceSheet } from "./WorkspaceSheet";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
-import { scopedThreadKey } from "../../lib/scopedEntities";
-import { requestThreadMessageJump } from "./threadMessageJump";
 import { askFromThread } from "./workspaceAsk";
 import { uuidv4 } from "../../lib/uuid";
 import { projectEnvironment } from "../../state/projects";
@@ -21,11 +19,7 @@ import { ScrollView } from "react-native";
 import { Chip } from "../../components/ui/Chip";
 import * as Dialog from "../../components/ui/Dialog";
 import { appAtomRegistry } from "../../state/atom-registry";
-import {
-  environmentThreadDetails,
-  environmentThreadShells,
-  threadEnvironment,
-} from "../../state/threads";
+import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
@@ -34,7 +28,6 @@ import {
   deferredReviewsAtom,
   reviewAvailable,
   reviewDeferred,
-  workspaceBrief,
   workspaceReview,
 } from "./workspaceQueue";
 
@@ -68,7 +61,6 @@ export function WorkspaceActions(
   const canStage = useAtomValue(vcsEnvironment.releaseQueue.permissionAtom(thread.environmentId));
   const change = useAtomCommand(vcsEnvironment.releaseQueue, { reportFailure: false });
   const focused = () => mounted.current !== null && navigation.isFocused();
-  const ref = { environmentId: thread.environmentId, threadId: thread.id };
   const deferred = reviewDeferred(thread, useAtomValue(deferredReviewsAtom));
   const updateMetadata = useAtomCommand(threadEnvironment.updateMetadata);
   const review = () =>
@@ -95,37 +87,6 @@ export function WorkspaceActions(
           params: { environmentId: target.environmentId, threadId: target.id },
         }),
     });
-  const brief = () => {
-    const result = workspaceBrief(
-      thread,
-      appAtomRegistry.get(environmentThreadDetails.visibleTurnItemsAtom(ref)),
-      props.machine,
-      {
-        goal: gt`Goal`,
-        update: gt`Latest update`,
-        checks: gt`Checks`,
-        error: gt`Error`,
-        approval: gt`Approval needed`,
-        input: gt`Input needed`,
-        command: gt`Command`,
-        decision: gt`Reply`,
-      },
-      m,
-    );
-    openWorkspaceSheet({
-      kind: "brief",
-      title: thread.title,
-      environmentId: thread.environmentId,
-      ...result,
-      jump: (source) => {
-        if (focused())
-          requestThreadMessageJump(
-            scopedThreadKey(thread.environmentId, thread.id),
-            source.messageId,
-          );
-      },
-    });
-  };
   const [proposal, setProposal] = useState<{
     preview: StageProposal;
     finish: (choice: StageChoice) => void;
@@ -194,9 +155,8 @@ export function WorkspaceActions(
   ).data;
   const send = props.send;
   const reviewing = props.canOperate && !isAsk && reviewAvailable(thread);
-  const buttons = [
-    { id: "brief", label: gt`Brief`, icon: "info.circle" },
-    ...(reviewing && !deferred
+  const buttons =
+    reviewing && !deferred
       ? ([
           ...(canStage && cwd && hasReleaseChanges(status)
             ? [{ id: "stage", label: gt`Stage & next`, icon: "square.stack" } as const]
@@ -206,17 +166,13 @@ export function WorkspaceActions(
           { id: "later", label: gt`Later`, icon: "clock" },
           { id: "skip", label: gt`Skip`, icon: "forward" },
         ] as const)
-      : []),
-  ] as const;
+      : ([] as const);
   const shortcuts = [
     ...buttons.map((button) => button.id),
     ...(props.canOperate ? ["ask" as const] : []),
   ];
   const invoke = (id: (typeof shortcuts)[number]) => {
     switch (id) {
-      case "brief":
-        brief();
-        break;
       case "stage":
         if (cwd) void stage(cwd);
         break;

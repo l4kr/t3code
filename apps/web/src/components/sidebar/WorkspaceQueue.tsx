@@ -1,7 +1,3 @@
-import type { MessageId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
-import { useDiffPanelStore } from "../../diffPanelStore";
-import { useRightPanelStore } from "../../rightPanelStore";
-import { V2ItemInspector } from "../chat/V2ItemInspector";
 import {
   WorkspaceDetail,
   WorkspaceIdentity,
@@ -23,23 +19,11 @@ import {
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { DateTime, Schema } from "effect";
 import { useState } from "react";
-import { ThreadWorkReports } from "../chat/ThreadWorkReports";
-import { openThreadFindOnQuery } from "../chat/threadFindStore";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell as Thread } from "@t3tools/client-runtime/state/models";
 import { useGT } from "gt-react";
 import {
-  type LucideIcon,
-  ClipboardCheckIcon,
-  CircleHelpIcon,
-  CircleAlertIcon,
-  ListChecksIcon,
-  FileDiffIcon,
-  MessageSquareIcon,
-  TerminalIcon,
-  TargetIcon,
-  ArrowUpRightIcon,
   ArrowDownWideNarrowIcon,
   ActivityIcon,
   CircleCheckIcon,
@@ -48,7 +32,6 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   ClockIcon,
-  InfoIcon,
   PinIcon,
   GroupIcon,
 } from "lucide-react";
@@ -56,16 +39,8 @@ import { attachReviewRow } from "../../shelfDockStore";
 import { ProjectReleaseOverview } from "../chat/ProjectReleaseOverview";
 import { ReleaseQueueButton } from "../chat/ReleaseQueue";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { useThreadProjection, useThreadShell } from "../../state/entities";
+import { useThreadShell } from "../../state/entities";
 import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogPanel,
-  DialogPopup,
-} from "../ui/dialog";
 import { cn } from "../../lib/utils";
 
 function workKey(thread: Thread) {
@@ -92,7 +67,6 @@ type Actions = {
   selected: string | null;
   projectInfo: (thread: Thread) => WorkspaceProject | undefined;
   project: (thread: Thread) => string | null;
-  inspect: (thread: Thread) => void;
   open: (thread: Thread) => void;
 };
 
@@ -293,18 +267,13 @@ export function ReadyQueue({
                   firstAfterFailures && "rounded-t-none border-t border-sidebar-border",
                 )}
               >
-                <SharedTooltipTrigger
-                  label={[title, workspaceDetail(thread).text].join("\n")}
-                  render={
-                    <button
-                      type="button"
-                      className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 px-1 text-start text-sm"
-                      data-sidebar-row={key}
-                      aria-label={title}
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => actions.open(thread)}
-                    />
-                  }
+                <button
+                  type="button"
+                  className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 px-1 text-start text-sm"
+                  data-sidebar-row={key}
+                  aria-label={title}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => actions.open(thread)}
                 >
                   <span className="self-start pt-1.5">
                     <WorkspaceIdentity info={actions.projectInfo(thread)} />
@@ -326,28 +295,15 @@ export function ReadyQueue({
                       />
                     )}
                   </span>
-                </SharedTooltipTrigger>
+                </button>
                 <div className="absolute end-0 hidden rounded-md bg-sidebar group-focus-within/ready:flex group-hover/ready:flex [@media(hover:none)]:static [@media(hover:none)]:flex">
                   <div className="flex items-center rounded-md bg-sidebar-row-active px-0.5">
-                    <RowAction
-                      name={gt`Brief`}
-                      action={() => actions.inspect(thread)}
-                      icon={<InfoIcon />}
-                    />
                     <RowAction name={gt`Later`} action={() => defer(thread)} icon={<ClockIcon />} />
-                    <SharedTooltipTrigger
-                      label={gt`Settle & next`}
-                      render={
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label={gt`Settle & next`}
-                          onClick={() => settle(thread)}
-                        />
-                      }
-                    >
-                      <CheckIcon className="size-5" />
-                    </SharedTooltipTrigger>
+                    <RowAction
+                      name={gt`Settle & next`}
+                      action={() => settle(thread)}
+                      icon={<CheckIcon />}
+                    />
                   </div>
                 </div>
               </li>
@@ -408,13 +364,11 @@ function RunRow({
   project,
   projectInfo,
   open,
-  inspect,
   selected,
   machine,
   heading,
   grouped,
 }: Actions & { thread: Thread; machine: string | undefined; heading: boolean; grouped: boolean }) {
-  const gt = useGT();
   const live = useThreadShell(scopeThreadRef(thread.environmentId, thread.id)) ?? thread;
   const minute = useNowMinute();
   const start = live.latestRun?.startedAt ?? live.latestRun?.requestedAt ?? live.createdAt;
@@ -456,19 +410,14 @@ function RunRow({
           key === selected && "bg-sidebar-row-active",
         )}
       >
-        <SharedTooltipTrigger
-          label={[context, thread.title, detail].join("\n")}
-          render={
-            <button
-              type="button"
-              data-sidebar-row={key}
-              data-sidebar-parent="shelf:working"
-              aria-current={key === selected ? "page" : undefined}
-              aria-label={context + "\n" + thread.title + "\n" + detail}
-              className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 px-1 py-1 text-start [@media(min-height:1050px)]:py-1.5 [@media(min-height:1210px)]:py-2"
-              onClick={() => open(thread)}
-            />
-          }
+        <button
+          type="button"
+          data-sidebar-row={key}
+          data-sidebar-parent="shelf:working"
+          aria-current={key === selected ? "page" : undefined}
+          aria-label={context + "\n" + thread.title + "\n" + detail}
+          className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 px-1 py-1 text-start [@media(min-height:1050px)]:py-1.5 [@media(min-height:1210px)]:py-2"
+          onClick={() => open(thread)}
         >
           <span className="relative mt-0.5">
             <WorkspaceIdentity info={projectInfo(thread)} />
@@ -506,10 +455,7 @@ function RunRow({
               ) : null}
             </span>
           </span>
-        </SharedTooltipTrigger>
-        <div className="hidden group-focus-within/run:flex group-hover/run:flex [@media(hover:none)]:flex">
-          <RowAction name={gt`Brief`} action={() => inspect(thread)} icon={<InfoIcon />} />
-        </div>
+        </button>
       </li>
     </>
   );
@@ -579,326 +525,5 @@ export function RunningList({
         </ul>
       ) : null}
     </section>
-  );
-}
-
-type BriefEntry = {
-  label: string;
-  value: string | null | undefined;
-  messageId?: MessageId | undefined;
-  evidence?: OrchestrationV2ProjectedTurnItem | undefined;
-  source?: string | null | undefined;
-  icon: LucideIcon;
-};
-
-function BriefLine({
-  entry,
-  thread,
-  open,
-}: {
-  entry: BriefEntry;
-  thread: Thread;
-  open: () => void;
-}) {
-  const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
-  const { label, value, messageId, evidence, source, icon: Icon } = entry;
-  if (!value) return null;
-  const query = value.trim().split("\n")[0]?.trim().slice(0, 100);
-  const time = evidence && new Date(DateTime.toEpochMillis(evidence.item.updatedAt));
-  return (
-    <section className="min-w-0">
-      <div className="mb-1 flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
-        <Icon className="size-3.5 shrink-0" />
-        <h3 className="min-w-0 flex-1 font-medium">{label}</h3>
-        {time ? (
-          <time dateTime={time.toISOString()}>
-            {time.toLocaleString([], {
-              month: "short",
-              day: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
-          </time>
-        ) : null}
-        {messageId && query ? (
-          <RowAction
-            name={gt`Show in conversation`}
-            icon={<ArrowUpRightIcon />}
-            action={() => {
-              open();
-              openThreadFindOnQuery(workKey(thread), {
-                query,
-                start: { entryId: messageId, occurrence: 0 },
-              });
-            }}
-          />
-        ) : null}
-        {evidence || source ? (
-          <Button
-            size="icon-xs"
-            variant="ghost-muted"
-            aria-label={gt`Show details`}
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
-          </Button>
-        ) : null}
-      </div>
-      <div
-        className="max-h-44 overflow-y-auto ps-5.5 text-sm wrap-anywhere whitespace-pre-wrap"
-        dir="auto"
-      >
-        {value.slice(0, 3200)}
-      </div>
-      {expanded ? (
-        <div className="mt-2 max-h-80 overflow-auto rounded-lg border border-border/60 bg-muted/20 p-3">
-          {evidence ? (
-            <V2ItemInspector projectedItem={evidence} environmentId={thread.environmentId} />
-          ) : (
-            <div className="text-xs wrap-anywhere whitespace-pre-wrap">{source}</div>
-          )}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
-export function WorkBrief({
-  thread,
-  context,
-  open,
-  close,
-  children,
-}: {
-  thread: Thread;
-  context: string;
-  open: () => void;
-  close: () => void;
-  children?: React.ReactNode;
-}) {
-  const gt = useGT();
-  const ref = scopeThreadRef(thread.environmentId, thread.id);
-  const [lastVisit] = useState(thread.lastVisitedAt);
-  const projection = useThreadProjection(ref)?.projection;
-  const rows = projection?.visibleTurnItems.slice(-160).filter((row) => row.visibility === "local");
-  const current = rows?.filter((row) => row.item.runId === thread.latestRun?.runId);
-  const check = current?.findLast(
-    ({ item }) => item.type === "command_execution" && item.exitCode !== undefined,
-  );
-  const decision = rows?.findLast(
-    ({ item }) => item.type === "user_input_request" && item.questionAnswer !== undefined,
-  );
-  const operation = current?.findLast(
-    ({ item }) =>
-      item.type === "command_execution" && !item.completedAt && item.exitCode === undefined,
-  );
-  const error = current?.findLast(
-    ({ item }) => item.type === "error" && item.failure.message === thread.runtime?.lastError,
-  );
-  const request = thread.source.pendingRuntimeRequest;
-  const pending =
-    request && !request.userOnly
-      ? rows?.findLast(
-          ({ item }) =>
-            (item.type === "user_input_request" || item.type === "approval_request") &&
-            item.requestId === request.id,
-        )
-      : undefined;
-  const latestPrompt = projection?.visibleTurnItems.findLast(
-    ({ visibility, item }) =>
-      visibility === "local" && item.type === "user_message" && item.createdBy === "user",
-  )?.item;
-  const prompt =
-    latestPrompt ??
-    projection?.visibleTurnItems.findLast(
-      ({ visibility, item }) =>
-        visibility === "local" && item.type === "user_message" && item.createdBy === "agent",
-    )?.item;
-  const reply = rows?.findLast(
-    ({ item }) => item.type === "assistant_message" && item.text.trim(),
-  )?.item;
-  const checkpoint = projection?.checkpoints.findLast(
-    (entry) => entry.runId === thread.latestRun?.runId && !entry.conversationOnly,
-  );
-  const source = thread.source.latestVisibleMessage;
-  const objective = thread.goal?.objective;
-  const goalSource =
-    thread.goal &&
-    [thread.goal.objective, thread.goal.status, thread.goal.lastCheck].filter(Boolean).join("\n");
-  const report =
-    reply?.type === "assistant_message"
-      ? { text: reply.text, id: reply.messageId, updatedAt: reply.updatedAt }
-      : source?.role === "assistant"
-        ? source
-        : null;
-  const decisionItem = decision?.item;
-  const lines: BriefEntry[] = [
-    {
-      label: gt`Goal`,
-      icon: TargetIcon,
-      value:
-        objective ||
-        (prompt?.type === "user_message"
-          ? prompt.text
-          : source?.role === "user"
-            ? source.text
-            : null),
-      messageId: objective
-        ? undefined
-        : prompt?.type === "user_message"
-          ? prompt.messageId
-          : source?.role === "user"
-            ? source.id
-            : undefined,
-      source: goalSource,
-    },
-    {
-      label: gt`Awaiting Input`,
-      icon: CircleHelpIcon,
-      value:
-        pending?.item.type === "user_input_request"
-          ? pending.item.questions.map((q) => q.question).join("\n")
-          : pending?.item.title,
-      evidence: pending,
-    },
-    {
-      label: gt`Error`,
-      icon: CircleAlertIcon,
-      value: thread.runtime?.lastError,
-      evidence: error,
-      source: thread.runtime
-        ? [
-            thread.runtime.providerName,
-            thread.runtime.lastErrorCode,
-            thread.runtime.lastError,
-            new Date(thread.runtime.updatedAt).toLocaleString(),
-          ]
-            .filter(Boolean)
-            .join("\n")
-        : undefined,
-    },
-    {
-      label: gt`Running`,
-      icon: ActivityIcon,
-      value:
-        operation?.item.title ||
-        (operation?.item.type === "command_execution" ? operation.item.input : null),
-      evidence: operation,
-    },
-    {
-      label:
-        report && lastVisit && DateTime.toEpochMillis(report.updatedAt) > Date.parse(lastVisit)
-          ? gt`Since your last visit`
-          : gt`Agent report`,
-      icon: MessageSquareIcon,
-      value: report?.text,
-      messageId: report?.id,
-    },
-    {
-      label: gt`Last decision`,
-      icon: ListChecksIcon,
-      evidence: decision,
-      value:
-        decisionItem?.type === "user_input_request"
-          ? decisionItem.questions
-              .map((q) => {
-                const answer = decisionItem.questionAnswer?.answers[q.id];
-                const values = Array.isArray(answer) ? answer : [answer];
-                const labels = values
-                  .filter((value): value is string => typeof value === "string" && !!value.trim())
-                  .map(
-                    (value) =>
-                      q.options.find((option) => (option.value ?? option.label) === value)?.label ??
-                      value,
-                  );
-                return labels.length ? q.question + " → " + labels.join(", ") : q.question;
-              })
-              .join("\n")
-          : null,
-    },
-    {
-      label: gt`Checks`,
-      icon: ClipboardCheckIcon,
-      value: thread.goal?.lastCheck,
-      source: goalSource,
-    },
-    {
-      label: gt`Observed exit code`,
-      icon: TerminalIcon,
-      evidence: check,
-      value:
-        check?.item.type === "command_execution"
-          ? [check.item.title || check.item.input, check.item.exitCode].join(" · ")
-          : null,
-    },
-  ];
-  return (
-    <Dialog
-      open
-      onOpenChange={(value) => {
-        if (!value) close();
-      }}
-    >
-      <DialogPopup className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{thread.title}</DialogTitle>
-          <div className="wrap-anywhere text-xs text-muted-foreground">{context}</div>
-        </DialogHeader>
-        <DialogPanel>
-          <div className="space-y-4">
-            {lines.map((entry) => (
-              <BriefLine
-                key={JSON.stringify([entry.label, entry.evidence?.sourceItemId ?? entry.messageId])}
-                entry={entry}
-                thread={thread}
-                open={open}
-              />
-            ))}
-            <ThreadWorkReports threadRef={ref} />
-            {thread.pullRequests.map((pr) => (
-              <a
-                key={pr.url}
-                href={pr.url}
-                className="block truncate text-xs underline"
-                target="_blank"
-                rel="noreferrer"
-              >
-                {pr.url}
-              </a>
-            ))}
-            {checkpoint?.files.length ? (
-              <div className="max-h-52 overflow-auto">
-                {checkpoint.files.map((file) => (
-                  <button
-                    type="button"
-                    key={file.path}
-                    className="flex w-full items-center gap-2 rounded-md p-1 text-start text-xs hover:bg-muted disabled:opacity-60"
-
-                    disabled={checkpoint.status !== "ready" || !checkpoint.runId}
-                    onClick={() => {
-                      if (!checkpoint.runId) return;
-                      open();
-                      useDiffPanelStore.getState().selectTurn(ref, checkpoint.runId, file.path);
-                      useRightPanelStore.getState().open(ref, "diff");
-                    }}
-                  >
-                    <FileDiffIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 wrap-anywhere">{file.path}</span>
-                    <span className="text-success">+{file.additions}</span>
-                    <span className="text-destructive">−{file.deletions}</span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        </DialogPanel>
-        <DialogFooter>
-          {children}
-          <Button onClick={open}>{gt`Open thread`}</Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
   );
 }

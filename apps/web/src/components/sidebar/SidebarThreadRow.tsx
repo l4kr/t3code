@@ -55,7 +55,6 @@ import {
   CircleDotDashedIcon,
   ClockIcon,
   FolderGit2Icon,
-  InfoIcon,
   GitBranchIcon,
   PinIcon,
   PinOffIcon,
@@ -968,7 +967,6 @@ type SidebarThreadRowProps = {
   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
   onThreadActivate: (threadRef: ScopedThreadRef) => void;
   onRowActivate?: (threadRef: ScopedThreadRef) => void;
-  onBrief?: ((key: string) => void) | undefined;
   onStartRename: (threadRef: ScopedThreadRef, title: string) => void;
   onRenameTitleChange: (title: string) => void;
   onCommitRename: (threadRef: ScopedThreadRef, title: string) => void;
@@ -1181,12 +1179,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       isSelected,
     });
   const isWokeStatus = topStatus?.icon === "woke";
-  const statusNeedsYou =
-    topStatus?.icon === "input" ||
-    topStatus?.icon === "request" ||
-    topStatus?.icon === "approval" ||
-    topStatus?.icon === "failed" ||
-    topStatus?.icon === "connection";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
@@ -1941,14 +1933,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     const outline = variant === "outline";
     const multiline = variant === "folder-multiline" || outline;
     const inFolder = variant === "folder" || variant === "shelf" || multiline;
-    const folderMultiline = variant === "folder-multiline";
-    const folderBranch =
-      folderMultiline &&
-      !props.layout.top
-        .concat(props.layout.middle, props.layout.bottom)
-        .some((token) => token.id === "branch")
-        ? nodeFor({ id: "branch", form: "wide", key: "folder-branch" })
-        : null;
     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
     // sizes the content box, so the surface's hint leaves out its own block padding.
@@ -2104,25 +2088,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
                 {titleLineItems}
               </span>
-            ) : multiline && !folderMultiline ? (
+            ) : multiline ? (
               titleLineItems
             ) : null}
             {pinIndicator}
             {hostPressureIcon}
-            {props.onBrief ? (
-              <button
-                type="button"
-                aria-label={gt`Brief`}
-                className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 group-any-hover/sidebar-row:opacity-100 hover:text-foreground focus-visible:opacity-100"
-                onPointerDown={handleActionPointerDown}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  props.onBrief?.(threadKey);
-                }}
-              >
-                <InfoIcon className="size-3.5" />
-              </button>
-            ) : null}
             {variant === "slim" && props.section === "working" && shows("subagents")
               ? subagentsBadge
               : null}
@@ -2139,9 +2109,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 className={cn(
                   "relative ml-auto flex h-6 shrink-0 items-center justify-end",
-                  !outline && !folderMultiline && "min-w-8",
-                  props.onBrief && showSettleButton && showSnoozeButton && "min-w-12",
-                  folderMultiline && !topStatus && "-ml-2.5",
+                  !outline && "min-w-8",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
@@ -2153,8 +2121,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
                     hoverControlRenders &&
-                      ((variantAction === "settle" && (showSnoozeButton || showSettleButton)) ||
-                        outline) &&
+                      ((variantAction === "settle" && showSnoozeButton) || outline) &&
                       "group-any-hover/sidebar-row:pointer-events-none group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0",
                     // The open menu takes the row's hover, so it holds the label where hover put it.
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
@@ -2180,18 +2147,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       )}
                     >
                       <TopStatusIcon icon={topStatus.icon} />
-                      {outline ? null : threadRunning ? (
-                        <span className="font-normal text-secondary-label">
-                          <WorkingDuration
-                            environmentId={thread.environmentId}
-                            startedAt={resolveWorkingStartedAt(thread)}
-                          />
-                        </span>
-                      ) : statusNeedsYou ? (
-                        topStatus.label
-                      ) : null}
+                      {outline ? null : topStatus.label}
                     </span>
-                  ) : outline || folderMultiline ? null : (
+                  ) : outline ? null : (
                     <span className="text-xs">
                       <RelativeTimeLabel
                         timestamp={
@@ -2242,10 +2200,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ) : (
                   <span
                     className={cn(
-                      "pointer-events-none absolute inset-y-0 right-0 -mr-1 flex items-stretch self-stretch opacity-0 transition-opacity has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                      "group-any-hover/sidebar-row:static",
+                      "pointer-events-none absolute inset-y-0 right-0 -mr-2 flex items-stretch self-stretch opacity-0 transition-opacity has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                      showSnoozeButton && "group-any-hover/sidebar-row:static",
                       controlsTakeRoom,
-                      "has-[:focus-visible]:static",
+                      showSnoozeButton && "has-[:focus-visible]:static",
                       snoozeMenuOpen && "pointer-events-auto static opacity-100",
                     )}
                   >
@@ -2268,7 +2226,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                             aria-label={gt`Settle thread`}
                             onClick={handleSettleClick}
                             onPointerDown={handleActionPointerDown}
-                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-transparent px-2.5 text-sm text-muted-foreground hover:bg-sidebar-row-active hover:text-foreground"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-2 text-xs text-muted-foreground hover:text-foreground"
                           />
                         }
                         label={
@@ -2277,8 +2235,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                           </>
                         }
                       >
-                        <CheckIcon className={props.onBrief ? "size-5" : "size-4"} />
-                        {props.onBrief ? null : <T>Settle</T>}
+                        <CheckIcon className="size-3" />
                       </SharedTooltipTrigger>
                     ) : null}
                   </span>
@@ -2294,18 +2251,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 thread={thread}
                 project={props.projectDisplayName ?? props.project?.title}
               />
-            </div>
-          ) : folderMultiline ? (
-            <div className="mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs">
-              <span className="shrink-0 tabular-nums">{activityTime}</span>
-              {folderBranch}
-              {titleLineItems}
-              {renderLine(
-                "bottom",
-                tokensFor("bottom").map((token) =>
-                  token.id === "environment" ? { ...token, form: "compact" as const } : token,
-                ),
-              )}
             </div>
           ) : multiline ? (
             metaLine
@@ -2463,7 +2408,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                             aria-label={gt`Settle thread`}
                             onClick={handleSettleClick}
                             onPointerDown={handleActionPointerDown}
-                            className="-mr-1 inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-transparent px-2.5 text-sm text-muted-foreground hover:bg-sidebar-row-active hover:text-foreground"
+                            className="-mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
                           />
                         }
                         label={
@@ -2472,7 +2417,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                           </>
                         }
                       >
-                        <CheckIcon className="size-4" />
+                        <CheckIcon className="size-3.5" />
                         <T>Settle</T>
                       </SharedTooltipTrigger>
                     ) : null}

@@ -1806,7 +1806,6 @@
   "236a3358c0e50ed0": "General",
   "2376abb5040f2fe6": ["Pulled latest on ", ["branch"]],
   "23bf53d6d6f69a61": "Add filter",
-  "23cc5aaa9124554a": "Command",
   "23da9c9c12918c95": "Storage map",
   "23f502eecfad76da": "Close author filter",
   "24072b0c95f5549b": [
@@ -3382,7 +3381,6 @@
     ],
     ")."
   ],
-  "400332c710cab6ac": "Checks",
   "4004d4b5a854dac4": ["On ", ["label"], " via ", ["via"], " · Working"],
   "400a0f9306c4cf67": "Renderer",
   "403fdca2e97382a8": "Files unavailable",
@@ -3865,7 +3863,6 @@
   ],
   "497c9e51db9e4bce": "Drafts only",
   "498701a5b08b60f0": "Move thread to project",
-  "498919a0542a5d2b": "Goal",
   "4999654db9f660b2": "Back to document",
   "499d4cb718be8538": "Usage limit reached",
   "49b406b255637447": "Preview limited to files under 50 MB.",
@@ -6796,7 +6793,6 @@
   "809d0e3585ae77f9": "Subagent threads cannot start side chats.",
   "80aef62df7099103": "Preview an HTML page",
   "80b18b870e99f87f": "Add them on the tracker to use them here.",
-  "80bf44187a893984": "Latest update",
   "80c7d5ba3fa1bc47": "Opens this agent's thread",
   "80cd3498537b75c5": "Command palette",
   "80cef7d8c9f3f8c4": "has conflicts",

@@ -1,4 +1,3 @@
-import { evidenceOutput } from "./useWorkspaceSheet";
 import { AsyncResult } from "effect/reactivity";
 import { askHosts, askFromHome, askInput, createAskDrafts, askHistoryRows } from "./workspaceAsk";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
@@ -34,7 +33,6 @@ import {
   EnvironmentId,
   MessageId,
   OrchestrationV2ThreadShell,
-  OrchestrationV2ProjectedTurnItem,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -48,7 +46,6 @@ import { makeRawThreadShell, makeThreadShellFixture } from "../../test-fixtures"
 import { stageSelection } from "./releaseSelection";
 import {
   runningRailWidth,
-  workspaceBrief,
   advanceReview,
   workspaceQueues,
   nextReadyThread,
@@ -68,7 +65,6 @@ import {
 } from "./threadList";
 
 const environmentId = EnvironmentId.make("environment-1");
-const decodeTurn = Schema.decodeUnknownSync(OrchestrationV2ProjectedTurnItem);
 const decodeThreadShell = Schema.decodeUnknownSync(OrchestrationV2ThreadShell);
 
 function makeThread(
@@ -1417,93 +1413,6 @@ describe("Working section beta", () => {
       [failed.id, "failed"],
       [recent.id, null],
     ]);
-  });
-
-  it("opens the original decision and the current command even with omitted output and a later inherited row", () => {
-    const thread = {
-      ...finishedAt("clock", NOW),
-      modelSelection: { instanceId: ProviderInstanceId.make("provider"), model: "default" },
-    };
-    const row = (id: string, data: object, visibility = "local") =>
-      decodeTurn({
-        visibility,
-        position: 0,
-        sourceThreadId: thread.id,
-        sourceItemId: id,
-        item: {
-          id,
-          threadId: thread.id,
-          runId: thread.latestRun!.runId,
-          nodeId: null,
-          providerThreadId: null,
-          providerTurnId: null,
-          nativeItemRef: null,
-          parentItemId: null,
-          ordinal: 0,
-          status: "completed",
-          title: null,
-          startedAt: null,
-          completedAt: DateTime.makeUnsafe(NOW),
-          updatedAt: DateTime.makeUnsafe(NOW),
-          ...data,
-        },
-      });
-    const answer = row("answer", {
-      type: "user_input_request",
-      requestId: "question",
-      questions: [{ id: "color", header: "Color", question: "Which color?", options: [] }],
-      questionAnswer: {
-        requestId: "question",
-        answers: { color: "Blue" },
-        attachmentsByQuestionId: {},
-      },
-    });
-    const command = row("check", {
-      type: "command_execution",
-      input: "vp test",
-      exitCode: 0,
-      outputOmitted: true,
-    });
-    const other = row(
-      "other",
-      { type: "command_execution", input: "echo wrong", exitCode: 1 },
-      "inherited",
-    );
-    const brief = workspaceBrief(thread, [answer, command, other], "Laptop", {
-      goal: "Goal",
-      update: "Update",
-      checks: "Checks",
-      error: "Error",
-      approval: "Approval",
-      input: "Input",
-      command: "Command",
-      decision: "Decision",
-    });
-    expect(brief.evidence.map((source) => source.row.sourceItemId)).toEqual(["answer", "check"]);
-    expect(brief.evidence[0]?.body).toContain("Blue");
-    expect(brief.evidence[1]?.fetch).toMatchObject({
-      threadId: thread.id,
-      itemId: command.sourceItemId,
-    });
-    expect(brief.text).not.toContain("echo wrong");
-    const labels = { failed: "error", missing: "missing", loading: "loading", empty: "empty" };
-    const output = row("check", {
-      type: "command_execution",
-      input: "vp test",
-      output: "passed",
-      exitCode: 0,
-    });
-    expect(evidenceOutput(brief.evidence[1]!, AsyncResult.success(output), labels)).toBe("passed");
-    expect(evidenceOutput(brief.evidence[1]!, AsyncResult.success(other), labels)).toBe("missing");
-    expect(
-      evidenceOutput(
-        brief.evidence[1]!,
-        AsyncResult.success({
-          item: { ...output.item, updatedAt: DateTime.makeUnsafe("2026-07-01") },
-        }),
-        labels,
-      ),
-    ).toBe("missing");
   });
 
   it("opens Ask on the selected host without inheriting the current project, draft or permissions", () => {

@@ -65,7 +65,6 @@ import {
   readThreadShell,
   useProjects,
   useDelegatedUnderParent,
-  useThreadProjection,
   useQuietThreadProjection,
   useQuietThreadShells,
   useServerConfigs,
@@ -2118,29 +2117,7 @@ describe("sidebar thread card layout", () => {
       .element()
       .closest<HTMLElement>("[data-sidebar-row]")!;
     await userEvent.hover(idleRow);
-    const bounds = idleRow.getBoundingClientRect();
-    const brief = idleRow.querySelector<HTMLElement>('[aria-label="Brief"]')!;
-    expect(brief.getBoundingClientRect().left).toBeGreaterThan(bounds.left + bounds.width / 2);
-    const timeline = makeStreamingTimelineFixture();
-    const base = makeThreadProjectionFixture();
-    const [prompt, tool] = timeline.visibleTurnItems.slice(3);
-    vi.mocked(useThreadProjection).mockReturnValue({
-      environmentId: idle.environmentId,
-      projection: {
-        ...base,
-        thread: { ...base.thread, id: idle.id },
-        visibleTurnItems: [
-          prompt!,
-          ...Array.from({ length: 170 }, (_, index) => ({ ...tool!, position: index + 4 })),
-        ],
-      },
-    });
-    stack.defer(() => vi.mocked(useThreadProjection).mockReset());
-    await userEvent.click(brief);
-    await expect
-      .element(page.getByRole("dialog").getByText("Continue", { exact: true }))
-      .toBeVisible();
-    await userEvent.keyboard("{Escape}");
+    expect(idleRow.querySelector('[aria-label="Brief"]')).toBeNull();
     await userEvent.hover(page.getByText(finished.title, { exact: true }));
     await userEvent.click(page.getByRole("button", { name: "Later" }));
     await expect

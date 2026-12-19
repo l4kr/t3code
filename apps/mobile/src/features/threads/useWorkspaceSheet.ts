@@ -1,16 +1,8 @@
 import { useMemo, useState } from "react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import {
-  turnItemOutputText,
-  turnItemDetailRevision,
-} from "@t3tools/client-runtime/work-log/item-detail";
-import type { EnvironmentId, ThreadId, OrchestrationV2TurnItem } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { askDrafts, askHistoryRows, type HomeAsk } from "./workspaceAsk";
-import type { workspaceBrief } from "./workspaceQueue";
 
-type Brief = ReturnType<typeof workspaceBrief>;
-export type Evidence = Brief["evidence"][number];
 export type AskSheet = {
   kind: "ask";
   title: string;
@@ -21,13 +13,7 @@ export type AskSheet = {
   send: (text: string, host: EnvironmentId) => void;
   resume: (thread: EnvironmentThreadShell) => void;
 };
-export type BriefSheet = Brief & {
-  kind: "brief";
-  title: string;
-  environmentId: EnvironmentId;
-  jump: (source: Brief["sources"][number]) => void;
-};
-export type WorkspaceSheet = AskSheet | BriefSheet;
+export type WorkspaceSheet = AskSheet;
 export type CloseSheet = (next?: () => void) => void;
 
 export function useAskSheet(
@@ -96,26 +82,4 @@ export function useAskSheet(
       close(() => sheet.resume(thread));
     },
   };
-}
-
-export function evidenceOutput(
-  evidence: Evidence,
-  result: AsyncResult.AsyncResult<
-    { readonly item?: OrchestrationV2TurnItem | null | undefined } | null,
-    unknown
-  >,
-  labels: { failed: string; missing: string; loading: string; empty: string },
-) {
-  if (AsyncResult.isFailure(result)) return labels.failed;
-  if (!AsyncResult.isSuccess(result)) return labels.loading;
-  const item = result.value?.item;
-  if (
-    !item ||
-    item.type !== "command_execution" ||
-    item.id !== evidence.row.sourceItemId ||
-    item.threadId !== evidence.row.sourceThreadId ||
-    turnItemDetailRevision(item) !== evidence.fetch?.revision
-  )
-    return labels.missing;
-  return turnItemOutputText(item) ?? labels.empty;
 }

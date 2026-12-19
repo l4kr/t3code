@@ -1,7 +1,7 @@
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { WorkspaceIdentity } from "./sidebar/WorkspaceIdentity";
-import { ReadyQueue, RunningList, WorkBrief, isReadyResult } from "./sidebar/WorkspaceQueue";
+import { ReadyQueue, RunningList, isReadyResult } from "./sidebar/WorkspaceQueue";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -159,7 +159,7 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import { useClientSettings } from "../hooks/useSettings";
+import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import {
@@ -1663,14 +1663,17 @@ export default function Sidebar({
   >("l4code:deferred-results", {}, deferredSchema);
   const [lastDeferred, setLastDeferred] = useState<EnvironmentThreadShell | null>(null);
   const changingResults = useRef(new Set<string>());
-  const [briefKey, setBriefKey] = useState<string | null>(null);
-  const showBrief = useStableCallback((key: string) => setBriefKey(key));
   const shelvesDocked = workspace || shelfDock !== null || shelfDockButton !== null;
   const [compactRows, setCompactRows] = useLocalStorage(
     "l4code:compact-rows",
     false,
     Schema.Boolean,
   );
+  const effectiveCompactRows = boringSidebarEnabled ? !folderRowsMultiline : compactRows;
+  const setEffectiveCompactRows = (checked: boolean) => {
+    setCompactRows(checked);
+    if (boringSidebarEnabled) void updateClientSettings({ boringSidebarMultilineRows: !checked });
+  };
   const [byProject, setByProject] = useLocalStorage(
     "l4code:running-by-project",
     false,
@@ -4184,7 +4187,7 @@ export default function Sidebar({
           ? "workspace-compact"
           : "slim"
         : workspace && !folderRow && isCard && Object.keys(storedRowLayout).length === 0
-          ? compactRows
+          ? effectiveCompactRows
             ? "workspace-compact"
             : "workspace"
           : folderRow
@@ -4268,7 +4271,6 @@ export default function Sidebar({
         }
         timestampFormat={timestampFormat}
         onThreadClick={handleThreadClickStable}
-        onBrief={workspace && !inputRow ? showBrief : undefined}
         onRowActivate={activateRow}
         onThreadActivate={navigateToThread}
         onStartRename={startThreadRename}
@@ -4290,10 +4292,6 @@ export default function Sidebar({
     );
   };
 
-  const briefThread = briefKey
-    ? (threadByKey.get(briefKey) ??
-      searchableThreads.find((thread) => threadShellKey(thread) === briefKey))
-    : undefined;
   const openWorkspaceThread = (thread: EnvironmentThreadShell) => {
     const target = threadShellKey(thread);
     const steer =
@@ -4321,7 +4319,6 @@ export default function Sidebar({
     },
     selected: routeRowThreadKey,
     open: openWorkspaceThread,
-    inspect: (thread: EnvironmentThreadShell) => setBriefKey(threadShellKey(thread)),
   };
   const openNextResult = (thread: EnvironmentThreadShell) => {
     const next = readyThreads[(readyThreads.indexOf(thread) + 1) % readyThreads.length];
@@ -4603,25 +4600,6 @@ export default function Sidebar({
           {showMoreSettledRow}
         </SettledDialog>
       ) : null}
-      {briefThread ? (
-        <WorkBrief
-          key={briefKey}
-          thread={briefThread}
-          context={[
-            searchProjectTitleOf(briefThread),
-            environmentLabelById.get(briefThread.environmentId),
-            briefThread.branch,
-            briefThread.modelSelection.model,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-          close={() => setBriefKey(null)}
-          open={() => {
-            setBriefKey(null);
-            void openWorkspaceThread(briefThread);
-          }}
-        />
-      ) : null}
       <SidebarChromeHeader isElectron={isElectron} />
       <SidebarContent
         ref={sidebarContentRef}
@@ -4688,8 +4666,8 @@ export default function Sidebar({
             {workspace && !isSearchingThreads ? (
               <ReadyQueue
                 {...workActions}
-                compact={compactRows}
-                setCompact={setCompactRows}
+                compact={effectiveCompactRows}
+                setCompact={setEffectiveCompactRows}
                 threads={readyThreads}
                 idleCount={activeThreads.length + pinnedThreads.length}
                 sections={

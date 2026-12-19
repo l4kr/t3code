@@ -7,25 +7,20 @@ import { T3UIKit } from "app-t3uikit";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { ViewController, Text, TextInput, View, renderRoot } from "nitro-ui-renderer";
-import { type ReactNode, useState } from "react";
+import { type ReactNode } from "react";
 import {
-  evidenceOutput,
   useAskSheet,
   type AskSheet,
-  type BriefSheet,
   type CloseSheet,
-  type Evidence,
   type WorkspaceSheet,
 } from "../../../../mobile/src/features/threads/useWorkspaceSheet.ts";
 import { useMessages } from "../../i18n/messages.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { orchestrationEnvironment } from "../../state/orchestration.ts";
 import { environmentThreadShells, environmentThreadDetails } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { copyText } from "../../ui/uikit.ts";
 
 const current = Atom.make<{ sheet: WorkspaceSheet; close: CloseSheet } | null>(null).pipe(
   Atom.keepAlive,
@@ -75,11 +70,7 @@ function Host() {
   const session = useAtomValue(current);
   if (!session) return null;
   const { sheet, close } = session;
-  return sheet.kind === "ask" ? (
-    <Ask sheet={sheet} close={close} />
-  ) : (
-    <Brief sheet={sheet} close={close} />
-  );
+  return <Ask sheet={sheet} close={close} />;
 }
 
 function Page({ children }: { children: ReactNode }) {
@@ -173,76 +164,6 @@ function Ask({ sheet, close }: { sheet: AskSheet; close: CloseSheet }) {
       })}
       {state.more ? <Button label={m(msg("Load more"))} tone="text" onPress={state.more} /> : null}
     </Page>
-  );
-}
-
-function Brief({ sheet, close }: { sheet: BriefSheet; close: CloseSheet }) {
-  const m = useMessages();
-  const [chosen, setChosen] = useState<Evidence | null>(null);
-  return (
-    <Page key={chosen?.row.sourceItemId ?? "summary"}>
-      <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {chosen ? <Button compact label={m(msg("Brief"))} onPress={() => setChosen(null)} /> : null}
-        {sheet.sources.map((source) => (
-          <Button
-            compact
-            key={source.type}
-            label={source.label}
-            onPress={() => close(() => sheet.jump(source))}
-          />
-        ))}
-        {sheet.evidence.map((source) => (
-          <Button
-            compact
-            key={source.row.sourceItemId}
-            label={source.label}
-            tone={chosen === source ? "primary" : "secondary"}
-            onPress={() => setChosen(source)}
-          />
-        ))}
-      </View>
-      <Body text={chosen?.body ?? sheet.text} />
-      {chosen?.fetch ? (
-        <Output
-          evidence={chosen}
-          target={{ environmentId: sheet.environmentId, input: chosen.fetch }}
-        />
-      ) : null}
-    </Page>
-  );
-}
-
-function Body({ text }: { text: string }) {
-  const m = useMessages();
-  const theme = useTheme();
-  return (
-    <View layout={{ gap: 8 }}>
-      <Button compact tone="text" label={m(msg("Copy"))} onPress={() => copyText(text)} />
-      <Text fontSize={15} lineHeight={21} color={theme.foreground} numberOfLines={0}>
-        {text}
-      </Text>
-    </View>
-  );
-}
-
-function Output({
-  target,
-  evidence,
-}: {
-  target: Parameters<typeof orchestrationEnvironment.turnItem>[0];
-  evidence: Evidence;
-}) {
-  const m = useMessages();
-  const result = useAtomValue(orchestrationEnvironment.turnItem(target));
-  return (
-    <Body
-      text={evidenceOutput(evidence, result, {
-        failed: m(msg("Couldn't load output.")),
-        missing: m(msg("Output is no longer available.")),
-        loading: m(msg("Loading output…")),
-        empty: m(msg("No output.")),
-      })}
-    />
   );
 }
 

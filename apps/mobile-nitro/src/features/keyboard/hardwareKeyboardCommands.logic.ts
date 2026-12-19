@@ -20,7 +20,6 @@ export type HardwareKeyboardCommand =
   | "copyThreadReference"
   | "toggleSidebar"
   | "toggleInspector"
-  | "brief"
   | "stage"
   | "reply"
   | "settle"

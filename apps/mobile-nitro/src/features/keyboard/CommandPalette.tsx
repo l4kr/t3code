@@ -129,7 +129,6 @@ const ACTION_ICONS: Readonly<Record<string, string>> = {
   files: "doc.text",
   terminal: "terminal",
   review: "doc.plaintext",
-  brief: "info.circle",
   stage: "tray.and.arrow.down",
   reply: "arrow.up",
   settle: "checkmark",
@@ -569,7 +568,6 @@ function OpenCommandPaletteContent() {
       ] as const;
       const registered = new Set(availableCommands.split(","));
       const reviewActions = [
-        ["brief", m(msg("Brief")), ["brief", "ready"]],
         ["stage", m(msg("Stage & next")), ["stage", "ready"]],
         ["reply", m(msg("Reply & next")), ["reply", "ready"]],
         ["settle", m(msg("Settle & next")), ["settle", "ready"]],
