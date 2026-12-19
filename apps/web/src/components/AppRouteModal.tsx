@@ -84,6 +84,12 @@ export function AppRouteModal({
         if (eventDetails.reason === "escape-key" && eventDetails.event.repeat) {
           return eventDetails.cancel();
         }
+        if (
+          eventDetails.reason === "escape-key" &&
+          (eventDetails.event.isComposing || eventDetails.event.keyCode === 229)
+        ) {
+          return eventDetails.cancel();
+        }
         // Esc from a layer outside Base UI is that layer's to handle.
         const target = eventDetails.event.target;
         if (

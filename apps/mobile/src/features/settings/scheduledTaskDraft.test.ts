@@ -27,8 +27,27 @@ describe("scheduleDraftForTask", () => {
     const saved = scheduleFromDraft(
       scheduleDraftForTask({ schedule: { type: "webhook", signature } }),
     );
-    expect(saved).toEqual({ type: "webhook", signature, dedupe: {} });
+    expect(saved).toEqual({ type: "webhook", signature });
     expect(saved?.type === "webhook" && saved.signature && "secret" in saved.signature).toBe(false);
+  });
+
+  it("sends dedupe settings only when the form changes them", () => {
+    const dedupe = {
+      replayKey: "{{headers.delivery-id}}",
+      coalesceKey: "{{body.id}}",
+      coalesceWindowSeconds: 120,
+    };
+    const draft = scheduleDraftForTask({ schedule: { type: "webhook", signature: null, dedupe } });
+    expect(scheduleFromDraft(draft)).toStrictEqual({
+      type: "webhook",
+      signature: null,
+    });
+    expect(scheduleFromDraft({ ...draft, replayKey: "{{body.delivery_id}}" })).toMatchObject({
+      dedupe: { ...dedupe, replayKey: "{{body.delivery_id}}" },
+    });
+    expect(
+      scheduleFromDraft({ ...draft, replayKey: "", coalesceKey: "", coalesceWindowSeconds: "" }),
+    ).toStrictEqual({ type: "webhook", signature: null, dedupe: {} });
   });
 
   it("round-trips webhook filters and refuses an invalid one", () => {

@@ -1,4 +1,3 @@
-import * as Option from "effect/Option";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -24,7 +23,6 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -32,6 +30,7 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
@@ -526,11 +525,12 @@ it.effect("only steers the selected worker run and never cancels a secret reques
     yield* Effect.flip(steer("stale", RunId.make("stale")));
     yield* steer("redirect", seeded.runId);
     assert.equal((yield* seeded.readCard(card))?.secretStatus, "pending");
-    const first = yield* outbox.firstSteer(
-      seeded.threadId,
-      MessageId.make("message:redirect-redirect"),
+    const redirectMessageId = MessageId.make("message:redirect-redirect");
+    const first = (yield* outbox.firstSteers(seeded.threadId, [redirectMessageId])).get(
+      redirectMessageId,
     );
-    assert.deepInclude(Option.getOrThrow(first).request, { steerOnly: true });
+    assert.isDefined(first);
+    assert.deepInclude(first.request, { steerOnly: true });
     assert.equal((yield* orchestrator.getThreadProjection(seeded.threadId)).runs.length, 1);
   }).pipe(Effect.provide(layerTest)),
 );

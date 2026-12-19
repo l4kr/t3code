@@ -5,6 +5,7 @@ import WidgetKit
 struct ReactNitroWidgetsBundle: WidgetBundle {
   var body: some Widget {
     SubscriptionUsageWidget()
+    HomeWidget()
     AgentActivityLiveActivity()
   }
 }

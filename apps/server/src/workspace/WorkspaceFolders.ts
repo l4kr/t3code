@@ -1,3 +1,5 @@
+import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
+
 import {
   PROJECT_TRACKED_FOLDERS_MAX,
   type ProjectId,
@@ -27,6 +29,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
@@ -89,7 +92,6 @@ export class WorkspaceFolders extends Context.Service<
 >()("t3/workspace/WorkspaceFolders") {}
 
 const DETECTION_CONCURRENCY = 8;
-const nameGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 // What `ProjectTrackedFolder.name` allows.
 const FOLDER_NAME_MAX = 128;
 const boundedName = (name: string) => {
@@ -97,7 +99,7 @@ const boundedName = (name: string) => {
   if (trimmed.length <= FOLDER_NAME_MAX) return trimmed;
   // Cut between grapheme clusters so a flag, joined emoji, or combining mark is never split.
   let end = 0;
-  for (const { segment } of nameGraphemes.segment(trimmed)) {
+  for (const { segment } of graphemeSegmenter().segment(trimmed)) {
     if (end + segment.length > FOLDER_NAME_MAX) break;
     end += segment.length;
   }
@@ -186,9 +188,17 @@ const readRegularFile = Effect.fnUntraced(function* (filePath: string) {
   );
 });
 
-const folderNames = (entries: ReadonlyArray<FileSystem.DirectoryEntry>) =>
+// Dot-folders (`.venv`, `.cache`) are never looked inside. `includeHidden` keeps them as candidates
+// so the caller can offer one that owns its own `.git` (`.github`, `.docs`).
+const folderNames = (
+  entries: ReadonlyArray<FileSystem.DirectoryEntry>,
+  includeHidden: boolean = false,
+) =>
   directoryCandidateNames(entries)
-    .filter((name) => !name.startsWith(".") && name !== "node_modules")
+    .filter(
+      (name) =>
+        name !== ".git" && name !== "node_modules" && (includeHidden || !name.startsWith(".")),
+    )
     .toSorted();
 
 // Built once per operation: the probes share the caller's file system and path services.
@@ -212,14 +222,51 @@ const folderProbes = Effect.gen(function* () {
     return { ...folder, state: (yield* exists(folder.path)) ? "plain" : "missing" };
   });
 
-  // A linked worktree and a submodule keep `.git` as a file; both follow another repository.
-  const gitEntryType = (folder: string) =>
-    fileSystem.stat(path.join(folder, ".git")).pipe(
-      Effect.map((info) => info.type),
+  const stat = (target: string) =>
+    fileSystem.stat(target).pipe(Effect.orElseSucceed(() => undefined));
+  const gitEntry = (folder: string) => stat(path.join(folder, ".git"));
+  // An l4code project can start below a Git root, where its own scan cannot see the .gitmodules file.
+  const isDeclaredSubmodule = Effect.fnUntraced(function* (folder: string) {
+    for (let parent = path.dirname(folder); ; parent = path.dirname(parent)) {
+      if ((yield* gitEntry(parent)) !== undefined) {
+        const declarations = yield* readRegularFile(path.join(parent, ".gitmodules")).pipe(
+          Effect.orElseSucceed(() => ""),
+        );
+        const relative = path.relative(parent, folder).split(path.sep).join("/");
+        return parseGitmodulesPaths(declarations).includes(relative);
+      }
+      if (path.dirname(parent) === parent) return false;
+    }
+  });
+  const ownsHistory = Effect.fnUntraced(function* (
+    folder: string,
+    knownGitEntry?: FileSystem.File.Info,
+  ) {
+    const info = knownGitEntry ?? (yield* gitEntry(folder));
+    if (info?.type === "Directory") return true;
+    // Git itself only reads gitfiles up to 1 MiB.
+    if (info?.type !== "File" || info.size > 1024n * 1024n) return false;
+    const target = yield* fileSystem.readFileString(path.join(folder, ".git")).pipe(
+      Effect.map(parseGitfileTarget),
       Effect.orElseSucceed(() => undefined),
     );
-  const ownsHistory = (folder: string) =>
-    gitEntryType(folder).pipe(Effect.map((type) => type === "Directory"));
+    if (target === undefined) return false;
+    const checkout = yield* realPath(folder);
+    const gitDir = path.resolve(checkout, target);
+    // A linked worktree's metadata names the repository that owns its history.
+    if (yield* exists(path.join(gitDir, "commondir"))) return false;
+    const [head, objects, refs] = yield* Effect.all([
+      stat(path.join(gitDir, "HEAD")),
+      stat(path.join(gitDir, "objects")),
+      stat(path.join(gitDir, "refs")),
+    ]);
+    return (
+      head?.type === "File" &&
+      objects?.type === "Directory" &&
+      refs?.type === "Directory" &&
+      !(yield* isDeclaredSubmodule(checkout))
+    );
+  });
 
   // Node may lstat an entry of unknown type. If it vanished, retry by name so siblings survive.
   const readEntries = (folder: string) =>
@@ -239,7 +286,7 @@ const folderProbes = Effect.gen(function* () {
       Effect.orElseSucceed(() => []),
     );
 
-  return { exists, realPath, classify, gitEntryType, ownsHistory, readEntries, childFolders };
+  return { exists, realPath, classify, gitEntry, ownsHistory, readEntries, childFolders };
 });
 
 const readCodeWorkspaceFolders = Effect.fn("WorkspaceFolders.readCodeWorkspaceFolders")(function* (
@@ -279,7 +326,7 @@ const scanFolders = Effect.fn("WorkspaceFolders.scan")(function* (
   FileSystem.FileSystem | Path.Path
 > {
   const path = yield* Path.Path;
-  const { exists, realPath, classify, gitEntryType, ownsHistory, readEntries, childFolders } =
+  const { exists, realPath, classify, gitEntry, ownsHistory, readEntries, childFolders } =
     yield* folderProbes;
   const root = path.resolve(
     expandHomePath(input.workspaceRoot.trim(), yield* HostProcess.HomeDirectory),
@@ -309,16 +356,21 @@ const scanFolders = Effect.fn("WorkspaceFolders.scan")(function* (
   // folders such as `src` or `packages`. Mix clones git dependencies into `deps`.
   const isMixProject = entries.some(({ name }) => name === "mix.exs");
   const children = yield* Effect.forEach(
-    folderNames(entries).filter((name) => !isMixProject || name !== "deps"),
+    folderNames(entries, true).filter((name) => !isMixProject || name !== "deps"),
     (name) => {
       const folderPath = path.join(root, name);
       return Effect.gen(function* () {
-        const gitType = yield* gitEntryType(folderPath);
-        if (gitType === "Directory") return [{ path: folderPath, name: boundedName(name) }];
-        if (gitType !== undefined) return [];
-        const nested = yield* Effect.filter(yield* childFolders(folderPath), ownsHistory, {
-          concurrency: DETECTION_CONCURRENCY,
-        });
+        const entry = yield* gitEntry(folderPath);
+        if (entry !== undefined && (yield* ownsHistory(folderPath, entry)))
+          return [{ path: folderPath, name: boundedName(name) }];
+        if (entry !== undefined || name.startsWith(".")) return [];
+        const nested = yield* Effect.filter(
+          yield* childFolders(folderPath),
+          (folder) => ownsHistory(folder),
+          {
+            concurrency: DETECTION_CONCURRENCY,
+          },
+        );
         return nested.map((nestedPath) => ({
           path: nestedPath,
           name: boundedName(path.basename(nestedPath)),

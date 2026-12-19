@@ -1,11 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { processSummary, threadActivityKey } from "@t3tools/client-runtime/state/machineActivity";
-import {
-  type EnvironmentId,
-  type HostPressureLevel,
-  type HostResourcesSnapshot,
-  type ThreadId,
-  worstHostPressureLevel,
+import type {
+  EnvironmentId,
+  HostPressureLevel,
+  HostResourcesSnapshot,
+  ThreadId,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, plural, part } from "gt-react";
@@ -204,11 +203,9 @@ export function ThreadDetailsMachineLoad({
           processes: processSummary(activity.thread.topProcesses),
         };
   const storage = summarizeHostStorage(snapshot);
-  // CPU and storage stalls both slow work down, so the CPU row carries the worse of the two.
-  const cpuTone =
-    pressure === undefined
-      ? null
-      : toneOf(worstHostPressureLevel({ ...pressure, memory: "none", disk: "none" }));
+  const cpuTone = toneOf(pressure?.cpu);
+  const ioTone = toneOf(pressure?.io);
+  const ioDetail = gt`Some tasks are waiting for disk reads or writes.`;
   return (
     <ThreadDetailsSection
       headingId="thread-details-machine-load-heading"
@@ -237,7 +234,7 @@ export function ThreadDetailsMachineLoad({
                       other: part`${{ count: snapshot.cpuCount }} CPUs`,
                     },
                   )}`
-                : gt`Work waits for a free CPU or for the disk, so agents run slowly.`}
+                : gt`Some tasks are waiting for a free CPU.`}
             </span>
           }
         />
@@ -273,6 +270,20 @@ export function ThreadDetailsMachineLoad({
                 pressureFreeBytes={pressure?.diskFreeBytes}
               />
             }
+          />
+        ) : null}
+        {ioTone !== null ? (
+          <UsageRow
+            label={gt({ context: "machine load row label" })`Disk I/O`}
+            fill={null}
+            tone={ioTone}
+            value={
+              ioTone === "error"
+                ? gt({ context: "disk I/O wait time" })`High wait time`
+                : gt({ context: "disk I/O wait time" })`Elevated wait time`
+            }
+            description={[ioDetail]}
+            tooltip={ioDetail}
           />
         ) : null}
         {gpu !== null && gpu.memoryTotalBytes > 0 ? (

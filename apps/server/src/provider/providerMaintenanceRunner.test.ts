@@ -238,6 +238,8 @@ function makeRegistry(
       },
       refreshWorkspaceSnapshot: () => Ref.get(providersRef),
       rescanWorkspaceSkills: Effect.succeed(0),
+      rescanWorkspace: () => Effect.void,
+      preloadAdapter: () => Effect.void,
       runtimeModeLimits: () => Effect.succeed([]),
       invalidateModelCaches: () => Effect.void,
       refreshModelCatalog: Effect.void,

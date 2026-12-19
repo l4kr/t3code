@@ -883,7 +883,7 @@ export function VoiceAdvancedScreen() {
       activeCloudDestination?.environmentId === grantEnvironmentId);
 
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {grantEnvironment !== undefined && grantEnvironmentId !== null ? (
         <EnvironmentMethodSections
           environmentId={grantEnvironmentId}
@@ -1126,7 +1126,7 @@ export function CloudVoiceScreen() {
 
   if (!AsyncResult.isSuccess(keysResult) || !keysResult.value || !connection) {
     return (
-      <SettingsPage>
+      <SettingsPage lazy>
         <GroupedSection>
           <ActionRow
             icon="arrow.clockwise"
@@ -1148,7 +1148,7 @@ export function CloudVoiceScreen() {
   const saved = keysResult.value;
   if (editing === null) {
     return (
-      <SettingsPage>
+      <SettingsPage lazy>
         <GroupedSection
           footer={m(msg`Audio is sent through ${{ environment: envLabel }} using its API key.`)}
         >
@@ -1277,7 +1277,7 @@ export function CloudVoiceScreen() {
             );
 
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       <Note>{disclosure}</Note>
       {routed ? (
         catalog ? (
@@ -1542,7 +1542,7 @@ export function VoiceModelsScreen() {
 
   if (connection === null) {
     return (
-      <SettingsPage>
+      <SettingsPage lazy>
         <Note>
           {m(
             msg(
@@ -1555,7 +1555,7 @@ export function VoiceModelsScreen() {
   }
 
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {status?.supported === false ? <Note>{status.reason}</Note> : null}
       {canManage ? null : (
         <Note>{m(msg("This connection can't change this environment's settings."))}</Note>

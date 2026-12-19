@@ -153,6 +153,7 @@ export function AddEnvironmentScreen() {
         }}
       />
       <ScrollPage
+        lazy
         gap={26}
         paddingTop={4}
         paddingBottom={24}

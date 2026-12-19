@@ -111,7 +111,7 @@ import {
   worseLinkHealth,
   zoomFleetView,
   nextFleetNode,
-} from "./environmentsMap.logic";
+} from "@t3tools/client-runtime/environments-map";
 import {
   AccessMeter,
   accessLevel,
@@ -126,6 +126,7 @@ import { LinkSeveralEnvironmentsDialog } from "./LinkSeveralEnvironments";
 import { savedBackendStatus } from "./SavedEnvironmentRows";
 import { SettingsSearchTarget } from "./settingsLayout";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { isPressMove } from "~/lib/pressPointer";
 
 type GT = ReturnType<typeof useGT>;
 type Messages = ReturnType<typeof useMessages>;
@@ -579,6 +580,7 @@ function FleetCanvas({
   const [box, setBox] = useState<FleetRect | null>(null);
   const drag = useRef<{
     readonly pointerId: number;
+    readonly pointerType: string;
     readonly key: string;
     readonly mode: "pan" | "box";
     readonly x: number;
@@ -747,6 +749,7 @@ function FleetCanvas({
     const bounds = event.currentTarget.getBoundingClientRect();
     drag.current = {
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       key: layoutKey,
       mode: event.shiftKey ? "box" : "pan",
       x: event.clientX,
@@ -766,7 +769,7 @@ function FleetCanvas({
   });
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const current = drag.current;
-    if (current === null || current.pointerId !== event.pointerId) return;
+    if (current === null || !isPressMove(current, event)) return;
     // The map was laid out again mid-drag, so the origin belongs to a view that is gone.
     if (current.key !== layoutKey) {
       drag.current = null;
@@ -1306,6 +1309,7 @@ const FleetScene = memo(function FleetScene({
   const [linkDrag, setLinkDrag] = useState<LinkDrag | null>(null);
   const handleDrag = useRef<{
     readonly pointerId: number;
+    readonly pointerType: string;
     readonly x: number;
     readonly y: number;
     moved: boolean;
@@ -1467,6 +1471,7 @@ const FleetScene = memo(function FleetScene({
       swallowClick.current = false;
       handleDrag.current = {
         pointerId: event.pointerId,
+        pointerType: event.pointerType,
         x: event.clientX,
         y: event.clientY,
         moved: false,
@@ -1475,7 +1480,7 @@ const FleetScene = memo(function FleetScene({
     },
     onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
       const current = handleDrag.current;
-      if (current === null || current.pointerId !== event.pointerId) return;
+      if (current === null || !isPressMove(current, event)) return;
       if (!current.moved && Math.hypot(event.clientX - current.x, event.clientY - current.y) < 4) {
         return;
       }

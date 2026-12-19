@@ -2,4 +2,8 @@
   <string name="app_name">l4code</string>
   <string name="widget_subscription_usage_label">Subscription Usage</string>
   <string name="widget_subscription_usage_description">Track remaining Codex and Claude subscription limits.</string>
+  <string name="widget_home_label">Custom Widget</string>
+  <string name="widget_home_description">Show a widget an agent made for you in l4code.</string>
+  <string name="widget_home_choose">Choose a widget</string>
+  <string name="widget_home_empty">Ask an agent in l4code to make a widget, then open the app.</string>
 </resources>

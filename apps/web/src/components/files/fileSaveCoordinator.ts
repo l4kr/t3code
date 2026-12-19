@@ -37,6 +37,7 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
 
   change(contents: string): void {
     if (this.disposed) return;
+    this.flushing = false;
     this.retryFailedWrite = false;
     this.latestContents = contents;
     this.latestRevision += 1;

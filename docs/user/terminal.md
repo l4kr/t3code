@@ -6,7 +6,7 @@ l4code includes integrated terminals running on the environment's host machine, 
 
 Open **Terminal** from the conversation. Check the host and starting folder before running a command. The shell can change folders after launch. Dismiss the panel to return to your draft. Closing the terminal itself ends the session.
 
-On web and desktop, click a recognized file location such as `README.md:4` to open it in the workspace. Use Cmd-click on macOS or Ctrl-click on Windows and Linux for the external editor.
+On web and desktop, click a recognized file location such as `src/index.ts:4` to open it in the workspace. Use Cmd-click on macOS or Ctrl-click on Windows and Linux for the external editor.
 
 When another client controls the terminal dimensions, choose **Match terminal size to this window** to take control. This also changes the grid seen by anyone else attached to that session.
 
@@ -21,6 +21,17 @@ Example for Git Bash on Windows (PowerShell, then fully quit and reopen l4code):
 ```
 
 > Note: Use `bin\bash.exe`, not `git-bash.exe`. Remove with `$null` to restore the default.
+
+## Links that open a browser
+
+When a command in a terminal on a Linux host opens a web page, such as `gh auth login --web` or a dev server's `--open`:
+
+- **Desktop app on that host**: the page follows **Open links in** (**Settings → Browser**), which picks your default browser (the default) or a new tab in the thread's built-in browser.
+- **Other hosts**, such as a server started with `t3` on a headless or remote machine: the page opens as a new tab in the thread's built-in browser, so you see it on web and mobile.
+
+Pages that aren't `http` or `https`, such as local files, open in the host's default browser. l4code also prints the URL in the terminal, unless the command hides that output, so you can open it yourself if no page appears.
+
+A `BROWSER` you set is kept, even an empty one. You can set it in your shell profile, in the environment that launches l4code, or in a provider instance's environment. If a provider instance removes `BROWSER`, it stays removed. Not available on Windows or macOS, or when the l4code data folder path has spaces or quotes. There, commands open pages as before.
 
 ## Scrollback and navigation
 

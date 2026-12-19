@@ -163,5 +163,10 @@ packages/shared/src/relayJwt.test.ts
 packages/shared/src/relayJwt.ts
 packages/shared/src/relayUrl.test.ts
 packages/shared/src/relayUrl.ts
-patches/@alchemy.run__test@2.0.0-beta.85.patch
-patches/@clerk__expo-native-components@1.0.0.patch
+patches/@alchemy.run__test@2.0.0-beta.88.patch
+patches/@clerk__expo-native-components@1.1.3.patch
+.github/scripts/relay-state-output.test.cjs
+apps/desktop/src/window/SpellCheckerLanguages.test.ts
+apps/desktop/src/window/SpellCheckerLanguages.ts
+apps/server/src/cloud/hasCloudPublicConfig.ts
+packages/client-runtime/testkit/FakeRelay.ts

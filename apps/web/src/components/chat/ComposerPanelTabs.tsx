@@ -26,7 +26,7 @@ import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
 import { previewRuntimeFor } from "~/browser/previewRuntime";
 import { useTheme } from "~/hooks/useTheme";
 import { useThreadDiscoveredPorts } from "~/portDiscoveryState";
-import type { DesktopPreviewOverlay } from "~/previewStateStore";
+import { useThreadPreviewState, type DesktopPreviewOverlay } from "~/previewStateStore";
 import type { RightPanelSurface } from "~/rightPanelStore";
 import { previewEnvironment } from "~/state/preview";
 import { useProjects } from "~/state/entities";
@@ -70,8 +70,6 @@ interface ComposerPanelTabsProps {
   shownSurfaceId: string | null;
   /** Whether to offer the local servers the thread started. */
   offerServers: boolean;
-  previewSessions: Readonly<Record<string, PreviewSessionSnapshot>>;
-  desktopByTabId: Readonly<Record<string, DesktopPreviewOverlay>>;
   terminalLabelsById: ReadonlyMap<string, string>;
   hidden?: boolean;
   onFiles: (() => void) | null;
@@ -85,6 +83,8 @@ interface ComposerPanelTabsProps {
 export function ComposerPanelTabs(props: ComposerPanelTabsProps) {
   const gt = useGT();
   const messages = useMessages();
+  const threadRef = scopeThreadRef(props.environmentId, props.threadId);
+  const previewState = useThreadPreviewState(threadRef);
   const canOpenServers =
     useEnvironmentScope(props.environmentId, AuthPreviewOperateScope) && props.offerServers;
   const servers = useThreadDiscoveredPorts({
@@ -95,7 +95,7 @@ export function ComposerPanelTabs(props: ComposerPanelTabsProps) {
   const serverTabs = composerServerTabs({
     servers,
     surfaces: props.surfaces,
-    sessions: props.previewSessions,
+    sessions: previewState.sessions,
     shownSurfaceId: props.shownSurfaceId,
     surfacesListed: props.listSurfaces,
     resolveUrl: (url) =>
@@ -217,7 +217,13 @@ export function ComposerPanelTabs(props: ComposerPanelTabsProps) {
               className="flex w-max items-center gap-0.5"
             >
               {listedSurfaces.map((surface) => (
-                <PanelTabChip key={surface.id} {...props} surface={surface} />
+                <PanelTabChip
+                  key={surface.id}
+                  {...props}
+                  previewSessions={previewState.sessions}
+                  desktopByTabId={previewState.desktopByTabId}
+                  surface={surface}
+                />
               ))}
               {serverTabs.map((tab) => (
                 <button
@@ -257,7 +263,7 @@ export function ComposerPanelTabs(props: ComposerPanelTabsProps) {
             {listedSurfaces.map((surface) => (
               <MenuItem key={surface.id} onClick={() => props.onOpen(surface)}>
                 <span className="truncate">
-                  {surfaceTitle(surface, props.previewSessions, props.terminalLabelsById, messages)}
+                  {surfaceTitle(surface, previewState.sessions, props.terminalLabelsById, messages)}
                 </span>
               </MenuItem>
             ))}
@@ -273,7 +279,13 @@ export function ComposerPanelTabs(props: ComposerPanelTabsProps) {
   );
 }
 
-function PanelTabChip(props: ComposerPanelTabsProps & { surface: RightPanelSurface }) {
+function PanelTabChip(
+  props: ComposerPanelTabsProps & {
+    surface: RightPanelSurface;
+    previewSessions: Readonly<Record<string, PreviewSessionSnapshot>>;
+    desktopByTabId: Readonly<Record<string, DesktopPreviewOverlay>>;
+  },
+) {
   const messages = useMessages();
   const { resolvedTheme } = useTheme();
   const { surface } = props;
