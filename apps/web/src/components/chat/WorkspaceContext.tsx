@@ -1,11 +1,24 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentQuery } from "../../state/query";
-import type { vcsEnvironment } from "../../state/vcs";
+import { vcsEnvironment } from "../../state/vcs";
+import { hasReleaseChanges } from "@t3tools/client-runtime/release-batch";
 import type { ThreadId } from "@t3tools/contracts";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useGT } from "gt-react";
-import { ChevronRightIcon, FileDiffIcon, GitBranchIcon, LaptopIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  FileDiffIcon,
+  GitBranchIcon,
+  LaptopIcon,
+  Undo2Icon,
+} from "lucide-react";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { cn } from "../../lib/utils";
+import { attachDetailsDock } from "../../shelfDockStore";
 import { ProjectFavicon } from "../ProjectFavicon";
+import { Button } from "../ui/button";
 import { ThreadDetailsContext } from "./ThreadDetailsUsage";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ReleaseQueueButton } from "./ReleaseQueue";
@@ -14,26 +27,47 @@ import { resolveChangesTotals } from "../GitActionsControl.logic";
 export function WorkspaceContext({
   project,
   threadId,
+  title,
   machine,
   branch,
   cwd,
+  ownsCheckout,
+  working,
+  settled,
   status,
   context,
+  detailsOpen,
   onDetails,
   onDiff,
+  onSettle,
 }: {
   project: EnvironmentProject;
   threadId?: ThreadId | undefined;
+  title?: string | undefined;
   machine: string | undefined;
   branch: string | null;
   cwd: string | null;
+  ownsCheckout: boolean;
+  working: boolean;
+  settled: boolean;
   status: ReturnType<typeof vcsEnvironment.status> | null;
   context: ContextWindowSnapshot | null;
+  detailsOpen: boolean;
   onDetails: () => void;
   onDiff: () => void;
+  onSettle: (() => void) | undefined;
 }) {
   const gt = useGT();
-  const changes = resolveChangesTotals(useEnvironmentQuery(status).data);
+  const tall = useMediaQuery("(min-height: 1000px)");
+  const git = useEnvironmentQuery(status).data;
+  const changes = resolveChangesTotals(git);
+  const { environmentId } = project;
+  const permitted = useAtomValue(vcsEnvironment.releaseQueue.permissionAtom(environmentId));
+  const queue = useEnvironmentQuery(
+    cwd && permitted ? vcsEnvironment.projectReleases({ environmentId, input: { cwd } }) : null,
+  ).data?.releaseQueue;
+  const summary = tall && !detailsOpen;
+  const target = { environmentId, projectId: project.id, ...(threadId ? { threadId } : {}) };
   return (
     <div
       data-workspace-context=""
@@ -42,6 +76,7 @@ export function WorkspaceContext({
       <button
         type="button"
         aria-label={gt`Thread details`}
+        aria-expanded={detailsOpen}
         onClick={onDetails}
         className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-start hover:bg-sidebar-row-hover focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring"
       >
@@ -53,9 +88,12 @@ export function WorkspaceContext({
             <span className="truncate">{machine}</span>
           </span>
         ) : null}
-        <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+        <ChevronDownIcon
+          className={cn("size-3.5 shrink-0 text-muted-foreground", !detailsOpen && "rotate-180")}
+        />
       </button>
-      {branch ? (
+      <div ref={attachDetailsDock} />
+      {summary && branch ? (
         <ThreadDetailsControl size="sm" variant="ghost" onClick={onDetails}>
           <GitBranchIcon />
           <span className="min-w-0 truncate" dir="auto">
@@ -63,7 +101,7 @@ export function WorkspaceContext({
           </span>
         </ThreadDetailsControl>
       ) : null}
-      {changes ? (
+      {summary && changes ? (
         <ThreadDetailsControl size="sm" variant="ghost" onClick={onDiff}>
           <FileDiffIcon />
           {gt`Changes`}
@@ -73,17 +111,35 @@ export function WorkspaceContext({
           </span>
         </ThreadDetailsControl>
       ) : null}
-      {cwd ? (
-        <ReleaseQueueButton
-          key={JSON.stringify([project.environmentId, cwd, threadId])}
-          {...(threadId ? { threadId } : {})}
-          environmentId={project.environmentId}
-          cwd={cwd}
-          projectId={project.id}
-          panel
-        />
+      {summary && context ? <ThreadDetailsContext usage={context} /> : null}
+      {queue || onSettle ? (
+        <div className="grid auto-cols-fr grid-flow-col gap-1.5 p-1.5">
+          {queue && cwd && threadId ? (
+            <ReleaseQueueButton
+              {...target}
+              cwd={cwd}
+              card="stage"
+              title={title ?? project.title}
+              direct={ownsCheckout}
+              disabled={working || !hasReleaseChanges(git)}
+              onStaged={(complete) => {
+                if (complete && !settled) onSettle?.();
+              }}
+            />
+          ) : null}
+          {onSettle ? (
+            <Button variant="outline" disabled={working} onClick={onSettle}>
+              {settled ? <Undo2Icon /> : <CheckIcon />}
+              {settled ? gt`Un-settle` : gt`Settle`}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
-      {context ? <ThreadDetailsContext usage={context} /> : null}
+      {queue && cwd ? (
+        <div className="px-1.5 pb-1.5">
+          <ReleaseQueueButton {...target} cwd={cwd} card="staged" />
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -102,6 +102,7 @@ export function ReleaseQueueSection({
       remove: gt`Remove`,
       attach: gt`Add repository`,
       preview: gt`Preview`,
+      merge: gt`Merge`,
       ship: gt`Ship`,
       lock: gt`Release lock`,
       active: gt`Release in progress`,

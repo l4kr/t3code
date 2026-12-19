@@ -335,11 +335,19 @@ export function ReadyQueue({
                       icon={<InfoIcon />}
                     />
                     <RowAction name={gt`Later`} action={() => defer(thread)} icon={<ClockIcon />} />
-                    <RowAction
-                      name={gt`Settle & next`}
-                      action={() => settle(thread)}
-                      icon={<CheckIcon />}
-                    />
+                    <SharedTooltipTrigger
+                      label={gt`Settle & next`}
+                      render={
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          aria-label={gt`Settle & next`}
+                          onClick={() => settle(thread)}
+                        />
+                      }
+                    >
+                      <CheckIcon className="size-5" />
+                    </SharedTooltipTrigger>
                   </div>
                 </div>
               </li>

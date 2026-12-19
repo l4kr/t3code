@@ -4,6 +4,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { useRightPanelStore } from "../../rightPanelStore";
+import { attachDetailsDock } from "../../shelfDockStore";
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
@@ -113,4 +114,26 @@ it("reopens after a normal close", async () => {
   await expect.element(page.getByText("Details for thread-b")).not.toBeInTheDocument();
   await setOpen(true);
   await expect.element(page.getByText("Details for thread-b")).toBeVisible();
+});
+
+it("opens inside the workspace card instead of over the running threads", async () => {
+  using fixture = setup();
+  await using screen = await render(
+    <>
+      <section aria-label="Workspace card">
+        <div ref={attachDetailsDock} />
+      </section>
+      <Card threadRef={threadB} inline={false} fixture={fixture} />
+    </>,
+  );
+  const setOpen = (open: boolean) =>
+    act(() => useRightPanelStore.getState().setThreadPanelOpen(threadB, "popover", open));
+  await setOpen(true);
+  const docked = screen
+    .getByRole("region", { name: "Workspace card" })
+    .getByText("Details for thread-b");
+  await expect.element(docked).toBeVisible();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await setOpen(false);
+  await expect.element(docked).not.toBeInTheDocument();
 });

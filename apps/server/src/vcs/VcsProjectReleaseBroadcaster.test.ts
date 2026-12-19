@@ -548,7 +548,7 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
         ),
     );
 
-    it.effect("keeps a fix staged when the ship agent holds it back", () =>
+    it.effect("clears merged fixes and keeps one the agent holds back", () =>
       withRepos(({ repo, worktree }) =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
@@ -583,6 +583,7 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
             action: {
               kind: "prepare",
               mode: "ship",
+              mergeOnly: true,
               threadId: ThreadId.make("coordinator"),
               revisions: [kept.revision, held.revision],
             },
@@ -612,7 +613,7 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
           const queue = (yield* service.refreshProjectReleases({ cwd: repo })).releaseQueue;
           expect(queue?.current).toBeNull();
           expect(queue?.staged.map((fix) => fix.revision)).toEqual([held.revision]);
-          expect(queue?.history[0]?.revisions).toEqual([kept.revision]);
+          expect(queue?.history[0]).toMatchObject({ revisions: [kept.revision], mergeOnly: true });
         }),
       ),
     );

@@ -2268,7 +2268,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                             aria-label={gt`Settle thread`}
                             onClick={handleSettleClick}
                             onPointerDown={handleActionPointerDown}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-transparent px-2.5 text-sm text-muted-foreground hover:bg-sidebar-row-active hover:text-foreground"
                           />
                         }
                         label={
@@ -2277,7 +2277,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                           </>
                         }
                       >
-                        <CheckIcon className="size-3.5" />
+                        <CheckIcon className={props.onBrief ? "size-5" : "size-4"} />
                         {props.onBrief ? null : <T>Settle</T>}
                       </SharedTooltipTrigger>
                     ) : null}
@@ -2463,7 +2463,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                             aria-label={gt`Settle thread`}
                             onClick={handleSettleClick}
                             onPointerDown={handleActionPointerDown}
-                            className="-mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                            className="-mr-1 inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-transparent px-2.5 text-sm text-muted-foreground hover:bg-sidebar-row-active hover:text-foreground"
                           />
                         }
                         label={
@@ -2472,7 +2472,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                           </>
                         }
                       >
-                        <CheckIcon className="size-3.5" />
+                        <CheckIcon className="size-4" />
                         <T>Settle</T>
                       </SharedTooltipTrigger>
                     ) : null}

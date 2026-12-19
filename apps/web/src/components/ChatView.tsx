@@ -3050,6 +3050,9 @@ export default function ChatView(props: ChatViewProps) {
     setBranchMismatchDismissTick,
     showBranchMismatchBanner,
     threadStatusLine,
+    activeThreadSettled,
+    canToggleSettled,
+    toggleSettledStable,
     shortcuts: threadLifecycleShortcuts,
   } = useThreadLifecycle({
     environmentId,
@@ -4894,7 +4897,15 @@ export default function ChatView(props: ChatViewProps) {
                     {activeProject ? (
                       <WorkspaceContext
                         threadId={isServerThread ? activeThreadRef?.threadId : undefined}
+                        title={activeThread.title}
                         project={activeProject}
+                        ownsCheckout={activeThread.worktreePath !== null}
+                        working={isWorking}
+                        settled={activeThreadSettled}
+                        detailsOpen={threadPanelOpen}
+                        onSettle={
+                          isServerThread && canToggleSettled ? toggleSettledStable : undefined
+                        }
                         machine={activeEnvironment?.label}
                         branch={gitStatusQuery.data?.refName ?? activeThreadBranch}
                         cwd={isGitRepo ? gitCwd : null}

@@ -1,3 +1,4 @@
+import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { WorkspaceIdentity } from "./sidebar/WorkspaceIdentity";
 import { ReadyQueue, RunningList, WorkBrief, isReadyResult } from "./sidebar/WorkspaceQueue";
@@ -88,7 +89,7 @@ import {
   resolveListedAncestorThreadRef,
 } from "@t3tools/client-runtime/state/threads";
 
-import { ArrowUpLeftIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
+import { ArrowUpLeftIcon, ChevronDownIcon, PlusIcon, SearchIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -266,7 +267,6 @@ import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
-import { Button } from "./ui/button";
 import { SidebarContent, SidebarGroup, SidebarMenuButton, useSidebarMobile } from "./ui/sidebar";
 import { textDirection } from "../textDirection";
 import {
@@ -297,6 +297,7 @@ import { useComposerHandleContext } from "../composerHandleContext";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { useShelfDockStore } from "../shelfDockStore";
+import { SettledDialog } from "./sidebar/SettledDialog";
 import {
   SidebarShelfDock,
   SidebarShelfDockButton,
@@ -611,6 +612,7 @@ function useSidebarThreads(input: {
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
   // The boring dock opens one shelf at a time; Snoozed wins when the user left both open.
   readonly workspace: boolean;
+  readonly settledOpen: boolean;
   readonly deferred: Readonly<Record<string, string>>;
   readonly exclusiveShelves: boolean;
   readonly shelvesDocked: boolean;
@@ -638,11 +640,12 @@ function useSidebarThreads(input: {
   );
   // Minute-quantized clocks would delay second-precise snooze wakes by up to a minute.
   const snoozeWakeClock = useSnoozeWakeClock(threads);
-  const [settledShelfExpanded, setSettledShelfExpanded] = useLocalStorage(
+  const [storedSettledExpanded, setSettledShelfExpanded] = useLocalStorage(
     SETTLED_SHELF_EXPANDED_KEY,
     false,
     Schema.Boolean,
   );
+  const settledShelfExpanded = input.workspace ? input.settledOpen : storedSettledExpanded;
   const [snoozedShelfExpanded, setSnoozedShelfExpanded] = useLocalStorage(
     SNOOZED_SHELF_EXPANDED_KEY,
     false,
@@ -863,11 +866,15 @@ function useSidebarThreads(input: {
       ...readyThreads,
       ...pinnedThreads,
       ...activeThreads,
-      ...inputThreads,
-      ...workingThreads,
-      ...pullRequestThreads,
-      ...snoozedThreads,
-      ...settledThreads,
+      ...(input.workspace
+        ? EMPTY_THREADS
+        : [
+            ...inputThreads,
+            ...workingThreads,
+            ...pullRequestThreads,
+            ...snoozedThreads,
+            ...settledThreads,
+          ]),
     ],
     settledVisibleCount,
     settledCount,
@@ -1424,7 +1431,8 @@ export default function Sidebar({
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
-  const allThreads = useQuietThreadShells(isSearchingThreads);
+  const [settledQuery, setSettledQuery] = useState<string | null>(null);
+  const allThreads = useQuietThreadShells(isSearchingThreads || !!settledQuery);
   const threads =
     excludedEnvironmentIds.size === 0
       ? allThreads
@@ -1537,14 +1545,19 @@ export default function Sidebar({
           }),
         )
       : undefined;
-  const threadSearch = useThreadSearch(connectedEnvironmentIds, threadSearchQuery, {
+  const threadSearchScope = {
     ...(scopedProjectGroups.length === 0
       ? {}
       : { projectIdsByEnvironment: groupProjectIdsByEnvironment(scopedProjectRefs) }),
     ...(searchEnvironmentLabels === undefined
       ? {}
       : { environmentLabels: searchEnvironmentLabels }),
-  });
+  };
+  const threadSearch = useThreadSearch(
+    connectedEnvironmentIds,
+    threadSearchQuery,
+    threadSearchScope,
+  );
   const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
   const draftTerminalLabels = useDraftTerminalLabels();
 
@@ -1730,6 +1743,7 @@ export default function Sidebar({
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
     workspace,
+    settledOpen: settledQuery !== null,
     deferred,
     exclusiveShelves: boringSidebarEnabled && shelvesDocked && !workspace,
     shelvesDocked,
@@ -1892,6 +1906,7 @@ export default function Sidebar({
   })();
 
   const navigateToThread = (threadRef: ScopedThreadRef, state?: HistoryState) => {
+    setSettledQuery(null);
     if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
       clearSelection();
     }
@@ -4381,7 +4396,11 @@ export default function Sidebar({
             threads: renderedSettledThreads,
             tail: showMoreSettledRow,
           },
-        ].filter((shelf) => shelf.count > 0 && (!workspace || shelf.shelf !== "working"))
+        ].filter(
+          (shelf) =>
+            shelf.count > 0 &&
+            (!workspace || (shelf.shelf !== "working" && shelf.shelf !== "settled")),
+        )
       : null;
   const openBoringDockShelf = boringDockShelves?.find((shelf) => shelf.expanded) ?? null;
   const shelfDockTabs =
@@ -4522,8 +4541,22 @@ export default function Sidebar({
           </SidebarShelfDockList>
         </details>
       ) : null}
-      {shelfDockTabs ? (
-        <div className="shrink-0 border-t border-sidebar-border py-1">{shelfDockTabs}</div>
+      {shelfDockTabs || settledCount > 0 ? (
+        <div className="flex shrink-0 items-center border-t border-sidebar-border py-1">
+          {shelfDockTabs}
+          {settledCount > 0 ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              className="ms-auto"
+              aria-haspopup="dialog"
+              onClick={() => setSettledQuery("")}
+            >
+              {gt({ context: "sidebar section" })`Settled`}{" "}
+              <span className="font-normal tabular-nums opacity-70">{settledCount}</span>
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       {shelfDockLists ? <div className="max-h-[38vh] overflow-y-auto">{shelfDockLists}</div> : null}
     </div>
@@ -4553,6 +4586,22 @@ export default function Sidebar({
             }}
           />
         </Suspense>
+      ) : null}
+      {settledQuery !== null ? (
+        <SettledDialog
+          query={settledQuery}
+          setQuery={setSettledQuery}
+          environmentIds={connectedEnvironmentIds}
+          scope={threadSearchScope}
+          threads={settledThreads}
+          projectTitleOf={searchProjectTitleOf}
+          environmentLabelOf={searchEnvironmentLabelOf}
+          open={(thread) => void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))}
+          row={(thread) => renderThreadRow(thread, "settled")}
+        >
+          {renderBoringDockRows(renderedSettledThreads, "settled")}
+          {showMoreSettledRow}
+        </SettledDialog>
       ) : null}
       {briefThread ? (
         <WorkBrief
@@ -4816,16 +4865,26 @@ export default function Sidebar({
                 </ul>
               </DndContext>
             ) : (
-              <p
-                role="status"
-                className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground"
-              >
-                {threadSearch.isPending
-                  ? gt`Searching thread messages…`
-                  : threadSearch.failed
-                    ? gt`Couldn't search thread messages`
-                    : gt`No threads found`}
-              </p>
+              <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-sidebar-muted-foreground">
+                <p role="status">
+                  {threadSearch.isPending
+                    ? gt`Searching thread messages…`
+                    : threadSearch.failed
+                      ? gt`Couldn't search thread messages`
+                      : gt`No threads found`}
+                </p>
+                {workspace && settledCount > 0 ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    aria-haspopup="dialog"
+                    onClick={() => setSettledQuery(threadSearchQuery)}
+                  >
+                    <SearchIcon />
+                    {gt({ context: "sidebar section" })`Settled`}
+                  </Button>
+                ) : null}
+              </div>
             )
           ) : null}
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}

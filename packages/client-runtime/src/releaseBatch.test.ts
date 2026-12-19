@@ -16,6 +16,7 @@ import {
   orderedReleaseSources,
   releaseFirst,
   launchReleaseBatch,
+  launchRelease,
   featureRevisions,
   releaseSelection,
 } from "./releaseBatch.ts";
@@ -267,4 +268,41 @@ it("offers staging only while a checkout has work to release", () => {
     true,
   );
   expect(hasReleaseChanges(null)).toBe(true);
+});
+
+it("merges staged work as its own commits without releasing, and stops when the server would ship it", async () => {
+  const launch = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+  const ship = { ...current, mode: "ship", target: "" } as const;
+  const merge = { ...input, targets: [checkout], mode: "merge", target: "", launch } as const;
+  const change = vi
+    .fn()
+    .mockResolvedValueOnce({ queue: { ...queue, current: { ...ship, mergeOnly: true } } });
+  await launchReleaseBatch({ ...merge, change });
+  expect(change.mock.calls[0]?.[1]).toMatchObject({ mode: "ship", mergeOnly: true });
+  const text = launch.mock.calls[0]?.[0].input.message.text;
+  expect(text).toContain("Merge only");
+  expect(text).toContain("Do not change the version, tag, publish a release");
+  expect(text).toContain("do not skip review or tests");
+  expect(text).not.toContain("Ship these changes to production");
+  expect(text).toContain("the repository's configured git identity");
+  expect(text).toContain("first fetch its releaseRef");
+
+  launch.mockClear();
+  const older = vi.fn().mockResolvedValue({ queue: { ...queue, current: ship } });
+  await expect(launchReleaseBatch({ ...merge, change: older })).rejects.toThrow();
+  expect(older).toHaveBeenLastCalledWith(checkout, { kind: "release", revision: ship.revision });
+  expect(launch).not.toHaveBeenCalled();
+});
+
+it("releases what is already on the main branch in its own thread", async () => {
+  const launch = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+  await launchRelease({ ...input, title: "Ship", targetRef: "origin/main", tag: "v1.2.3", launch });
+  const turn = launch.mock.calls[0]?.[0].input;
+  expect(turn.bootstrap.createThread.title).toBe("Ship");
+  expect(turn.bootstrap.prepareWorktree.requireWorktree).toBe(true);
+  expect(turn.message.text).toContain('"releaseRef":"origin/main","latestRelease":"v1.2.3"');
+  expect(turn.message.text).toContain("release.sh");
+  expect(turn.message.text).toContain("scripts/ship.json");
+  expect(turn.message.text).toContain("scripts/after-release.sh");
+  expect(turn.message.text).toContain("Never guess");
 });

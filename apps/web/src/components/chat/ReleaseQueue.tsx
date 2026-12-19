@@ -8,6 +8,8 @@ import {
   orderedReleaseSources,
   releaseFirst,
   launchReleaseBatch,
+  launchRelease,
+  unreleasedWork,
   releaseSelection,
   releaseKey,
   withoutReleaseSource,
@@ -21,6 +23,7 @@ import {
   type EnvironmentId,
   type ThreadId,
   type ProjectId,
+  type VcsProjectReleaseCommit,
   type VcsReleaseQueue,
   type VcsReleaseQueueInput,
   type VcsReleaseQueueResult,
@@ -28,6 +31,7 @@ import {
 import { useGT, useMessages } from "gt-react";
 import {
   LayersIcon,
+  PlusIcon,
   ArrowUpRightIcon,
   RocketIcon,
   GitBranchIcon,
@@ -50,12 +54,14 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { vcsEnvironment } from "../../state/vcs";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Spinner } from "../ui/spinner";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
+import { StagedChange } from "./StagedChange";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 
 interface Props {
@@ -66,6 +72,9 @@ interface Props {
   cwd: string;
   panel?: boolean;
   dismiss?: () => void;
+  direct?: boolean;
+  card?: "stage" | "staged";
+  disabled?: boolean;
   onStaged?: (complete: boolean) => void;
 }
 
@@ -135,7 +144,7 @@ export function useReleaseStatusLabel(
   const current = queue?.current;
   const previous = queue?.history[0];
   return current
-    ? (current.mode === "preview" ? gt`Preview` : gt`Ship`) + "…"
+    ? (current.mode === "preview" ? gt`Preview` : current.mergeOnly ? gt`Merge` : gt`Ship`) + "…"
     : previous && !previous.result
       ? gt`Unconfirmed`
       : previous?.mode === "preview"
@@ -176,25 +185,52 @@ function ReleaseQueueTarget(props: Props) {
       const result = await change({
         environmentId,
         input: { cwd, action: { kind: "inspect" } },
-      }).finally(() => {
-        inspecting.current = false;
-        setOpening(false);
       });
+      const inspection = result._tag === "Success" ? result.value.inspection : null;
+      const { threadId } = props;
+      const saved =
+        props.direct && threadId && result._tag === "Success" && inspection?.files.length
+          ? await change({
+              environmentId,
+              input: {
+                cwd,
+                action: {
+                  kind: "stage",
+                  ...inspection,
+                  threadId,
+                  title: props.title ?? cwd,
+                  expected:
+                    result.value.queue.staged.find((fix) => fix.threadId === threadId)?.revision ??
+                    null,
+                },
+              },
+            })
+          : null;
+      inspecting.current = false;
+      setOpening(false);
+      if (saved?._tag === "Success") {
+        props.onStaged(true);
+        return;
+      }
       if (result._tag === "Success") setSnapshot(result.value);
-      else
+      const failed = saved ?? result;
+      if (failed._tag === "Failure")
         setInspectionError(
-          thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt`Release queue unavailable`,
+          thrownErrorMessage(squashAtomCommandFailure(failed), m) ?? gt`Release queue unavailable`,
         );
     }
     setOpen(true);
   };
   const permitted = useAtomValue(vcsEnvironment.releaseQueue.permissionAtom(environmentId));
   const releases = useEnvironmentQuery(
-    open || props.panel ? vcsEnvironment.projectReleases({ environmentId, input: { cwd } }) : null,
+    open || props.panel || props.card
+      ? vcsEnvironment.projectReleases({ environmentId, input: { cwd } })
+      : null,
   );
   const queue = releases.data?.releaseQueue;
   const status = useReleaseStatusLabel(queue, releases.data?.latestReleaseTag);
   if (!permitted) return null;
+  const stagedAlready = queue?.staged.some((fix) => fix.threadId === props.threadId);
   const content = (
     <>
       {opening ? <Spinner /> : <LayersIcon />}
@@ -209,7 +245,30 @@ function ReleaseQueueTarget(props: Props) {
   );
   return (
     <>
-      {props.dismiss ? null : props.panel ? (
+      {props.dismiss ? null : props.card === "staged" ? (
+        <Button
+          variant="outline"
+          className="w-full"
+          aria-description={queue?.current ? (status ?? undefined) : undefined}
+          onClick={() => setOpen(true)}
+        >
+          <LayersIcon />
+          {gt`Staged`}{" "}
+          {queue?.staged.length ? (
+            <span className="tabular-nums">{queue.staged.length}</span>
+          ) : null}
+          {queue?.current ? (
+            <span aria-hidden className="ms-auto min-w-0 truncate text-xs text-muted-foreground">
+              {status}
+            </span>
+          ) : null}
+        </Button>
+      ) : props.card === "stage" ? (
+        <Button variant="outline" disabled={opening || props.disabled} onClick={() => void show()}>
+          {opening ? <Spinner /> : <PlusIcon />}
+          {stagedAlready ? gt`Stage again` : gt`Stage`}
+        </Button>
+      ) : props.panel ? (
         <ThreadDetailsControl
           size="sm"
           variant="ghost"
@@ -237,9 +296,9 @@ function ReleaseQueueTarget(props: Props) {
       )}
       {open ? (
         <Dialog open onOpenChange={setOpen}>
-          <DialogPopup className="max-w-2xl">
+          <DialogPopup className="max-w-3xl">
             <DialogHeader>
-              <DialogTitle>{gt`Release queue`}</DialogTitle>
+              <DialogTitle>{gt`Staged`}</DialogTitle>
             </DialogHeader>
             <DialogPanel>
               {queue ? (
@@ -247,6 +306,9 @@ function ReleaseQueueTarget(props: Props) {
                   {...props}
                   targetRef={releases.data?.targetRef ?? null}
                   releaseTag={releases.data?.latestReleaseTag ?? null}
+                  unreleased={unreleasedWork(releases.data)}
+                  merged={releases.data?.commits ?? []}
+                  mergedCount={releases.data?.unshippedCount ?? 0}
                   initial={snapshot}
                   inspectionError={inspectionError}
                   queue={queue}
@@ -267,9 +329,39 @@ function ReleaseQueueTarget(props: Props) {
 type Source = { environmentId: EnvironmentId; cwd: string; queue: VcsReleaseQueue };
 type Action = VcsReleaseQueueInput["action"];
 
+function useReleaseThread({
+  environmentId,
+  threadId,
+  projectId,
+  title,
+}: Pick<Props, "environmentId" | "threadId" | "projectId" | "title">) {
+  const selected = useThreadShell(threadId ? scopeThreadRef(environmentId, threadId) : null);
+  const { environments } = useEnvironments();
+  const settings = environments.find((entry) => entry.environmentId === environmentId)?.serverConfig
+    ?.settings;
+  const providers = useEnvironmentProviders().get(environmentId) ?? [];
+  const instanceId = providers.find((entry) => entry.auth.status !== "unauthenticated")?.instanceId;
+  const model = instanceId ? getDefaultProviderInstanceModel(providers, instanceId) : null;
+  const modelSelection =
+    settings?.defaultModelSelection ?? (instanceId && model ? { instanceId, model } : null);
+  const thread =
+    selected ??
+    (projectId && modelSelection && settings
+      ? {
+          projectId,
+          environmentId,
+          modelSelection,
+          runtimeMode: settings.defaultRuntimeMode,
+          title,
+        }
+      : null);
+  return { selected, thread };
+}
+
 function QueueContent({
   environmentId,
   cwd,
+  card,
   threadId,
   projectId,
   title,
@@ -280,7 +372,13 @@ function QueueContent({
   queue,
   targetRef,
   releaseTag,
+  unreleased,
+  merged,
+  mergedCount,
 }: Props & {
+  merged: readonly VcsProjectReleaseCommit[];
+  mergedCount: number;
+  unreleased: ReturnType<typeof unreleasedWork>;
   targetRef: string | null;
   releaseTag: string | null;
   initial: VcsReleaseQueueResult | null;
@@ -302,26 +400,12 @@ function QueueContent({
     (result) => hasReleaseChanges(AsyncResult.getOrElse(result, () => null)),
   );
   const selectedId = threadId ?? queue.staged[0]?.threadId;
-  const selected = useThreadShell(selectedId ? scopeThreadRef(environmentId, selectedId) : null);
-  const { environments } = useEnvironments();
-  const settings = environments.find((entry) => entry.environmentId === environmentId)?.serverConfig
-    ?.settings;
-  const providers = useEnvironmentProviders().get(environmentId) ?? [];
-  const instanceId = providers.find((entry) => entry.auth.status !== "unauthenticated")?.instanceId;
-  const model = instanceId ? getDefaultProviderInstanceModel(providers, instanceId) : null;
-  const modelSelection =
-    settings?.defaultModelSelection ?? (instanceId && model ? { instanceId, model } : null);
-  const thread =
-    selected ??
-    (projectId && modelSelection && settings
-      ? {
-          projectId,
-          environmentId,
-          modelSelection,
-          runtimeMode: settings.defaultRuntimeMode,
-          title,
-        }
-      : null);
+  const { selected, thread } = useReleaseThread({
+    environmentId,
+    ...(selectedId ? { threadId: selectedId } : {}),
+    ...(projectId ? { projectId } : {}),
+    ...(title ? { title } : {}),
+  });
   const canLaunch = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const change = useAtomCommand(vcsEnvironment.releaseQueue, { reportFailure: false });
   const read = useAtomCommand(vcsEnvironment.refreshProjectReleases, { reportFailure: false });
@@ -477,12 +561,12 @@ function QueueContent({
     setExtra([...extra, added]);
     setIncluded([...included, ...other.staged.map((item) => releaseKey(added, item.revision))]);
   };
-  const prepare = async (mode: "ship" | "preview", reuse = false) => {
+  const prepare = async (mode: "ship" | "merge" | "preview", reuse = false) => {
     if (!thread || !canLaunch || !selections.length) return;
     const project = readProject(scopeProjectRef(environmentId, projectId ?? thread.projectId));
     if (!project) throw new Error(gt`Release queue unavailable`);
     const id = newThreadId();
-    const label = mode === "ship" ? gt`Ship` : gt`Preview`;
+    const label = mode === "ship" ? gt`Ship` : mode === "merge" ? gt`Merge` : gt`Preview`;
     await launchReleaseBatch({
       thread,
       id,
@@ -504,6 +588,24 @@ function QueueContent({
     });
     if (dialogContent.current) close();
   };
+  const releaseMerged = async () => {
+    if (!thread || !canLaunch || !unreleased) return;
+    const project = readProject(scopeProjectRef(environmentId, projectId ?? thread.projectId));
+    if (!project) throw new Error(gt`Release queue unavailable`);
+    await launchRelease({
+      ...unreleased,
+      thread,
+      id: newThreadId(),
+      messageId: newMessageId(),
+      title: gt`Ship`,
+      workspaceRoot: project.workspaceRoot,
+      projectId: project.id,
+      launch,
+    });
+    if (dialogContent.current) close();
+  };
+  const count = selections.reduce((sum, item) => sum + item.revisions.length, 0);
+  const onlyMerged = !!unreleased && !queue.staged.length && !extra.length && !task;
   const blocked =
     busy ||
     missingDependency ||
@@ -513,17 +615,21 @@ function QueueContent({
     !selections.some((item) => item.queue === queue);
   return (
     <div ref={dialogContent} className="space-y-4 text-sm">
-      <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate font-medium">{title ?? thread?.title ?? cwd}</span>
-        {threadId && changed ? (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            onClick={() => void execute(inspect)}
-          >{gt`Inspect files`}</Button>
-        ) : null}
-      </div>
+      {card === "staged" ? null : (
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate font-medium">
+            {title ?? thread?.title ?? cwd}
+          </span>
+          {threadId && changed ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => void execute(inspect)}
+            >{gt`Inspect files`}</Button>
+          ) : null}
+        </div>
+      )}
       {targetRef ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <span className="flex min-w-0 items-center gap-1">
@@ -590,95 +696,114 @@ function QueueContent({
       ) : null}
       {sources.map((source, i) => (
         <div key={source.environmentId + source.cwd} className="border-t pt-3">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="min-w-0 flex-1 truncate">
-              {sources.length > 1
-                ? String(i + 1) + ". " + label(source.environmentId) + " · " + source.cwd
-                : gt`Staged`}
-            </span>
-            {i > 0 ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={busy}
-                onClick={() => setPriority(releaseFirst(source, priority))}
-              >{gt`Deploy first`}</Button>
-            ) : null}
-            {source !== primary ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={busy}
-                onClick={() => {
-                  setExtra(extra.filter((row) => row !== source));
-                  setIncluded(withoutReleaseSource(included, source));
-                }}
-              >{gt`Remove`}</Button>
-            ) : null}
-          </div>
-          {source.queue.staged.map((fix) => (
-            <div key={fix.revision} className="flex items-center gap-2 py-1">
-              <Checkbox
-                aria-label={fix.title}
-                disabled={busy || !!task}
-                checked={included.includes(releaseKey(source, fix.revision))}
-                onCheckedChange={(v) =>
-                  setIncluded(
-                    v
-                      ? [...included, releaseKey(source, fix.revision)]
-                      : included.filter((x) => x !== releaseKey(source, fix.revision)),
-                  )
-                }
-              />
-              <div className="min-w-0 flex-1">
+          {sources.length > 1 ? (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="min-w-0 flex-1 truncate">
+                {String(i + 1) + ". " + label(source.environmentId) + " · " + source.cwd}
+              </span>
+              {i > 0 ? (
                 <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => openThread(fix.threadId, source.environmentId)}
-                >
-                  <span className="max-w-52 truncate">{fix.title}</span>
-                  <ArrowUpRightIcon />
-                </Button>
-                {source.queue.staged
-                  .filter((prerequisite) => fix.dependencies?.includes(prerequisite.revision))
-                  .map((prerequisite) => (
-                    <div
-                      key={prerequisite.revision}
-                      className="truncate text-xs text-muted-foreground"
-                    >
-                      ↳ {prerequisite.title}
-                    </div>
-                  ))}
-              </div>
-              <code className="text-xs text-muted-foreground">
-                {fix.base.slice(0, 7)} → {fix.revision.slice(0, 8)}
-              </code>
-              {source === primary ? (
-                <Button
-                  variant="ghost"
                   size="xs"
-                  disabled={
-                    busy ||
-                    task?.revisions.includes(fix.revision) ||
-                    source.queue.staged.some((child) => child.dependencies?.includes(fix.revision))
-                  }
-                  onClick={() =>
-                    void execute(async () => {
-                      await run({ kind: "unstage", revision: fix.revision });
-                      setIncluded(
-                        included.filter((key) => key !== releaseKey(source, fix.revision)),
-                      );
-                    })
-                  }
-                >{gt`Unstage`}</Button>
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => setPriority(releaseFirst(source, priority))}
+                >{gt`Deploy first`}</Button>
+              ) : null}
+              {source !== primary ? (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    setExtra(extra.filter((row) => row !== source));
+                    setIncluded(withoutReleaseSource(included, source));
+                  }}
+                >{gt`Remove`}</Button>
               ) : null}
             </div>
-          ))}
+          ) : null}
+          <ul>
+            {source.queue.staged.map((fix) => (
+              <StagedChange
+                key={fix.revision}
+                repository={source}
+                fix={fix}
+                prerequisites={source.queue.staged
+                  .filter((item) => fix.dependencies?.includes(item.revision))
+                  .map((item) => item.title)}
+                leading={
+                  <Checkbox
+                    aria-label={fix.title}
+                    disabled={busy || !!task}
+                    checked={included.includes(releaseKey(source, fix.revision))}
+                    onCheckedChange={(v) =>
+                      setIncluded(
+                        v
+                          ? [...included, releaseKey(source, fix.revision)]
+                          : included.filter((x) => x !== releaseKey(source, fix.revision)),
+                      )
+                    }
+                  />
+                }
+                actions={
+                  <>
+                    <Button
+                      variant="ghost-muted"
+                      size="icon-xs"
+                      aria-label={gt`Open thread`}
+                      onClick={() => openThread(fix.threadId, source.environmentId)}
+                    >
+                      <ArrowUpRightIcon />
+                    </Button>
+                    {source === primary ? (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={
+                          busy ||
+                          task?.revisions.includes(fix.revision) ||
+                          source.queue.staged.some((child) =>
+                            child.dependencies?.includes(fix.revision),
+                          )
+                        }
+                        onClick={() =>
+                          void execute(async () => {
+                            await run({ kind: "unstage", revision: fix.revision });
+                            setIncluded(
+                              included.filter((key) => key !== releaseKey(source, fix.revision)),
+                            );
+                          })
+                        }
+                      >{gt`Unstage`}</Button>
+                    ) : null}
+                  </>
+                }
+              />
+            ))}
+          </ul>
           {!source.queue.staged.length ? (
             <div className="py-2 text-xs text-muted-foreground">{gt`No staged changes`}</div>
           ) : null}
         </div>
       ))}
+      {unreleased && merged.length ? (
+        <div className="border-t pt-3">
+          <div className="text-xs text-muted-foreground">
+            {gt`Merged`} <span className="tabular-nums">{mergedCount}</span>
+          </div>
+          <ul className="max-h-40 overflow-y-auto">
+            {merged.map((commit) => (
+              <li key={commit.sha} className="flex h-7 min-w-0 items-center gap-2 px-1.5">
+                <PullRequestGlyph.merged className="size-3.5 shrink-0 text-merged-foreground" />
+                <span className="min-w-0 flex-1 truncate" dir="auto">
+                  {commit.subject}
+                </span>
+                <code className="text-xs text-muted-foreground">{commit.shortSha}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {task ? (
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => openThread(task.threadId, task.owner)}>
@@ -791,7 +916,20 @@ function QueueContent({
             onClick={() => void execute(() => prepare("ship", true))}
           >{gt`Ship preview`}</Button>
         ) : null}
-        <Button size="sm" disabled={blocked} onClick={() => void execute(() => prepare("ship"))}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={blocked}
+          onClick={() => void execute(() => prepare("merge"))}
+        >
+          <PullRequestGlyph.merged />
+          {count ? gt`Merge ${{ count }}` : gt`Merge`}
+        </Button>
+        <Button
+          size="sm"
+          disabled={onlyMerged ? busy || !thread || !canLaunch : blocked}
+          onClick={() => void execute(() => (onlyMerged ? releaseMerged() : prepare("ship")))}
+        >
           <RocketIcon />
           {gt`Ship`}
         </Button>
@@ -802,81 +940,84 @@ function QueueContent({
         </p>
       ) : null}
       {queue.history.length ? (
-        <div className="divide-y border-t">
-          {queue.history.map((item) => (
-            <div key={item.revision} className="py-2">
-              <div className="flex flex-wrap items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => openThread(item.threadId, item.owner)}
-                >
-                  {item.mode === "ship" ? gt`Ship` : gt`Preview`} · {item.target}{" "}
-                  {item.result?.slice(0, 8) ?? gt`Unconfirmed`}
-                  <ArrowUpRightIcon />
-                </Button>
-                {item.part ? (
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {item.part.index + 1}/{item.part.total}
-                  </span>
-                ) : null}
-                {item.mode === "preview" && queue.targetHead && queue.targetHead !== item.base ? (
-                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                    {gt`Git`}{" "}
-                    <code>
-                      {item.base.slice(0, 8)} → {queue.targetHead.slice(0, 8)}
-                    </code>
-                  </span>
+        <details className="border-t pt-3">
+          <summary className="cursor-pointer text-xs text-muted-foreground">{gt`History`}</summary>
+          <div className="divide-y">
+            {queue.history.map((item) => (
+              <div key={item.revision} className="py-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => openThread(item.threadId, item.owner)}
+                  >
+                    {item.mode === "preview" ? gt`Preview` : item.mergeOnly ? gt`Merge` : gt`Ship`}{" "}
+                    · {item.target} {item.result?.slice(0, 8) ?? gt`Unconfirmed`}
+                    <ArrowUpRightIcon />
+                  </Button>
+                  {item.part ? (
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {item.part.index + 1}/{item.part.total}
+                    </span>
+                  ) : null}
+                  {item.mode === "preview" && queue.targetHead && queue.targetHead !== item.base ? (
+                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                      {gt`Git`}{" "}
+                      <code>
+                        {item.base.slice(0, 8)} → {queue.targetHead.slice(0, 8)}
+                      </code>
+                    </span>
+                  ) : null}
+                </div>
+                {item.proof ? (
+                  <div className="space-y-1 px-2 pt-1 text-xs">
+                    <div className="font-medium text-muted-foreground">{gt`Agent report`}</div>
+                    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1">
+                      {[
+                        [gt`Checks`, item.proof.checks],
+                        [item.mode === "preview" ? gt`Preview` : gt`Publish`, item.proof.delivery],
+                        [gt`Install`, item.proof.deployed],
+                        [gt`Running`, item.proof.running],
+                        [gt({ context: "verb, opens a running device" })`Open`, item.proof.open],
+                        [gt`Stop`, item.proof.stop],
+                        [
+                          gt({ context: "fixes left out of a release" })`Held`,
+                          item.proof.held
+                            ?.map(
+                              (revision) =>
+                                queue.staged.find((fix) => fix.revision === revision)?.title ??
+                                revision.slice(0, 8),
+                            )
+                            .join(", "),
+                        ],
+                      ].map(([label, value]) =>
+                        value ? (
+                          <div key={label} className="contents">
+                            <dt className="text-muted-foreground">{label}</dt>
+                            <dd className="select-text wrap-anywhere">
+                              {/^https?:\/\/\S+$/.test(value) ? (
+                                <a
+                                  href={value}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="underline underline-offset-2"
+                                >
+                                  {value}
+                                </a>
+                              ) : (
+                                value
+                              )}
+                            </dd>
+                          </div>
+                        ) : null,
+                      )}
+                    </dl>
+                  </div>
                 ) : null}
               </div>
-              {item.proof ? (
-                <div className="space-y-1 px-2 pt-1 text-xs">
-                  <div className="font-medium text-muted-foreground">{gt`Agent report`}</div>
-                  <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1">
-                    {[
-                      [gt`Checks`, item.proof.checks],
-                      [item.mode === "preview" ? gt`Preview` : gt`Publish`, item.proof.delivery],
-                      [gt`Install`, item.proof.deployed],
-                      [gt`Running`, item.proof.running],
-                      [gt({ context: "verb, opens a running device" })`Open`, item.proof.open],
-                      [gt`Stop`, item.proof.stop],
-                      [
-                        gt({ context: "fixes left out of a release" })`Held`,
-                        item.proof.held
-                          ?.map(
-                            (revision) =>
-                              queue.staged.find((fix) => fix.revision === revision)?.title ??
-                              revision.slice(0, 8),
-                          )
-                          .join(", "),
-                      ],
-                    ].map(([label, value]) =>
-                      value ? (
-                        <div key={label} className="contents">
-                          <dt className="text-muted-foreground">{label}</dt>
-                          <dd className="select-text wrap-anywhere">
-                            {/^https?:\/\/\S+$/.test(value) ? (
-                              <a
-                                href={value}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="underline underline-offset-2"
-                              >
-                                {value}
-                              </a>
-                            ) : (
-                              value
-                            )}
-                          </dd>
-                        </div>
-                      ) : null,
-                    )}
-                  </dl>
-                </div>
-              ) : null}
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </details>
       ) : null}
     </div>
   );

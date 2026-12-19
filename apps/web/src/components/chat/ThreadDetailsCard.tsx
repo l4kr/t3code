@@ -1,4 +1,6 @@
 import { useGT } from "gt-react";
+import { createPortal } from "react-dom";
+import { useShelfDockStore } from "../../shelfDockStore";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import {
   useLayoutEffect,
@@ -44,6 +46,8 @@ export function ThreadDetailsCard({
   const preferredPlacement = canvas?.preferredDetailsCard ?? null;
   const placement = canvas?.detailsCardPlacement ?? null;
   const mode = placement ? "inline" : "popover";
+  const dock = useShelfDockStore((state) => state.details);
+  const docked = mode === "popover" && dock?.ownerDocument === ownerDocument ? dock : null;
   const topInset = canvas?.detailsCardTopInset ?? 0;
   const inlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
@@ -125,8 +129,10 @@ export function ThreadDetailsCard({
   const card = (
     <div
       className={cn(
-        "dropdown-glass isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
+        "isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden",
+        docked ? "max-h-[50vh]" : "dropdown-glass rounded-2xl",
         mode === "popover" &&
+          !docked &&
           "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
       )}
       style={placement ? { maxHeight: height } : undefined}
@@ -141,7 +147,7 @@ export function ThreadDetailsCard({
   return (
     <Popover
       handle={handle}
-      open={mode === "popover" && popoverOpen}
+      open={mode === "popover" && popoverOpen && !docked}
       onOpenChange={(open, details) => {
         // Escape during a block drag cancels the drag, which listens on the document.
         if (
@@ -170,6 +176,19 @@ export function ThreadDetailsCard({
         useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", open);
       }}
     >
+      {docked && popoverOpen
+        ? createPortal(
+            <div
+              {...detailsArea}
+              data-workspace-focus-key={`details:${threadRef.environmentId}:${threadRef.threadId}`}
+              data-density={density}
+              data-thread-details-panel="docked"
+            >
+              {card}
+            </div>,
+            docked,
+          )
+        : null}
       {placement && inlineOpen ? (
         <aside
           {...detailsArea}
@@ -195,7 +214,7 @@ export function ThreadDetailsCard({
           mounted, because its exit animation never finishes. Staying in the tree
           lets it close cleanly when the card switches inline. */}
       <PopoverPopup
-        {...(mode === "popover" ? detailsArea : {})}
+        {...(mode === "popover" && !docked ? detailsArea : {})}
         role="dialog"
         data-workspace-focus-key={`details:${threadRef.environmentId}:${threadRef.threadId}`}
         initialFocus={() => {
@@ -212,7 +231,7 @@ export function ThreadDetailsCard({
         variant="panel"
         padding="none"
       >
-        {mode === "popover" ? (
+        {mode === "popover" && !docked ? (
           <div data-density={density} data-thread-details-panel="popover">
             {card}
           </div>

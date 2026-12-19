@@ -1,4 +1,3 @@
-import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -25,7 +24,6 @@ export function useWorkspaceWidth() {
 }
 
 export function ShelfDockHost({ children }: { children?: React.ReactNode }) {
-  const tall = useMediaQuery("(min-height: 1000px)");
   const gt = useGT();
   const [, resize] = useWorkspaceWidth();
   const canvas = useChatCanvas();
@@ -44,7 +42,7 @@ export function ShelfDockHost({ children }: { children?: React.ReactNode }) {
         top: gutter.y,
       }}
     >
-      {tall ? children : null}
+      {children}
       <div
         role="separator"
         tabIndex={0}

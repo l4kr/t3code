@@ -4,13 +4,18 @@ l4code integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps, 
 
 ## Release several fixes together
 
-On an eligible repository, open **Stage** and inspect the files. **Stage for release** saves the selected work at that revision. You can move on to another result immediately. The Git index, main branch and deployment stay untouched.
+1. Start a new thread for each feature or fix.
+2. When one is ready, choose **Stage**. It saves that thread's work at its current revision, settles the thread and moves you to the next one. If the thread shares the project's checkout with others, pick its files first. Nothing is pushed yet.
+3. Open **Staged** to see everything waiting in that project. Select a change to see its files, and a file to see its diff.
+4. Choose **Merge**. One agent combines the staged changes, resolves conflicts, checks the result and lands it on the main branch without releasing a version. Merged work stays listed until it is released.
+5. Choose **Ship** to release.
 
-Open **Release queue** to review the saved revisions. Choose **Replace staged change** to include later edits or **Unstage** to remove a fix from the queue. Check dependencies and the order of any additional repositories before starting integration.
+If you change a staged thread later, choose **Stage again**. In **Staged** you can also clear a change's checkbox to leave it for later, **Unstage** it, or add another repository. It holds these choices:
 
 - **Preview** asks an agent to integrate and check the selection on an isolated target. Choose where to try it. Preview keeps the fixes queued.
 - **Ship preview** uses the verified candidate when its inputs still match. Refresh the preview if the base or selection changed.
-- **Ship** starts integration, review and delivery under the repository's release rules. A repository that deploys on a push to main can go live at that step.
+- **Merge** lands the selected changes on the main branch and stops there.
+- **Ship** merges what is selected and releases it under the repository's release rules. With nothing staged, it releases what is already merged. A repository that deploys on a push to main can go live at that step.
 
 Changes staged while integration is running wait for a later batch. If a delivery is interrupted, check the recorded result for each repository before retrying. A commit reaching main alone does not establish which version is running.
 

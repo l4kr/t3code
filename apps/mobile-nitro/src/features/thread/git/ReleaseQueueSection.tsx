@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { initialReleaseDraft, releaseRows } from "@t3tools/client-runtime/release-batch";
+import {
+  initialReleaseDraft,
+  releaseRows,
+  unreleasedWork,
+} from "@t3tools/client-runtime/release-batch";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { MessageId, ThreadId, type VcsReleaseQueue } from "@t3tools/contracts";
@@ -37,8 +41,10 @@ export function ReleaseQueueSection(props: Props) {
       input: { cwd: props.cwd },
     }),
   );
-  const queue = AsyncResult.getOrElse(status, () => null)?.releaseQueue;
-  return queue ? <QueueRows {...props} queue={queue} /> : null;
+  const releases = AsyncResult.getOrElse(status, () => null);
+  return releases?.releaseQueue ? (
+    <QueueRows {...props} queue={releases.releaseQueue} unreleased={unreleasedWork(releases)} />
+  ) : null;
 }
 function QueueRows({
   thread,
@@ -49,7 +55,8 @@ function QueueRows({
   queue,
   canLaunch,
   fallback,
-}: Props & { queue: VcsReleaseQueue }) {
+  unreleased,
+}: Props & { queue: VcsReleaseQueue; unreleased: ReturnType<typeof unreleasedWork> }) {
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const source = { environmentId: thread.environmentId, cwd, queue };
@@ -72,6 +79,7 @@ function QueueRows({
     status: AsyncResult.getOrElse(status, () => null),
     workspaceRoot,
     canLaunch,
+    unreleased,
     coordinator,
     projects,
     draft,
@@ -110,6 +118,7 @@ function QueueRows({
       remove: m(msg("Remove")),
       attach: m(msg("Add repository")),
       preview: m(msg("Preview")),
+      merge: m(msg("Merge")),
       ship: m(msg("Ship")),
       lock: m(msg("Release lock")),
       active: m(msg("Release in progress")),

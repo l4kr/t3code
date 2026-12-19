@@ -7,7 +7,9 @@ import type {
   ServerProviderSkill,
   ThreadId,
 } from "@t3tools/contracts";
-import { openReleaseQueue } from "../../releaseQueueShortcut";
+import { useAtomValue } from "@effect/atom-react";
+import { useShelfDockStore } from "../../shelfDockStore";
+import { vcsEnvironment } from "../../state/vcs";
 import { ThreadDetailsSkills } from "./ThreadDetailsSkills";
 import { ThreadDetailsMerges } from "./ThreadDetailsMerges";
 
@@ -46,7 +48,6 @@ import {
   type ThreadDetailsBlockId,
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
-import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useProject } from "../../state/entities";
@@ -122,6 +123,15 @@ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId
   }).pipe(Atom.withLabel(`web-scratch-workspace-root:${environmentId}`)),
 );
 
+function isReleaseSkill(skill: ServerProviderSkill) {
+  return (
+    (skill.name === "merge" || skill.name === "ship") &&
+    /(?:^|\/)(?:lstack|\.agents)\/skills\/(?:merge|ship)\/SKILL\.md$/i.test(
+      skill.path.replaceAll("\\", "/"),
+    )
+  );
+}
+
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
@@ -154,6 +164,17 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     scratchWorkspaceRoot !== undefined &&
     project !== null &&
     !isScratchProject(project, scratchWorkspaceRoot);
+  const docked = useShelfDockStore((state) => state.details !== null);
+  const canRelease = useAtomValue(vcsEnvironment.releaseQueue.permissionAtom(props.environmentId));
+  const releases = useEnvironmentQuery(
+    offersGit && folderIsRepo && props.gitCwd
+      ? vcsEnvironment.projectReleases({
+          environmentId: props.environmentId,
+          input: { cwd: props.gitCwd },
+        })
+      : null,
+  );
+  const queuesReleases = canRelease && releases.data?.releaseQueue !== undefined;
   const branchToolbarProps = {
     showGitControls: folderIsRepo,
     environmentId: props.environmentId,
@@ -216,7 +237,12 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           workspace: density === "full" && visible.workspace,
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
-          merges: offersGit && folderIsRepo && density !== "essential" && visible.merges,
+          merges:
+            offersGit &&
+            folderIsRepo &&
+            density !== "essential" &&
+            visible.merges &&
+            !(docked && queuesReleases),
           branch: offersGit && folderIsRepo && visible.branch,
           // Without a branch selector, linked pull requests and issues still need somewhere to show.
           pullRequests: !(offersGit && folderIsRepo) && visible.branch,
@@ -406,19 +432,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               <ThreadDetailsSkills
                 environmentId={props.environmentId}
                 threadId={props.threadId}
-                skills={props.providerSkills}
+                skills={
+                  queuesReleases
+                    ? props.providerSkills.filter((skill) => !isReleaseSkill(skill))
+                    : props.providerSkills
+                }
                 rescannedAt={props.providerSkillsRescannedAt}
-                onUseSkill={(skill, background) => {
-                  const launch =
-                    props.gitCwd &&
-                    props.isServerThread &&
-                    ["merge", "merge-and-test", "ship"].includes(skill.name) &&
-                    /(?:^|\/)(?:lstack|\.agents)\/skills\/(?:merge|merge-and-test|ship)\/SKILL\.md$/i.test(
-                      skill.path.replaceAll("\\", "/"),
-                    );
-                  if (launch && openReleaseQueue(activeThreadRef)) return;
-                  props.onUseSkill?.(skill, background);
-                }}
+                onUseSkill={props.onUseSkill}
               />
             ) : null,
         };

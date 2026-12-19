@@ -4,6 +4,7 @@ import {
   ProjectId,
   ThreadId,
   EnvironmentId,
+  type ReviewDiffPreviewInput,
   type VcsProjectReleaseStatusResult,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -46,6 +47,7 @@ vi.mock(import("~/state/use-atom-command"), () => ({
   useAtomCommand: (() => state.fetch) as never,
 }));
 
+import { reviewEnvironment } from "../../state/review";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { environmentThreadShells } from "../../state/threads";
 import { environmentProjects } from "../../state/projects";
@@ -532,6 +534,20 @@ it("opens the active thread from workspace context and selects only its attached
   const fix = { threadId, revision, title: "Clock", base: revision, head: revision, count: 1 };
   const queue = { current: null, history: [], staged: [fix] };
   releases({ releaseQueue: queue });
+  const shell = Atom.make({
+    id: threadId,
+    projectId: project.id,
+    worktreePath,
+    environmentId,
+    title: "Clock",
+    source: { activeRunId: null, latestRunId: null },
+  });
+  const shells = vi
+    .spyOn(environmentThreadShells, "threadShellAtom")
+    .mockReturnValue(shell as never);
+  onTestFinished(() => {
+    shells.mockRestore();
+  });
   const seed = { skipInitialRun: true };
   const registry = AtomRegistry.make({
     defaultIdleTTL: 60000,
@@ -544,18 +560,6 @@ it("opens the active thread from workspace context and selects only its attached
           authenticated: true,
           permissions: [AuthSourceControlWriteScope, AuthFilesystemReadScope],
         }),
-        seed,
-      ],
-      [
-        environmentThreadShells.threadShellAtom({ environmentId, threadId }),
-        {
-          id: threadId,
-          projectId: project.id,
-          worktreePath,
-          environmentId,
-          title: "Clock",
-          source: { activeRunId: null, latestRunId: null },
-        },
         seed,
       ],
       [
@@ -599,14 +603,21 @@ it("opens the active thread from workspace context and selects only its attached
         branch="clock"
         status={null}
         context={null}
+        ownsCheckout
+        working={false}
+        settled={false}
+        detailsOpen={false}
         onDetails={vi.fn()}
         onDiff={vi.fn()}
+        onSettle={vi.fn()}
       />
     </RegistryContext.Provider>,
   );
-  await screen.getByRole("button", { name: "Release queue" }).click();
+  await screen.getByRole("button", { name: /^Staged/ }).click();
   const dialog = page.getByRole("dialog");
-  await expect.element(dialog.getByRole("button", { name: "Inspect files" })).toBeVisible();
+  await expect
+    .element(dialog.getByRole("button", { name: "Inspect files" }))
+    .not.toBeInTheDocument();
   expect(state.fetch).not.toHaveBeenCalled();
   await dialog.getByRole("button", { name: "Only this feature" }).click();
   await expect.element(dialog.getByRole("checkbox", { name: "API endpoint" })).toBeChecked();
@@ -618,4 +629,115 @@ it("opens the active thread from workspace context and selects only its attached
     .element(dialog.getByRole("checkbox", { name: "API endpoint" }))
     .not.toBeInTheDocument();
   await expect.element(dialog.getByRole("checkbox", { name: "Clock" })).toBeChecked();
+});
+
+it("stages a thread in one click, then reads the stack's changes and ships from it", async ({
+  onTestFinished,
+}) => {
+  const threadId = ThreadId.make("clock");
+  const revision = "1".repeat(40);
+  const inspection = { files: ["a.ts", "b.ts"], tree: revision, base: revision, head: revision };
+  const empty = { staged: [], current: null, history: [] };
+  const fix = { threadId, title: "Clock", base: revision, head: revision, revision, count: 2 };
+  releases({ releaseQueue: empty });
+  state.fetch
+    .mockResolvedValueOnce(AsyncResult.success({ inspection, queue: empty }))
+    .mockResolvedValueOnce(
+      AsyncResult.success({ inspection: null, queue: { ...empty, staged: [fix] } }),
+    );
+  const onSettle = vi.fn();
+  const card = (
+    <WorkspaceContext
+      project={{
+        environmentId,
+        id: ProjectId.make("app"),
+        title: "Client",
+        workspaceRoot: "/repo",
+        scripts: [],
+        defaultModelSelection: null,
+        createdAt: hoursAgo(5),
+        updatedAt: hoursAgo(1),
+      }}
+      threadId={threadId}
+      title="Clock"
+      machine="Home"
+      cwd="/work/client"
+      branch="clock"
+      status={null}
+      context={null}
+      ownsCheckout
+      working={false}
+      settled={false}
+      detailsOpen={false}
+      onDetails={vi.fn()}
+      onDiff={vi.fn()}
+      onSettle={onSettle}
+    />
+  );
+  {
+    await using screen = await render(card);
+    await screen.getByRole("button", { name: "Stage", exact: true }).click();
+    await expect.poll(() => onSettle.mock.calls.length).toBe(1);
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(state.fetch.mock.calls[1]?.[0].input.action).toMatchObject({
+      kind: "stage",
+      threadId,
+      title: "Clock",
+      files: ["a.ts", "b.ts"],
+      expected: null,
+    });
+  }
+  releases({
+    releaseQueue: { ...empty, staged: [fix] },
+    unshippedCount: 2,
+    commits: twoMerges,
+  });
+  const stat = { previousPath: null, additions: 1, deletions: 0, changeType: "new" as const };
+  const preview = Atom.family((path: string | undefined) =>
+    Atom.make(
+      AsyncResult.success({
+        sources: [
+          {
+            kind: "commit",
+            files: [
+              { ...stat, path: "a.ts" },
+              { ...stat, path: "b.ts" },
+            ],
+            diff: path
+              ? `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+export const from = "${path}";\n`
+              : "",
+          },
+        ],
+      }),
+    ),
+  );
+  const previews = vi
+    .spyOn(reviewEnvironment, "diffPreview")
+    .mockImplementation((({ input }: { input: ReviewDiffPreviewInput }) =>
+      preview(input.file?.path)) as never);
+  onTestFinished(() => previews.mockRestore());
+  await using screen = await render(card);
+  await expect
+    .element(screen.getByRole("button", { name: "Stage again", exact: true }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /^(Ship|Merge)/ }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Staged 1", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Staged" });
+  await expect.element(dialog.getByRole("button", { name: /^Ship/ })).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: "Merge 1", exact: true })).toBeVisible();
+  await expect.element(dialog.getByText("feat(web): merge tracker")).toBeVisible();
+  const change = dialog.getByRole("button", { name: /^Clock/ });
+  await expect.element(change).toHaveAttribute("aria-expanded", "false");
+  await expect.element(change.getByText("+2", { exact: true })).toBeVisible();
+  await change.click();
+  await dialog.getByRole("button", { name: /b\.ts/ }).click();
+  await expect.element(dialog.getByText('"b.ts"')).toBeVisible();
+  expect(previews.mock.calls.at(-1)?.[0]).toMatchObject({
+    environmentId,
+    input: { cwd: "/work/client", commitSha: revision, file: { path: "b.ts" } },
+  });
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
 });

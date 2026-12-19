@@ -2161,24 +2161,46 @@ describe("sidebar thread card layout", () => {
         page.getByRole("region", { name: "Ready" }).getByText(finished.title, { exact: true }),
       )
       .toBeVisible();
-    const expectSettledUnderItsButton = async () => {
-      const box = (locator: { element: () => Element }) =>
-        locator.element().getBoundingClientRect();
-      const button = page.getByRole("button", { name: /^Settled/ });
-      const row = page.getByRole("list", { name: "Settled" }).getByText(settled.title);
-      await expect.element(row).toBeVisible();
-      expect(box(button).top).toBeGreaterThanOrEqual(
-        box(page.getByRole("button", { name: /Running.*15/ })).bottom,
-      );
-      expect(box(row).top).toBeGreaterThanOrEqual(box(button).bottom);
-    };
-    await userEvent.click(dock().getByRole("button", { name: /^Settled/ }));
-    await expectSettledUnderItsButton();
+    const search = page.getByRole("combobox", { name: "Search threads" });
+    const settledWindow = page.getByRole("dialog", { name: "Settled" });
+    await userEvent.fill(search, finished.title);
+    await expect
+      .element(page.getByRole("listbox").getByText(finished.title, { exact: true }))
+      .toBeVisible();
+    await userEvent.fill(search, "Build 3");
+    await expect.element(page.getByText("No threads found")).toBeVisible();
+    await userEvent.fill(search, settled.title);
+    await expect.element(page.getByText("No threads found")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Settled", exact: true }));
+    const find = settledWindow.getByRole("searchbox");
+    await expect.element(find).toHaveValue(settled.title);
+    await expect.element(settledWindow.getByText(settled.title, { exact: true })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(settledWindow).not.toBeInTheDocument();
+    await userEvent.clear(search);
+    const openSettled = dock().getByRole("button", { name: /^Settled/ });
+    await expect.element(openSettled).not.toHaveAttribute("aria-expanded");
+    await userEvent.click(openSettled);
+    await expect.element(find).toHaveValue("");
+    await userEvent.fill(find, "nothing like this");
+    await expect
+      .element(settledWindow.getByText(settled.title, { exact: true }))
+      .not.toBeInTheDocument();
+    await userEvent.clear(find);
+    navigate.mockClear();
+    await userEvent.click(settledWindow.getByText(settled.title, { exact: true }));
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ params: expect.objectContaining({ threadId: settled.id }) }),
+    );
+    await expect.element(settledWindow).not.toBeInTheDocument();
     useShelfDockStore.setState({ host: null, height: 0 });
     await expect.element(page.getByRole("region", { name: "Ready" })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Thread sections" }));
     await expect.element(page.getByRole("button", { name: /Running.*15/ })).toBeVisible();
-    await expectSettledUnderItsButton();
+    await userEvent.click(page.getByRole("button", { name: /^Settled/ }));
+    await expect.element(settledWindow).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(settledWindow).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("region", { name: "Ready" })).toBeVisible();
   });

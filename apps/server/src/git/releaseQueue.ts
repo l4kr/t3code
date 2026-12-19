@@ -313,6 +313,7 @@ export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
           threadId: action.threadId,
           ...(action.owner ? { owner: action.owner } : {}),
           mode: action.mode,
+          ...(action.mergeOnly ? { mergeOnly: true } : {}),
           targetRef,
           ...(action.part ? { part: action.part } : {}),
           ...(action.preview ? { preview: action.preview } : {}),
