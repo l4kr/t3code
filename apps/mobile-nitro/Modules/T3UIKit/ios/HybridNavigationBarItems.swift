@@ -628,7 +628,9 @@ final class NavigationBarItemsView: UIView, UISearchResultsUpdating, UISearchCon
     // prefixed "__menu__:<menuId>:". Unprefixed menuItems render a trailing ellipsis menu.
     // On iPhone Duo, UIKit's vertical rail never overflows and slides extra tools under the tabs,
     // so >1 trailing tools collapse into a single "More actions" menu (matching apps/mobile's AppBar).
-    let unprefixedMenuItems = menuItems.filter { !$0.id.hasPrefix("__menu__:") }
+    let unprefixedMenuItems = menuItems.filter {
+      !$0.id.hasPrefix("__menu__:") && !$0.id.hasPrefix(Self.sectionPrefix)
+    }
     let hasOverflowMenu = !unprefixedMenuItems.isEmpty
     let totalTrailingTools = actions.count + (hasOverflowMenu ? 1 : 0)
     let groupTrailing =
@@ -953,15 +955,68 @@ final class NavigationBarItemsView: UIView, UISearchResultsUpdating, UISearchCon
     return actions
   }
 
+  private static let submenuPrefix = "__submenu__:"
+  private static let sectionPrefix = "__section__:"
+
+  private func overflowSubmenuElements(for submenuKey: String) -> [UIMenuElement] {
+    let prefix = "\(submenuKey):"
+    return menuItems
+      .filter { $0.id.hasPrefix(prefix) }
+      .map { entry in
+        menuAction(for: entry, emittedId: entry.id)
+      }
+  }
+
   private func moreMenuElements() -> [UIMenuElement] {
     let unprefixed = menuItems.filter { !$0.id.hasPrefix("__menu__:") }
-    let actions: [UIMenuElement] = unprefixed.map { entry in
-      menuAction(for: entry, emittedId: entry.id)
+    var sections: [(title: String, elements: [UIMenuElement])] = []
+    var currentTitle = ""
+    var currentElements: [UIMenuElement] = []
+
+    func flushSection() {
+      guard !currentElements.isEmpty else { return }
+      sections.append((title: currentTitle, elements: currentElements))
+      currentTitle = ""
+      currentElements = []
     }
-    if let title = menuTitle, !title.isEmpty {
-      return [UIMenu(title: title, options: .displayInline, children: actions)]
+
+    for entry in unprefixed {
+      if entry.id.hasPrefix(Self.sectionPrefix) {
+        flushSection()
+        currentTitle = entry.title
+        continue
+      }
+      if entry.id.hasPrefix(Self.submenuPrefix) {
+        let rest = entry.id.dropFirst(Self.submenuPrefix.count)
+        if rest.contains(":") {
+          continue
+        }
+        let children = overflowSubmenuElements(for: entry.id)
+        if !children.isEmpty {
+          currentElements.append(
+            UIMenu(
+              title: entry.title,
+              subtitle: entry.subtitle,
+              image: entry.systemImage.isEmpty ? nil : UIImage(systemName: entry.systemImage),
+              children: children))
+        }
+        continue
+      }
+      currentElements.append(menuAction(for: entry, emittedId: entry.id))
     }
-    return actions
+    flushSection()
+
+    if sections.count > 1 {
+      return sections.map { section in
+        UIMenu(title: section.title, options: .displayInline, children: section.elements)
+      }
+    }
+    let only = sections.first?.elements ?? []
+    let title = sections.first?.title.isEmpty == false ? sections.first?.title : menuTitle
+    if let title, !title.isEmpty {
+      return [UIMenu(title: title, options: .displayInline, children: only)]
+    }
+    return only
   }
 
   /// Combines all trailing actions, inline menus, and overflow menu items into one "More actions"

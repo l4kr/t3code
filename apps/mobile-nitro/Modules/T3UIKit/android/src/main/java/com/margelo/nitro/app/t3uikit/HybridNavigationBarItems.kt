@@ -682,23 +682,13 @@ private constructor(
       }
     }
     closing.forEach(::addAction)
-    // A button menu's rows open from its own button, not the overflow.
     val overflow = menuItems.filter { !it.id.startsWith(BUTTON_MENU_PREFIX) }
-    if (overflow.isNotEmpty()) {
+    val overflowSections = buildOverflowSections(overflow)
+    if (overflowSections.isNotEmpty()) {
       tintedIcon(context, "ic_t3_more", iconTint)?.let { icon ->
         group.addIcon(icon, "More options") { segment ->
-          val items = overflow.map { entry ->
-            T3MenuItem(
-              id = entry.id,
-              title = entry.title,
-              subtitle = entry.subtitle,
-              systemImage = entry.systemImage,
-              destructive = entry.destructive,
-              disabled = entry.disabled,
-              checked = entry.on,
-            )
-          }
-          T3Menu.show(segment, listOf(T3MenuSection(title = menuTitle, items = items)), gravity = Gravity.END) { id ->
+          val title = if (overflowSections.size == 1 && overflowSections[0].title == null) menuTitle else null
+          T3Menu.show(segment, overflowSections, title = title, gravity = Gravity.END) { id ->
             onActionSelected?.callAndForget(id)
           }
         }
@@ -710,6 +700,69 @@ private constructor(
       item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
     }
     toolbar.setOnMenuItemClickListener(null)
+  }
+
+  private fun buildOverflowSections(overflow: List<NavigationMenuItem>): List<T3MenuSection> {
+    val sections = ArrayList<T3MenuSection>()
+    var currentTitle: String? = null
+    var currentItems = ArrayList<T3MenuItem>()
+
+    fun flushSection() {
+      if (currentItems.isEmpty()) return
+      sections += T3MenuSection(title = currentTitle?.takeIf { it.isNotEmpty() }, items = currentItems)
+      currentTitle = null
+      currentItems = ArrayList()
+    }
+
+    for (entry in overflow) {
+      if (entry.id.startsWith(SECTION_PREFIX)) {
+        flushSection()
+        currentTitle = entry.title
+        continue
+      }
+      if (entry.id.startsWith(SUBMENU_PREFIX)) {
+        val rest = entry.id.removePrefix(SUBMENU_PREFIX)
+        if (rest.contains(':')) continue
+        val childPrefix = "${entry.id}:"
+        val children = overflow
+          .filter { it.id.startsWith(childPrefix) }
+          .map { child ->
+            T3MenuItem(
+              id = child.id,
+              title = child.title,
+              subtitle = child.subtitle,
+              systemImage = child.systemImage,
+              destructive = child.destructive,
+              disabled = child.disabled,
+              checked = child.on,
+            )
+          }
+        if (children.isNotEmpty()) {
+          currentItems += T3MenuItem(
+            id = entry.id,
+            title = entry.title,
+            subtitle = entry.subtitle,
+            systemImage = entry.systemImage,
+            destructive = entry.destructive,
+            disabled = entry.disabled,
+            checked = entry.on,
+            children = listOf(T3MenuSection(items = children)),
+          )
+        }
+        continue
+      }
+      currentItems += T3MenuItem(
+        id = entry.id,
+        title = entry.title,
+        subtitle = entry.subtitle,
+        systemImage = entry.systemImage,
+        destructive = entry.destructive,
+        disabled = entry.disabled,
+        checked = entry.on,
+      )
+    }
+    flushSection()
+    return sections
   }
 
   private fun actionIconName(systemImage: String?): String? = when (systemImage) {
@@ -733,6 +786,7 @@ private constructor(
     "arrow.triangle.branch" -> "ic_t3_git_branch"
     "point.topleft.down.curvedto.point.bottomright.up" -> "ic_t3_git_merge"
     "exclamationmark.triangle" -> "ic_t3_warning"
+    "cpu" -> "ic_pierre_cpu"
     else -> null
   }
 
@@ -764,8 +818,9 @@ private constructor(
     private const val ID_GROUP = 1001
     // One open search per toolbar, which several screens' items can share.
     private val searchByToolbar = WeakHashMap<Toolbar, ToolbarSearch>()
-    // NavigationBar.tsx's id for a menu's own header button; its rows are `<that id>:<row id>`.
     private const val BUTTON_MENU_PREFIX = "__menu__:"
+    private const val SUBMENU_PREFIX = "__submenu__:"
+    private const val SECTION_PREFIX = "__section__:"
 
     override fun constructor(): HybridNavigationBarItems {
       val view = NitroViewGroup(AndroidHost.context)

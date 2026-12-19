@@ -31,7 +31,6 @@ import {
 } from "@t3tools/client-runtime/state/peerLinks";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { iosThreadMenuTitle } from "@t3tools/client-runtime/mobile-thread-title";
 import { resolveProjectDisplayTitle } from "@t3tools/client-runtime/state/project-grouping";
 import {
   executeAtomQuery,
@@ -97,7 +96,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import {
   ListDataSource,
@@ -147,10 +145,9 @@ import {
 import { environmentPresentations } from "../../state/environments.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 import { notifyClipboardWriteStart, subscribeClipboardWriteStart } from "../../platform/native.ts";
-import { useIOSChromePosture } from "../../ui/chromePosture.ts";
 import { appearanceTypographyAtom } from "../../ui/fonts.ts";
 import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
-import { NavigationBar } from "../../ui/NavigationBar.tsx";
+import { type HeaderAction, type MenuItem, NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import {
@@ -496,7 +493,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           preferredWidth,
         );
   const contentSides = useThreadContentInsets(railWidth);
-  const posture = useIOSChromePosture();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const routeParams = useRoute().params as DetailRoutes["Thread"];
   const inspectorPreview = props?.inspectorPreview;
@@ -1394,7 +1390,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     });
     return <WorkspaceChips groups={groups} />;
   };
-  const headerActions = [
+  const headerActions: ReadonlyArray<HeaderAction> = [
     ...(inspectorPreview?.onBackToAgents === undefined
       ? []
       : [
@@ -1402,6 +1398,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             id: "back-to-agents",
             title: m(msg("Agents")),
             systemImage: "chevron.left",
+            keepInBar: true,
           },
         ]),
     ...(inspectorPreview === undefined
@@ -1411,6 +1408,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             id: "maximize",
             title: m(msg("Expand")),
             systemImage: "arrow.up.left.and.arrow.down.right",
+            keepInBar: true,
           },
         ]),
     ...(hostPressure === null
@@ -1420,15 +1418,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             id: "host-pressure",
             title: hostPressure.title,
             systemImage: "exclamationmark.triangle",
-          },
-        ]),
-    ...(resourceTitle === null
-      ? []
-      : [
-          {
-            id: "resources",
-            title: resourceTitle,
-            systemImage: "cpu",
+            keepInBar: true,
           },
         ]),
     ...(devicePreviewCount > 0 && inspectorPreview === undefined
@@ -1455,25 +1445,27 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       : []),
     ...(cwd === null || inspectorPreview !== undefined
       ? []
-      : [
-          { id: "files", title: m(msg("Files")), systemImage: "folder" },
-          ...(Platform.OS === "android"
-            ? [
-                {
-                  id: "git",
-                  title: m(msg({ context: "screen title" })`Git`),
-                  systemImage: "arrow.triangle.branch",
-                },
-                {
-                  id: "terminal",
-                  title: m(msg({ context: "screen title" })`Terminal`),
-                  systemImage: "terminal",
-                },
-              ]
-            : []),
-        ]),
+      : [{ id: "files", title: m(msg("Files")), systemImage: "folder" }]),
     ...(canUseInspectorColumn && cwd === null
       ? [{ id: "inspector", title: m(msg("Toggle inspector")), systemImage: "sidebar.right" }]
+      : []),
+  ];
+
+  const overflowMenuItems: ReadonlyArray<MenuItem> = [
+    ...(inspectorPreview !== undefined ? activityMenuItems : threadMenuItems).map((item) => ({
+      ...item,
+      section: "thread",
+    })),
+    ...(resourceDemand !== null && resourceTitle !== null
+      ? [
+          {
+            id: "resources",
+            title: resourceTitle,
+            icon: "cpu",
+            section: "resources",
+            onPress: () => void showThreadResources(environmentId, threadId, resourceDemand),
+          },
+        ]
       : []),
   ];
 
@@ -1512,7 +1504,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       : null;
 
   const title = shell?.title ?? params.title;
-  // A running git action shows here, like apps/mobile's progress toast.
   const subtitle =
     gitMenu.busy ??
     (syncingMessages
@@ -1520,15 +1511,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       : environmentLabel !== undefined
         ? `${projectTitle} · ${environmentLabel}`
         : projectTitle);
-  const header =
-    titleMenu && Platform.OS === "ios" && !posture.startsWith("duo")
-      ? iosThreadMenuTitle(
-          title,
-          subtitle,
-          contentSides.contentWidth,
-          headerActions.length + 1 + Number(terminalMenuItems.length > 0),
-        )
-      : { title, subtitle };
 
   const sideChatsShown = accessory === "side-chats" ? sideChats : pendingSideChats;
   const openThreadReview = useCallback(
@@ -1646,20 +1628,25 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       <KeyboardInset anchorsToEnd layout={{ flex: 1 }} style={{ background: theme.screen }}>
         <NavigationBar
           minimization="automatic"
+          androidMenuButtons
           title={{
-            text: header.title,
-            subtitle: header.subtitle,
+            text: title,
+            subtitle,
             ...(titleMenu ? { menu: titleMenu } : {}),
           }}
+          {...(overflowMenuItems.length === 0
+            ? {}
+            : { menu: { title: m(msg("More actions")), items: overflowMenuItems } })}
           {...(inspectorPreview !== undefined
-            ? { menu: { title: m(msg("More actions")), items: activityMenuItems } }
+            ? {}
             : {
                 menus: [
                   {
                     id: "git",
-                    title: gitMenu.title,
+                    title: m(msg({ context: "screen title" })`Git`),
                     icon: "point.topleft.down.curvedto.point.bottomright.up",
-                    items: [...gitMenu.items, ...threadMenuItems],
+                    ...(gitMenu.summary === undefined ? {} : { subtitle: gitMenu.summary }),
+                    items: gitMenu.items,
                   },
                   ...(terminalMenuItems.length === 0
                     ? []
@@ -1685,18 +1672,10 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                       inspectorPreview?.onMaximize();
                     } else if (id === "host-pressure" && hostPressure !== null) {
                       showThreadHostPressureNote(hostPressure);
-                    } else if (id === "resources" && resourceDemand !== null) {
-                      void showThreadResources(environmentId, threadId, resourceDemand);
                     } else if (id === "devices") {
                       openDevicePreview();
                     } else if (id === "browser") {
                       openBrowserPreview();
-                    } else if (id === "git") {
-                      if (canUseInspector) toggleInspectorMode("git");
-                      else navigation.push("GitOverview", { environmentId, threadId });
-                    } else if (id === "terminal") {
-                      if (canUseInspectorColumn) toggleInspectorMode("terminal");
-                      else navigation.push("ThreadTerminal", { environmentId, threadId });
                     } else if (id === "inspector") {
                       toggleInspectorMode(activeInspectorMode);
                     } else if (id === "files") {
@@ -1943,11 +1922,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   useImperativeHandle(
     revealBriefSourceRef,
     () => (source) => {
-      if (
-        source.type === "assistant-message" &&
-        source.runId &&
-        !expandedRuns.has(source.runId)
-      ) {
+      if (source.type === "assistant-message" && source.runId && !expandedRuns.has(source.runId)) {
         let shown = false;
         for (let i = 0; i < rows.itemCount; i += 1) {
           if (rows.getItem(i).key === source.messageId) {

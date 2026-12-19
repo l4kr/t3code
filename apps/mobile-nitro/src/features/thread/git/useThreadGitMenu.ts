@@ -173,7 +173,7 @@ export function useThreadGitMenu(input: {
   readonly onOpenReview?: () => void;
   readonly onOpenGitOverview?: () => void;
 }): {
-  readonly title: string;
+  readonly summary: string | undefined;
   readonly items: ReadonlyArray<MenuItem>;
   readonly busy: string | null;
   readonly linkedPullRequests: {
@@ -412,8 +412,13 @@ export function useThreadGitMenu(input: {
           : navigation.push("GitOverview", threadRef),
     },
   ];
+  const summary = repositoriesOnly
+    ? shell?.branch == null
+      ? undefined
+      : compactBranchLabel(shell.branch)
+    : compactStatus(status, m);
   return {
-    title: m(msg("Git controls")),
+    summary,
     items,
     busy: git.operationLabel,
     linkedPullRequests: {
