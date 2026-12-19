@@ -481,12 +481,12 @@ const migrationEntries = [
     "ProviderThreadNativeIdIndex",
     () => import("./Migrations/164_ProviderThreadNativeIdIndex.ts"),
   ],
-  [165, "ThreadRepositories", () => import("./Migrations/148_ThreadRepositories.ts")],
+  [165, "ThreadRepositories", () => import("./Migrations/165_ThreadRepositories.ts")],
   [
     166,
     "DeferredSchedule",
     () =>
-      import("./Migrations/149_DeferredSchedule.ts").then((mod) => ({
+      import("./Migrations/166_DeferredSchedule.ts").then((mod) => ({
         default: Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const columns = yield* sql<{ readonly name: string }>`

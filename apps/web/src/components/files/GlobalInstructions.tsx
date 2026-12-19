@@ -127,6 +127,8 @@ function Publication({
     else if (result.value.status === "published") {
       setPublished(result.value);
       setDraft(null);
+    } else if (result.value.status === "source-changed") {
+      setError(gt`Source changed. Your draft is preserved.`);
     }
     source.refresh();
     guard.current = false;

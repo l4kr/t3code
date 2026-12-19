@@ -83,6 +83,15 @@ export const publishFile = Effect.fn("PublishFile.publish")(function* (
   const checkoutUpdated = yield* Effect.gen(function* () {
     if (!onBranch || (yield* git.readCurrentBranch(cwd)) !== branch) return false;
     if ((yield* run(["rev-parse", "HEAD"])) !== base || !(yield* sourceUnchanged)) return false;
+    const indexClean = yield* git
+      .execute({
+        cwd,
+        operation,
+        args: ["diff", "--cached", "--quiet", "--", path],
+        allowNonZeroExit: true,
+      })
+      .pipe(Effect.map((result) => result.exitCode === 0));
+    if (!indexClean) return false;
     yield* run(["--literal-pathspecs", "checkout", "--quiet", commit, "--", path]);
     return yield* fastForward(commit);
   }).pipe(Effect.orElseSucceed(() => false));

@@ -72,7 +72,11 @@ export function SettledDialog({
           <div ref={attachSidebarTree} className="mt-3 h-[min(50vh,28rem)] overflow-y-auto">
             {searching && results.length === 0 ? (
               <p role="status" className="py-6 text-center text-xs text-muted-foreground">
-                {search.isPending ? gt`Searching thread messages…` : gt`No threads found`}
+                {search.isPending
+                  ? gt`Searching thread messages…`
+                  : search.failed
+                    ? gt`Couldn't search thread messages`
+                    : gt`No threads found`}
               </p>
             ) : (
               <ul aria-label={title} className="flex flex-col gap-px">

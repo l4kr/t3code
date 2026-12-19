@@ -100,6 +100,8 @@ export function instructionEditor(options: {
         if (result._tag === "Failure") update({ error: squashAtomCommandFailure(result) });
         else if (result.value.status === "published")
           update({ draft: null, published: result.value });
+        else if (result.value.status === "source-changed")
+          update({ error: new Error("Source changed. Your draft is preserved.") });
       } catch (error) {
         update({ error });
       } finally {
