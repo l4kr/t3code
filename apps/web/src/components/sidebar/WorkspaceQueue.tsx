@@ -391,6 +391,11 @@ function RunRow({
       : 0;
   const detail = live.runtime?.lastError || milestone || workspaceDetail(live).text;
   const key = workKey(thread);
+  const statusColor = live.runtime?.lastError
+    ? "bg-destructive"
+    : live.blockedOnThreadWait
+      ? "bg-warning"
+      : "bg-info";
   const context = [project(thread), thread.group?.name, machine, live.modelSelection.model]
     .filter(Boolean)
     .join(" · ");
@@ -419,19 +424,21 @@ function RunRow({
           className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 px-1 py-1 text-start [@media(min-height:1050px)]:py-1.5 [@media(min-height:1210px)]:py-2"
           onClick={() => open(thread)}
         >
-          <span className="relative mt-0.5">
-            <WorkspaceIdentity info={projectInfo(thread)} />
-            <span
-              className={cn(
-                "absolute -end-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-sidebar",
-                live.runtime?.lastError
-                  ? "bg-destructive"
-                  : live.blockedOnThreadWait
-                    ? "bg-warning"
-                    : "bg-info",
-              )}
-            />
-          </span>
+          {grouped ? (
+            <span className="flex h-4 w-5 shrink-0 items-center justify-center [@media(min-height:1050px)]:h-5">
+              <span className={cn("size-2 rounded-full", statusColor)} />
+            </span>
+          ) : (
+            <span className="relative mt-0.5">
+              <WorkspaceIdentity info={projectInfo(thread)} />
+              <span
+                className={cn(
+                  "absolute -end-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-sidebar",
+                  statusColor,
+                )}
+              />
+            </span>
+          )}
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2 text-sm leading-4 [@media(min-height:1050px)]:leading-5">
               {thread.pinnedAt ? (

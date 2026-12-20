@@ -2098,6 +2098,8 @@ describe("sidebar thread card layout", () => {
     await userEvent.click(grouping);
     await expect.element(grouping).toHaveAttribute("aria-pressed", "true");
     expect(host.querySelectorAll("[data-workspace-run]")).toHaveLength(15);
+    expect(host.querySelectorAll("[data-workspace-run] [data-workspace-identity]")).toHaveLength(0);
+    expect(host.querySelectorAll("[data-workspace-identity]")).toHaveLength(1);
     await userEvent.click(grouping);
     const idleTop = () =>
       page.getByText("Idle", { exact: true }).element().getBoundingClientRect().top -
