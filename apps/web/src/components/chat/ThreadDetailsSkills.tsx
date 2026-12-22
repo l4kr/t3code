@@ -8,7 +8,12 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
-import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import {
+  SortableContext,
+  rectSortingStrategy,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { EnvironmentId, ServerProviderSkill, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
@@ -138,6 +143,7 @@ function SortableSkillRow({
   background,
   rescannedAt,
   sortable,
+  docked,
   onUse,
   onContextMenu,
 }: {
@@ -148,6 +154,7 @@ function SortableSkillRow({
   background: boolean;
   rescannedAt: string | undefined;
   sortable: boolean;
+  docked: boolean;
   onUse: () => void;
   onContextMenu: (event: ReactMouseEvent<HTMLButtonElement>) => void;
 }) {
@@ -160,13 +167,16 @@ function SortableSkillRow({
       ref={setNodeRef}
       data-dragging={isDragging || undefined}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn("flex flex-col", isDragging && "relative z-10 rounded-lg bg-popover shadow-md")}
+      className={cn(
+        docked ? "inline-flex max-w-full" : "flex flex-col",
+        isDragging && "relative z-10 rounded-lg bg-popover shadow-md",
+      )}
       {...listeners}
     >
       <ThreadDetailsControl
         size="sm"
         variant="ghost"
-        part="row"
+        part={docked ? "chip" : "row"}
         className={isDragging ? "cursor-grabbing active:scale-100" : undefined}
         title={skill.shortDescription ?? skill.description}
         onClick={onUse}
@@ -193,12 +203,14 @@ export function ThreadDetailsSkills({
   threadId,
   skills,
   rescannedAt,
+  docked = false,
   onUseSkill,
 }: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   skills: ReadonlyArray<ServerProviderSkill>;
   rescannedAt?: string | undefined;
+  docked?: boolean;
   onUseSkill: (skill: ServerProviderSkill, background: boolean) => void;
 }) {
   const gt = useGT();
@@ -241,21 +253,26 @@ export function ThreadDetailsSkills({
       title={gt`Skills`}
       showHeading={false}
     >
-      <div className="flex flex-col">
+      <div className={docked ? "flex flex-wrap items-center gap-1 px-1" : "flex flex-col"}>
         {shown.length > 0 ? (
           <DndContext
             sensors={sensors}
             collisionDetection={closestCenter}
-            modifiers={[restrictToVerticalAxis, restrictToParentElement]}
+            modifiers={
+              docked ? [restrictToParentElement] : [restrictToVerticalAxis, restrictToParentElement]
+            }
             onDragEnd={handleDragEnd}
             onDragCancel={() => {
               suppressNextClickRef.current = true;
             }}
           >
-            <SortableContext items={shownIds} strategy={verticalListSortingStrategy}>
+            <SortableContext
+              items={shownIds}
+              strategy={docked ? rectSortingStrategy : verticalListSortingStrategy}
+            >
               <div
                 data-thread-details-skills-list
-                className="flex flex-col"
+                className={docked ? "contents" : "flex flex-col"}
                 onPointerDownCapture={() => {
                   suppressNextClickRef.current = false;
                 }}
@@ -275,6 +292,7 @@ export function ThreadDetailsSkills({
                     background={background}
                     rescannedAt={rescannedAt}
                     sortable={shown.length > 1}
+                    docked={docked}
                     onUse={() => {
                       if (suppressNextClickRef.current) {
                         suppressNextClickRef.current = false;
@@ -300,12 +318,23 @@ export function ThreadDetailsSkills({
         ) : null}
         <Menu onOpenChange={(open) => !open && setQuery("")}>
           <MenuTrigger
-            render={<ThreadDetailsControl size="sm" variant="ghost" part="row" tone="muted" />}
+            render={
+              <ThreadDetailsControl
+                size="sm"
+                variant="ghost"
+                part={docked ? (shown.length > 0 ? "chipIcon" : "chip") : "row"}
+                tone="muted"
+                aria-label={gt`Pick skills`}
+                title={gt`Pick skills`}
+              />
+            }
           >
             <PlusIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-            <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-              {gt`Pick skills`}
-            </span>
+            {docked && shown.length > 0 ? null : (
+              <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+                {gt`Pick skills`}
+              </span>
+            )}
           </MenuTrigger>
           <MenuPopup align="start" className="w-72">
             <MenuSearchInput

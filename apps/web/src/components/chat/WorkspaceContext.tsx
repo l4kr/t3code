@@ -75,16 +75,16 @@ export function WorkspaceContext({
   return (
     <div
       data-workspace-context=""
-      className="order-2 flex max-h-[min(42%,30rem)] min-h-0 min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border border-border/60 bg-sidebar p-1"
+      className="order-2 flex max-h-[min(68%,44rem)] min-h-0 min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border border-border/60 bg-sidebar p-1"
     >
       <button
         type="button"
         aria-label={gt`Thread details`}
         aria-expanded={detailsOpen}
         onClick={onDetails}
-        className="flex w-full shrink-0 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-start hover:bg-sidebar-row-hover focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex h-7 w-full shrink-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-start hover:bg-sidebar-row-hover focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <ProjectFavicon project={project} className="size-5 shrink-0" />
+        <ProjectFavicon project={project} className="size-4 shrink-0" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{project.title}</span>
         {showHeaderMachine ? (
           <span className="flex min-w-0 max-w-[48%] items-center gap-1.5 text-xs text-secondary-label">
@@ -120,7 +120,7 @@ export function WorkspaceContext({
       ) : null}
       {summary && context ? <ThreadDetailsContext usage={context} /> : null}
       {queue || onSettle ? (
-        <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-1.5 p-1.5">
+        <div className="flex shrink-0 items-center gap-1 border-t border-border/50 px-1 pt-1.5 pb-0.5">
           {queue && cwd && threadId ? (
             <ReleaseQueueButton
               {...target}
@@ -134,17 +134,19 @@ export function WorkspaceContext({
               }}
             />
           ) : null}
+          {queue && cwd ? <ReleaseQueueButton {...target} cwd={cwd} card="staged" /> : null}
           {onSettle ? (
-            <Button variant="outline" disabled={working} onClick={onSettle}>
+            <Button
+              size="compact"
+              variant="outline"
+              className="min-w-0 flex-1"
+              disabled={working}
+              onClick={onSettle}
+            >
               {settled ? <Undo2Icon /> : <CheckIcon />}
-              {settled ? gt`Un-settle` : gt`Settle`}
+              <span className="truncate">{settled ? gt`Un-settle` : gt`Settle`}</span>
             </Button>
           ) : null}
-        </div>
-      ) : null}
-      {queue && cwd ? (
-        <div className="shrink-0 px-1.5 pb-1.5">
-          <ReleaseQueueButton {...target} cwd={cwd} card="staged" />
         </div>
       ) : null}
     </div>

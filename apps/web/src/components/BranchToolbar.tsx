@@ -137,6 +137,7 @@ export interface BranchToolbarHandle {
 interface BranchToolbarProps {
   layout?: "composer" | "panel";
   panelSection?: "all" | "machine" | "workspace" | "branch";
+  compactChip?: boolean;
   /** Marks the machine row's icon with local checkout or worktree, for when no workspace row shows. */
   badgeWorkspaceMode?: boolean;
   /** The machine row is hidden, so the workspace row shows even for a folder with no worktrees. */
@@ -208,6 +209,7 @@ function showWorkspaceContextMenu(event: ReactMouseEvent, workspacePath: string,
 
 interface RunContextSelectorProps {
   mode?: "toolbar" | "machine" | "workspace";
+  compactChip?: boolean;
   badgeWorkspaceMode?: boolean;
   workspaceRoot?: string;
   forceNewWorktree: boolean;
@@ -234,6 +236,7 @@ interface RunContextSelectorProps {
 
 const RunContextSelector = memo(function RunContextSelector({
   mode = "toolbar",
+  compactChip = false,
   badgeWorkspaceMode = false,
   workspaceRoot,
   forceNewWorktree: requestedForceNewWorktree,
@@ -371,6 +374,12 @@ const RunContextSelector = memo(function RunContextSelector({
           "inline-flex h-7 min-w-0 max-w-[48%] flex-initial items-center justify-start gap-1 rounded-md border border-transparent px-1.75 font-normal text-foreground/70 text-sm sm:h-6 sm:text-xs dark:text-muted-foreground",
           isPanel && "max-w-full",
           isPanel && THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
+          isPanel &&
+            compactChip &&
+            cn(
+              "gap-1.5 bg-foreground/[0.04] px-2 dark:bg-foreground/[0.06]",
+              mode === "machine" ? "w-auto" : "w-full",
+            ),
         )}
         onContextMenu={handleContextMenu}
         aria-label={panelLabel}
@@ -384,8 +393,22 @@ const RunContextSelector = memo(function RunContextSelector({
   return (
     <Menu open={menuOpen} onOpenChange={setMenuOpen}>
       <MenuTrigger
-        render={isPanel ? <ThreadDetailsControl part="select" /> : <ComposerControl size="xs" />}
-        className={isPanel ? undefined : "min-w-0 max-w-[48%] flex-initial justify-start"}
+        render={
+          isPanel ? (
+            <ThreadDetailsControl part={compactChip ? "chipSelect" : "select"} />
+          ) : (
+            <ComposerControl size="xs" />
+          )
+        }
+        className={
+          isPanel
+            ? compactChip
+              ? mode === "machine"
+                ? "w-auto max-w-full"
+                : "w-full"
+              : undefined
+            : "min-w-0 max-w-[48%] flex-initial justify-start"
+        }
         onContextMenu={handleContextMenu}
         onMouseDownCapture={
           isPanel
@@ -408,7 +431,9 @@ const RunContextSelector = memo(function RunContextSelector({
         side={isPanel ? "bottom" : "top"}
         className={
           isPanel
-            ? "w-(--anchor-width)"
+            ? compactChip
+              ? "min-w-52"
+              : "w-(--anchor-width)"
             : previousWorktreeLabel
               ? "w-[min(21rem,calc(100vw-2rem))]"
               : undefined
@@ -732,6 +757,7 @@ function useLabelsOverflow(): readonly [
 export const BranchToolbar = memo(function BranchToolbar({
   layout = "composer",
   panelSection = "all",
+  compactChip = false,
   badgeWorkspaceMode = false,
   machineRowHidden = false,
   forceNewWorktree = false,
@@ -878,15 +904,24 @@ export const BranchToolbar = memo(function BranchToolbar({
     // Thread details hides a block only when it is `:empty`, so skip the wrapper too.
     if (!showMachineRow && !showWorkspaceRow && !showBranchRow) return null;
     return (
-      <div className="flex w-full flex-col" data-thread-panel-run-context>
+      <div
+        className={cn(
+          "flex flex-col",
+          compactChip && panelSection === "machine" ? "w-auto max-w-full" : "w-full",
+        )}
+        data-thread-panel-run-context
+      >
         {showMachineRow ? (
           <RunContextSelector
             {...runContextProps}
             mode="machine"
+            compactChip={compactChip}
             badgeWorkspaceMode={badgeWorkspaceMode && showGitControls}
           />
         ) : null}
-        {showWorkspaceRow ? <RunContextSelector {...runContextProps} mode="workspace" /> : null}
+        {showWorkspaceRow ? (
+          <RunContextSelector {...runContextProps} mode="workspace" compactChip={compactChip} />
+        ) : null}
         {showBranchRow ? (
           <BranchToolbarBranchSelector
             displayMode="panel"

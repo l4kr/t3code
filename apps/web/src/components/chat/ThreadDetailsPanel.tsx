@@ -270,6 +270,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <BranchToolbar
               {...runContextProps}
               panelSection="machine"
+              compactChip={docked}
               badgeWorkspaceMode={!show.workspace}
             />
           ) : null,
@@ -277,6 +278,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <BranchToolbar
               {...runContextProps}
               panelSection="workspace"
+              compactChip={docked}
               machineRowHidden={!show.environment}
             />
           ) : null,
@@ -291,6 +293,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               openInCwd={props.gitCwd}
               enableShortcut={props.openInShortcutEnabled}
               displayMode="panel"
+              compactLabel={docked}
             />
           ) : null,
           scripts:
@@ -395,6 +398,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 threadId={props.threadId}
                 showLineage={visible.lineage}
                 showSideChats={visible.sideChats}
+                docked={docked}
               />
             ) : null,
           tasks: visible.tasks ? (
@@ -433,6 +437,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               <ThreadDetailsSkills
                 environmentId={props.environmentId}
                 threadId={props.threadId}
+                docked={docked}
                 skills={
                   queuesReleases
                     ? props.providerSkills.filter((skill) => !isReleaseSkill(skill))
@@ -446,7 +451,12 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         return (
           <>
             <div className="group/details-items">
-              <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
+              <ThreadDetailsBlocks
+                order={order}
+                blocks={blocks}
+                density={density}
+                docked={docked}
+              />
 
               {/* Shown only when no section above has content, so an emptied card can be refilled. */}
               <div className="p-2 group-has-[[data-thread-details-block]:not(:empty)]/details-items:hidden">

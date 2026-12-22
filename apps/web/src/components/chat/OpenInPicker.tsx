@@ -79,6 +79,7 @@ export const OpenInPicker = memo(function OpenInPicker({
   openInCwdIsFile = false,
   presentation = "toolbar",
   compact = false,
+  compactLabel = false,
   enableShortcut = true,
   displayMode = "toolbar",
   fileManagerAction = "open",
@@ -90,6 +91,7 @@ export const OpenInPicker = memo(function OpenInPicker({
   openInCwdIsFile?: boolean;
   presentation?: "toolbar" | "menu";
   compact?: boolean;
+  compactLabel?: boolean;
   enableShortcut?: boolean;
   displayMode?: "toolbar" | "panel";
   fileManagerAction?: FileManagerAction;
@@ -160,6 +162,8 @@ export const OpenInPicker = memo(function OpenInPicker({
       ? gt`Open in ${{ editor: primaryOption.label }}`
       : gt`Open in editor`
     : gt({ context: "verb, opens the project in the preferred editor" })`Open`;
+  const visiblePrimaryLabel =
+    isPanel && compactLabel && primaryOption ? primaryOption.label : primaryLabel;
 
   const unavailableReason =
     remote.mode === "remote-unavailable"
@@ -261,7 +265,7 @@ export const OpenInPicker = memo(function OpenInPicker({
       data-toolbar-control=""
       size={isPanel ? "sm" : "xs"}
       variant={isPanel ? "ghost" : "outline"}
-      part="primary"
+      part={isPanel && compactLabel ? "chipPrimary" : "primary"}
       panel={isPanel}
       disabled={
         !preferredEditor || !openInCwd || !canOpenEditor || isEditorUnavailable(preferredEditor)
@@ -297,7 +301,7 @@ export const OpenInPicker = memo(function OpenInPicker({
           isPanel && cn("not-sr-only ml-0 min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
         )}
       >
-        {primaryLabel}
+        {visiblePrimaryLabel}
       </span>
     </ThreadDetailsControl>
   );
@@ -307,7 +311,13 @@ export const OpenInPicker = memo(function OpenInPicker({
       aria-label={gt`Open in editor`}
       role="group"
       {...(isPanel
-        ? { className: THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS, ref: panelAnchorRef }
+        ? {
+            className: cn(
+              THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS,
+              compactLabel && "w-auto shrink-0 bg-foreground/[0.04] dark:bg-foreground/[0.06]",
+            ),
+            ref: panelAnchorRef,
+          }
         : {})}
     >
       <SharedTooltipTrigger render={primaryControl} label={primaryControlLabel} />
@@ -347,7 +357,7 @@ export const OpenInPicker = memo(function OpenInPicker({
         <MenuPopup
           align="end"
           {...(isPanel ? { anchor: panelAnchorRef } : {})}
-          className={isPanel ? "w-(--anchor-width)" : undefined}
+          className={isPanel ? (compactLabel ? "min-w-44" : "w-(--anchor-width)") : undefined}
         >
           {editorItems}
         </MenuPopup>

@@ -91,7 +91,7 @@ function shortWindowTag(
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function UsagePill({
+function UsageMeter({
   reading,
   showUsed,
 }: {
@@ -103,48 +103,72 @@ function UsagePill({
   const tick = timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed);
   const tag = shortWindowTag(window, gt);
   return (
-    <span className="relative isolate inline-flex h-5 items-center gap-1 overflow-hidden rounded-sm bg-foreground/[0.045] px-1.5 text-2xs tabular-nums dark:bg-foreground/[0.06]">
-      <span
-        aria-hidden
-        className={cn(
-          "pointer-events-none absolute inset-y-0 start-0 -z-10",
-          tone === "error"
-            ? "bg-error/20"
-            : tone === "warning"
-              ? "bg-warning/20"
-              : "bg-foreground/10",
-        )}
-        style={{ width: `${displayed}%` }}
-      />
-      {tick !== null ? (
+    <span className="flex min-w-0 flex-col gap-1">
+      <span className="flex items-baseline justify-between gap-1 text-3xs leading-none tabular-nums">
+        {tag ? <span className="min-w-0 truncate text-muted-foreground/75">{tag}</span> : <span />}
         <span
-          aria-hidden
-          className="pointer-events-none absolute inset-y-0 -z-10 w-px border-y-3 border-foreground/45"
-          style={{ insetInlineStart: `clamp(2px, ${tick}%, calc(100% - 3px))` }}
-        />
-      ) : null}
-      {tag ? <span className="max-w-14 truncate text-muted-foreground">{tag}</span> : null}
-      <span
-        className={cn(
-          "inline-flex items-center gap-0.5 font-medium",
-          limitValueColor(tone),
-          tone && "light:brightness-85",
-        )}
-      >
-        {ahead ? <TrendingUpIcon className="size-2.5" aria-hidden /> : null}
-        {displayed}%
+          className={cn(
+            "inline-flex shrink-0 items-center gap-0.5 text-2xs font-medium",
+            tone ? cn(limitValueColor(tone), "light:brightness-85") : "text-foreground/85",
+          )}
+        >
+          {ahead ? <TrendingUpIcon className="size-2.5" aria-hidden /> : null}
+          {displayed}%
+        </span>
+      </span>
+      <span className="relative h-[2.5px] w-full rounded-full bg-foreground/[0.08] dark:bg-foreground/[0.1]">
+        {displayed > 0 ? (
+          <span
+            aria-hidden
+            className={cn(
+              "absolute inset-y-0 start-0 rounded-full",
+              tone === "error"
+                ? "bg-error"
+                : tone === "warning"
+                  ? "bg-warning"
+                  : "bg-foreground/55",
+            )}
+            style={{ width: `max(${displayed}%, 3px)` }}
+          />
+        ) : null}
+        {tick !== null ? (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -top-[1.5px] h-[5.5px] w-px -translate-x-1/2 rounded-full bg-foreground/50"
+            style={{ insetInlineStart: `clamp(1px, ${tick}%, calc(100% - 1px))` }}
+          />
+        ) : null}
       </span>
     </span>
   );
 }
 
+function usageRowGridClass(columnCount: number, hasAnyOverflow: boolean) {
+  if (columnCount <= 1) {
+    return hasAnyOverflow
+      ? "grid-cols-[auto_minmax(0,1fr)_minmax(4rem,5.5rem)_1.125rem]"
+      : "grid-cols-[auto_minmax(0,1fr)_minmax(4rem,5.5rem)]";
+  }
+  return hasAnyOverflow
+    ? "grid-cols-[auto_minmax(0,1fr)_minmax(3.25rem,4.25rem)_minmax(3.25rem,4.25rem)_1.125rem]"
+    : "grid-cols-[auto_minmax(0,1fr)_minmax(3.5rem,4.5rem)_minmax(3.5rem,4.5rem)]";
+}
+
 function AgentUsageRow({
   entry,
+  summary,
+  hidden,
+  columnCount,
+  hasAnyOverflow,
   now,
   showUsed,
   docked,
 }: {
   readonly entry: AgentUsageEntry;
+  readonly summary: readonly ReadingItem[];
+  readonly hidden: readonly ReadingItem[];
+  readonly columnCount: number;
+  readonly hasAnyOverflow: boolean;
   readonly now: number;
   readonly showUsed: boolean;
   readonly docked: boolean;
@@ -153,8 +177,6 @@ function AgentUsageRow({
   const m = useMessages();
   const [open, setOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
-  const summary = summaryReadings(entry.driver, entry.readings);
-  const hidden = entry.readings.filter((item) => !summary.includes(item));
   const overflow = hidden.length;
   const overflowTone = worstTone(hidden);
   const summaryLabel = summary
@@ -172,7 +194,10 @@ function AgentUsageRow({
           <button
             type="button"
             aria-label={`${entry.label}: ${summaryLabel}`}
-            className="flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-xs text-muted-foreground outline-hidden ring-ring hover:bg-sidebar-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset data-popup-open:bg-sidebar-row-hover"
+            className={cn(
+              "grid w-full cursor-pointer items-center gap-x-2.5 rounded-lg px-2 py-1.5 text-xs text-muted-foreground outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset data-popup-open:bg-sidebar-row-hover",
+              usageRowGridClass(columnCount, hasAnyOverflow),
+            )}
           />
         }
       >
@@ -186,28 +211,31 @@ function AgentUsageRow({
         ) : (
           <GaugeIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         )}
-        <span className="min-w-0 flex-1 truncate text-start font-medium text-foreground">
+        <span className="min-w-0 truncate text-start font-medium text-foreground/90">
           {entry.label}
         </span>
-        <span className="flex shrink-0 items-center gap-1">
-          {summary.map(({ key, reading }) => (
-            <UsagePill key={key} reading={reading} showUsed={showUsed} />
-          ))}
-          {overflow > 0 ? (
+        {columnCount > 1 && summary.length === 1 ? <span aria-hidden /> : null}
+        {summary.map(({ key, reading }) => (
+          <UsageMeter key={key} reading={reading} showUsed={showUsed} />
+        ))}
+        {hasAnyOverflow ? (
+          overflow > 0 ? (
             <span
               className={cn(
-                "text-2xs tabular-nums",
+                "text-end text-3xs font-medium tabular-nums",
                 overflowTone === "error"
                   ? "text-error-foreground"
                   : overflowTone === "warning"
                     ? "text-warning-foreground"
-                    : "text-muted-foreground",
+                    : "text-muted-foreground/75",
               )}
             >
               +{overflow}
             </span>
-          ) : null}
-        </span>
+          ) : (
+            <span aria-hidden />
+          )
+        ) : null}
       </PopoverTrigger>
       <PopoverPopup
         side={docked ? "left" : "top"}
@@ -347,21 +375,33 @@ export function AllAgentsUsage() {
 
   if (entries.length === 0) return null;
 
+  const rows = entries.map((entry) => {
+    const summary = summaryReadings(entry.driver, entry.readings);
+    const hidden = entry.readings.filter((item) => !summary.includes(item));
+    return { entry, summary, hidden };
+  });
+  const columnCount = Math.max(...rows.map((row) => row.summary.length));
+  const hasAnyOverflow = rows.some((row) => row.hidden.length > 0);
+
   const content = (
     <section
       aria-label={gt`Usage limits`}
       data-all-agents-usage=""
       className={cn(
-        "flex min-w-0 flex-col overflow-y-auto empty:hidden",
+        "flex min-w-0 flex-col gap-0.5 overflow-y-auto empty:hidden",
         dock
-          ? "order-3 max-h-[min(22%,10rem)] shrink-0 rounded-xl border border-border/60 bg-sidebar p-1"
+          ? "order-3 max-h-[min(24%,11rem)] shrink-0 rounded-xl border border-border/60 bg-sidebar p-1"
           : "max-h-36",
       )}
     >
-      {entries.map((entry) => (
+      {rows.map(({ entry, summary, hidden }) => (
         <AgentUsageRow
           key={entry.key}
           entry={entry}
+          summary={summary}
+          hidden={hidden}
+          columnCount={columnCount}
+          hasAnyOverflow={hasAnyOverflow}
           now={now}
           showUsed={showUsed}
           docked={dock !== null}

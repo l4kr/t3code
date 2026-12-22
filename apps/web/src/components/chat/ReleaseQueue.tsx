@@ -247,26 +247,33 @@ function ReleaseQueueTarget(props: Props) {
     <>
       {props.dismiss ? null : props.card === "staged" ? (
         <Button
+          size="compact"
           variant="outline"
-          className="w-full"
+          className="min-w-0 flex-1"
           aria-description={queue?.current ? (status ?? undefined) : undefined}
           onClick={() => setOpen(true)}
         >
           <LayersIcon />
-          {gt`Staged`}{" "}
+          <span className="truncate">{queue?.current ? status : gt`Staged`}</span>
           {queue?.staged.length ? (
-            <span className="tabular-nums">{queue.staged.length}</span>
-          ) : null}
-          {queue?.current ? (
-            <span aria-hidden className="ms-auto min-w-0 truncate text-xs text-muted-foreground">
-              {status}
-            </span>
+            <>
+              {" "}
+              <span className="shrink-0 tabular-nums text-muted-foreground">
+                {queue.staged.length}
+              </span>
+            </>
           ) : null}
         </Button>
       ) : props.card === "stage" ? (
-        <Button variant="outline" disabled={opening || props.disabled} onClick={() => void show()}>
+        <Button
+          size="compact"
+          variant="outline"
+          className="min-w-0 flex-1"
+          disabled={opening || props.disabled}
+          onClick={() => void show()}
+        >
           {opening ? <Spinner /> : <PlusIcon />}
-          {stagedAlready ? gt`Stage again` : gt`Stage`}
+          <span className="truncate">{stagedAlready ? gt`Stage again` : gt`Stage`}</span>
         </Button>
       ) : props.panel ? (
         <ThreadDetailsControl

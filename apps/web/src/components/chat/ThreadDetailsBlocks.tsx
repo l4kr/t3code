@@ -45,6 +45,7 @@ export function ThreadDetailsBlocks(props: {
   readonly order: ReadonlyArray<ThreadDetailsBlockId>;
   readonly blocks: Readonly<Record<ThreadDetailsBlockId, ReactNode>>;
   readonly density: "full" | "compact" | "essential";
+  readonly docked?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -146,32 +147,45 @@ export function ThreadDetailsBlocks(props: {
         <div ref={listRef} className="contents">
           {runs.map((run, index) => {
             const group = run[0]!.group;
+            const compactWorkspaceStrip = props.docked === true && group === "workspace";
             const rows = run.map((block) => (
-              // Plain DOM around the block: a wrapper component would re-render with every card render,
-              // since the block's content is a new element each time. Only the grip uses the drag state.
               <div
                 key={block.id}
                 data-thread-details-block-id={block.id}
-                className="group/block relative has-[>div:last-child:empty]:hidden has-[>button[data-dragging]]:opacity-40"
+                className={cn(
+                  "group/block relative has-[>div:last-child:empty]:hidden has-[>button[data-dragging]]:opacity-40",
+                  compactWorkspaceStrip &&
+                    (block.id === "workspace"
+                      ? "min-w-0 flex-1 basis-[5.5rem]"
+                      : block.id === "scripts"
+                        ? "basis-full"
+                        : block.id === "openIn"
+                          ? "ms-auto shrink-0 max-w-full"
+                          : "shrink-0 max-w-full"),
+                )}
               >
                 <BlockGrip
                   block={block}
                   inset={group === null ? "section" : "row"}
                   disabled={hiddenWhileDragging.has(block.id)}
+                  compact={compactWorkspaceStrip}
                 />
-                <div data-thread-details-block>{props.blocks[block.id]}</div>
+                <div
+                  data-thread-details-block
+                  className={compactWorkspaceStrip ? "min-w-0" : undefined}
+                >
+                  {props.blocks[block.id]}
+                </div>
               </div>
             ));
             return (
               <div
-                // Stable while blocks move within a run, so the section keeps its children's state.
                 key={
                   group === null
                     ? run[0]!.id
                     : `${group}-${runs.slice(0, index).filter((other) => other[0]!.group === group).length}`
                 }
                 data-thread-details-unit
-                // A unit hides when its blocks render nothing; a divider follows only a unit that shows.
                 className={cn(
                   "not-has-[[data-thread-details-block]:not(:empty)]:hidden",
                   (group !== "versionControl" || props.density === "full") &&
@@ -187,7 +201,15 @@ export function ThreadDetailsBlocks(props: {
                     showHeading={false}
                     separated={false}
                   >
-                    <div className="flex flex-col">{rows}</div>
+                    <div
+                      className={
+                        compactWorkspaceStrip
+                          ? "flex flex-wrap items-center gap-1 px-1"
+                          : "flex flex-col"
+                      }
+                    >
+                      {rows}
+                    </div>
                   </ThreadDetailsSection>
                 )}
               </div>
@@ -216,11 +238,11 @@ export function ThreadDetailsBlocks(props: {
   );
 }
 
-// Memoized: grips are built in a loop, where the compiler cannot cache their elements.
 const BlockGrip = memo(function BlockGrip(props: {
   readonly block: Block;
   readonly inset: "section" | "row";
   readonly disabled: boolean;
+  readonly compact?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -264,11 +286,12 @@ const BlockGrip = memo(function BlockGrip(props: {
         {...listeners}
         aria-label={gt`Move ${{ name: m(props.block.label) }}`}
         className={cn(
-          "z-10 flex h-8 w-2.5 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground/70 opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/block:opacity-100 active:cursor-grabbing pointer-coarse:hidden",
-          // A section's grip centers on its first row, which is 24px tall in compact sections.
+          "z-10 flex h-8 w-2.5 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground/70 opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/block:opacity-100 active:cursor-grabbing pointer-coarse:hidden in-data-[thread-details-panel=docked]:h-6.5",
           props.inset === "section"
-            ? "start-0 top-2 group-has-[[data-thread-details-compact-rows]]/block:h-6"
-            : "-start-2 top-0",
+            ? "start-0 top-2 in-data-[thread-details-panel=docked]:top-1 group-has-[[data-thread-details-compact-rows]]/block:h-6"
+            : props.compact
+              ? "-start-1.5 top-0"
+              : "-start-2 top-0",
           isDragging && "opacity-100",
         )}
       >
