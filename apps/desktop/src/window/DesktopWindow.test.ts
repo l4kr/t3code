@@ -28,6 +28,7 @@ vi.mock("electron", async (importOriginal) => ({
       },
     ]),
     getDisplayMatching: vi.fn(() => ({ workAreaSize: { width: 1024, height: 1040 } })),
+    getPrimaryDisplay: vi.fn(() => ({ workAreaSize: { width: 1920, height: 1040 } })),
   },
 }));
 
@@ -412,12 +413,19 @@ describe("DesktopWindow", () => {
       { width: 1024, height: 800 },
     );
     assert.deepEqual(
-      DesktopWindow.resolveInitialMainWindowBounds(persistedBounds, displays),
+      DesktopWindow.resolveInitialMainWindowBounds(persistedBounds, displays, size),
       persistedBounds,
     );
     assert.deepEqual(
-      DesktopWindow.resolveInitialMainWindowBounds(persistedBounds, [displays[0]!]),
-      DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE,
+      DesktopWindow.resolveInitialMainWindowBounds(persistedBounds, [displays[0]!], {
+        width: 1920,
+        height: 1040,
+      }),
+      { width: 1440, height: 900 },
+    );
+    assert.deepEqual(
+      DesktopWindow.resolveInitialMainWindowBounds(null, displays, { width: 1280, height: 680 }),
+      { width: 1280, height: 680 },
     );
   });
 

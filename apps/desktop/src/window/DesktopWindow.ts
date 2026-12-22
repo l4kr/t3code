@@ -284,14 +284,18 @@ export function resolvePopoutBounds(
 export function resolveInitialMainWindowBounds(
   persistedBounds: DesktopAppSettings.DesktopWindowBounds | null,
   displays: readonly DisplayBounds[],
-): DesktopAppSettings.DesktopWindowBounds | typeof DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE {
+  workAreaSize: Electron.Size,
+): DesktopAppSettings.DesktopWindowBounds | Electron.Size {
   if (
     persistedBounds !== null &&
     displays.some((display) => windowFitsWithinDisplay(persistedBounds, display))
   ) {
     return persistedBounds;
   }
-  return DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE;
+  return {
+    width: Math.min(DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE.width, workAreaSize.width),
+    height: Math.min(DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE.height, workAreaSize.height),
+  };
 }
 
 function buildConnectingSplashDataUrl(
@@ -502,25 +506,35 @@ export const make = Effect.gen(function* () {
     const persistedSettings = yield* desktopSettings.get;
     const persistedBounds = persistedSettings.mainWindowBounds;
     let popoutBounds = persistedSettings.popoutBounds;
-    const displayBoundsResult = yield* Effect.sync(() => {
+    const displaysResult = yield* Effect.sync(() => {
       try {
         return {
           _tag: "Success" as const,
           bounds: Electron.screen.getAllDisplays().map((display) => display.bounds),
+          workAreaSize: Electron.screen.getPrimaryDisplay().workAreaSize,
         };
       } catch (cause) {
         return { _tag: "Failure" as const, cause };
       }
     });
-    const displayBounds =
-      displayBoundsResult._tag === "Success"
-        ? displayBoundsResult.bounds
+    const displays =
+      displaysResult._tag === "Success"
+        ? displaysResult
         : yield* logWindowWarning("failed to read connected displays; using defaults", {
-            cause: displayBoundsResult.cause,
-          }).pipe(Effect.as<readonly Electron.Rectangle[]>([]));
-    const initialBounds = resolveInitialMainWindowBounds(persistedBounds, displayBounds);
+            cause: displaysResult.cause,
+          }).pipe(
+            Effect.as({
+              bounds: [],
+              workAreaSize: DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE,
+            }),
+          );
+    const initialBounds = resolveInitialMainWindowBounds(
+      persistedBounds,
+      displays.bounds,
+      displays.workAreaSize,
+    );
     const restoredPersistedBounds = persistedBounds !== null && initialBounds === persistedBounds;
-    if (persistedBounds !== null && initialBounds === DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE) {
+    if (persistedBounds !== null && !restoredPersistedBounds) {
       yield* logWindowWarning("saved main window bounds could not be restored; using defaults");
     }
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
