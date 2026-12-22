@@ -15,7 +15,7 @@ import {
   workspaceReview,
 } from "../../../../mobile/src/features/threads/workspaceQueue.ts";
 import { MenuChips, type ChipButton } from "../../ui/MenuChips.tsx";
-import { markThreadUnread, settleThread } from "../home/threadListActions.ts";
+import { markThreadUnread, settleThread, unsettleThread } from "../home/threadListActions.ts";
 import { isResultUnread, isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -132,6 +132,7 @@ import {
   visitThread,
 } from "../../state/threads.ts";
 import { environmentPresentations } from "../../state/environments.ts";
+import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 import { notifyClipboardWriteStart, subscribeClipboardWriteStart } from "../../platform/native.ts";
 import { appearanceTypographyAtom } from "../../ui/fonts.ts";
@@ -1125,6 +1126,11 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     releaseStatusResult === null ? null : AsyncResult.getOrElse(releaseStatusResult, () => null);
   const releases = useProjectReleases(environmentId, canStage ? editorCwd : null);
   const releaseQueue = releases?.releaseQueue;
+  const stagesWhole = useAtomValue(
+    environmentServerConfigsAtom,
+    (configs) => configs.get(environmentId)?.environment.capabilities.releaseQueueMarks === true,
+  );
+  const stagedFix = releaseQueue?.staged.find((fix) => fix.worktree && fix.threadId === threadId);
   const [staging, setStaging] = useState(false);
   const reviewLock = useRef(false);
   const deferred = useAtomValue(deferredReviewsAtom);
@@ -1177,6 +1183,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       const staged = await stageReview({
         thread: shell,
         cwd,
+        whole: stagesWhole && shell.worktreePath !== null,
         focused: () => navigation.isFocused(),
         change: (command) =>
           runAtomCommand(appAtomRegistry, vcsEnvironment.releaseQueue, command, {
@@ -1198,9 +1205,40 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           () => Promise.resolve(staged),
           () => settleThread(shell),
         );
-      else openGit();
+      else {
+        if (stagesWhole && shell.worktreePath) await settleThread(shell);
+        openGit();
+      }
     };
-    if (
+    const unstage = async (cwd: string, revision: string) => {
+      if (staging) return;
+      setStaging(true);
+      const result = await runAtomCommand(
+        appAtomRegistry,
+        vcsEnvironment.releaseQueue,
+        { environmentId, input: { cwd, action: { kind: "unstage", revision } } },
+        { reportFailure: false },
+      ).finally(() => setStaging(false));
+      if (result._tag === "Success") {
+        if (shell.settledOverride === "settled") await unsettleThread(shell);
+        return;
+      }
+      void showAlert(
+        m(msg("Unstage")),
+        errorDisplayMessage(squashAtomCommandFailure(result), m) ??
+          m(msg("Release queue unavailable")),
+      );
+    };
+    if (stagedFix && editorCwd && !isAsk) {
+      if (!releaseQueue?.current?.revisions.includes(stagedFix.revision))
+        groups.push({
+          id: "stage",
+          label: m(msg("Unstage")),
+          icon: "arrow.uturn.backward",
+          busy: staging,
+          onPress: () => void unstage(editorCwd, stagedFix.revision),
+        });
+    } else if (
       releaseQueue &&
       editorCwd &&
       !isAsk &&

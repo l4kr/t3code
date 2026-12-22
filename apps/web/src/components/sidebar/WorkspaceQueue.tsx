@@ -231,6 +231,7 @@ export function ReadyQueue({
               cwd={review.cwd}
               threadId={review.thread.id}
               title={review.thread.title}
+              direct={!!review.thread.worktreePath && review.thread.worktreePath === review.cwd}
               onStaged={(complete) => (complete ? settle : defer)(review.thread)}
             />
           ) : null}

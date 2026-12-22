@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 import {
   GitManagerError,
@@ -34,7 +35,7 @@ import {
 } from "@t3tools/contracts";
 
 import { trimAsciiWhitespace } from "@t3tools/contracts";
-import { makeReleaseStatusReader, changeReleaseQueue } from "./releaseQueue.ts";
+import { makeReleaseStatusReader, changeReleaseQueue, stagedWorktrees } from "./releaseQueue.ts";
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -244,6 +245,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
   const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const readReleaseStatus = makeReleaseStatusReader(git);
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
@@ -617,7 +619,21 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
       },
     ),
     // A bare project has no work tree to resolve; the driver checks the worktree belongs to `cwd`.
-    removeWorktree: git.removeWorktree,
+    removeWorktree: Effect.fn("GitWorkflowService.removeWorktree")(function* (input) {
+      const staged = yield* stagedWorktrees(git, input.cwd).pipe(Effect.orElseSucceed(() => []));
+      if (staged.length) {
+        const target = yield* checkoutRoot(path.resolve(input.cwd, input.path));
+        const held = yield* Effect.forEach(staged, checkoutRoot);
+        if (held.some((worktree) => path.relative(target, worktree) === ""))
+          return yield* new GitCommandError({
+            operation: "GitWorkflowService.removeWorktree",
+            command: "git worktree remove",
+            cwd: input.cwd,
+            detail: "This worktree is staged. Unstage it first.",
+          });
+      }
+      return yield* git.removeWorktree(input);
+    }),
     pruneWorktrees: Effect.fn("GitWorkflowService.pruneWorktrees")(function (input) {
       return ensureGitCommand("GitWorkflowService.pruneWorktrees", input.cwd).pipe(
         Effect.andThen(git.pruneWorktrees(input)),

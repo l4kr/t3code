@@ -66,7 +66,7 @@ const layerGitWorkflow = GitWorkflowService.layer.pipe(
 );
 
 const layerBroadcaster = VcsStatusBroadcaster.layer.pipe(
-  Layer.provide(layerGitWorkflow),
+  Layer.provideMerge(layerGitWorkflow),
   Layer.provide(
     Layer.succeed(VcsStatusBroadcaster.VcsAutoPullPolicy, {
       isEnabled: () => Effect.succeed(false),
@@ -107,6 +107,7 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
         A,
         E,
         | VcsStatusBroadcaster.VcsStatusBroadcaster
+        | GitWorkflowService.GitWorkflowService
         | FileSystem.FileSystem
         | Path.Path
         | ChildProcessSpawner.ChildProcessSpawner
@@ -318,6 +319,128 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
           if (!inspection) return yield* Effect.die("Missing inspection");
           expect(inspection.files).toEqual([".gitignore", "release.sh", "same.txt"]);
           yield* runGit(worktree, ["diff", "--quiet", inspection.tree, "--", "same.txt"]);
+        }),
+      ),
+    );
+
+    it.effect("stages a worktree as a mark and takes its work only when it is merged", () =>
+      withRepos(({ repo, worktree }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const service = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+          const workflow = yield* GitWorkflowService.GitWorkflowService;
+          const threadId = ThreadId.make("done");
+          const file = path.join(worktree, "init.txt");
+          const mark = service
+            .releaseQueue({ cwd: worktree, action: { kind: "mark", threadId, title: "Done" } })
+            .pipe(Effect.map(({ queue }) => queue.staged));
+          const prepare = (revision: string) =>
+            service.releaseQueue({
+              cwd: repo,
+              action: {
+                kind: "prepare",
+                mode: "ship",
+                mergeOnly: true,
+                threadId: ThreadId.make("merger"),
+                revisions: [revision],
+              },
+            });
+          expect(
+            yield* Effect.isFailure(
+              service.releaseQueue({
+                cwd: repo,
+                action: { kind: "mark", threadId, title: "Main" },
+              }),
+            ),
+          ).toBe(true);
+          const [first] = yield* mark;
+          if (!first?.worktree) return yield* Effect.die("Missing mark");
+          expect(yield* mark).toEqual([first]);
+          const empty = yield* Effect.flip(prepare(first.revision));
+          expect(empty.message).toContain("Done: No changes to merge.");
+          const remove = workflow.removeWorktree({ cwd: repo, path: worktree, force: true });
+          expect((yield* Effect.flip(remove)).message).toContain("Unstage it first");
+          expect(yield* fs.exists(file)).toBe(true);
+
+          yield* service.releaseQueue({
+            cwd: repo,
+            action: { kind: "unstage", revision: first.revision },
+          });
+          yield* fs.writeFileString(file, "finished");
+          yield* fs.writeFileString(path.join(worktree, "new.txt"), "untracked");
+          const [again] = yield* mark;
+          if (!again) return yield* Effect.die("Missing second mark");
+          const claimed = (yield* prepare(again.revision)).queue;
+          const [captured] = claimed.staged;
+          if (!captured || !claimed.current) return yield* Effect.die("Missing claim");
+          expect(claimed.current.revisions).toEqual([captured.revision]);
+          expect(captured).toMatchObject({ threadId, mark: again.mark, count: 2 });
+          expect(captured.revision).not.toBe(again.revision);
+          yield* runGit(repo, ["cat-file", "-e", captured.revision + ":new.txt"]);
+          yield* runGit(worktree, ["diff", "--quiet", captured.revision, "--", "init.txt"]);
+
+          yield* service.releaseQueue({
+            cwd: repo,
+            action: { kind: "release", revision: claimed.current.revision },
+          });
+          const retried = (yield* prepare(captured.revision)).queue;
+          expect(retried.current?.revisions).toEqual([captured.revision]);
+          yield* service.releaseQueue({
+            cwd: repo,
+            action: { kind: "release", revision: retried.current!.revision },
+          });
+          yield* service.releaseQueue({
+            cwd: repo,
+            action: { kind: "unstage", revision: captured.revision },
+          });
+          yield* remove;
+          expect(yield* fs.exists(file)).toBe(false);
+        }),
+      ),
+    );
+
+    it.effect("orders a staged worktree built on another one after it", () =>
+      withRepos(({ root, repo, worktree }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const service = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+          const child = path.join(root, "wt-b");
+          yield* fs.writeFileString(path.join(worktree, "init.txt"), "base");
+          yield* runGit(worktree, ["commit", "-am", "base work"]);
+          yield* runGit(repo, ["worktree", "add", "-b", "feat/child", child, "feat/one"]);
+          yield* fs.writeFileString(path.join(child, "init.txt"), "base and more");
+          yield* runGit(child, ["commit", "-am", "child work"]);
+          for (const [cwd, id] of [
+            [child, "child"],
+            [worktree, "parent"],
+          ] as const)
+            yield* service.releaseQueue({
+              cwd,
+              action: { kind: "mark", threadId: ThreadId.make(id), title: id },
+            });
+          const staged = (yield* service.releaseQueue({ cwd: child, action: { kind: "inspect" } }))
+            .queue.staged;
+          const prepare = (revisions: string[]) =>
+            service.releaseQueue({
+              cwd: repo,
+              action: {
+                kind: "prepare",
+                mode: "ship",
+                threadId: ThreadId.make("merger"),
+                revisions,
+              },
+            });
+          const alone = staged.find((fix) => fix.threadId === "child");
+          if (!alone) return yield* Effect.die("Missing child");
+          expect((yield* Effect.flip(prepare([alone.revision]))).message).toContain(
+            "prerequisites first: child",
+          );
+          const { queue } = yield* prepare(staged.map((fix) => fix.revision));
+          expect(queue.staged.map((fix) => fix.threadId)).toEqual(["parent", "child"]);
+          expect(queue.current?.revisions).toEqual(queue.staged.map((fix) => fix.revision));
+          expect(queue.staged[1]?.dependencies).toEqual([queue.staged[0]?.revision]);
         }),
       ),
     );

@@ -19,21 +19,32 @@ import { DIFF_VIEW_UNSAFE_CSS } from "../diffs/StyledDiffCodeView";
 import { Spinner } from "../ui/spinner";
 
 type Repository = { environmentId: EnvironmentId; cwd: string };
+type Fix = VcsReleaseQueue["staged"][number];
 
 const ROW_CLASS =
   "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-start outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
-function useCommitPreview(
+const sourceKind = (fix: Fix) => (fix.worktree ? "branch-range" : "commit");
+
+function useStagedPreview(
   { environmentId, cwd }: Repository,
-  commitSha: string,
+  fix: Fix,
   options: Pick<ReviewDiffPreviewInput, "file" | "metadataOnly">,
 ) {
   const m = useMessages();
   const preview = useEnvironmentQuery(
-    reviewEnvironment.diffPreview({ environmentId, input: { cwd, commitSha, ...options } }),
+    reviewEnvironment.diffPreview({
+      environmentId,
+      input: fix.worktree
+        ? { cwd: fix.worktree, sourceKind: "branch-range", ...options }
+        : { cwd, commitSha: fix.revision, ...options },
+    }),
     m,
   );
-  return { ...preview, source: preview.data?.sources.find((source) => source.kind === "commit") };
+  return {
+    ...preview,
+    source: preview.data?.sources.find((source) => source.kind === sourceKind(fix)),
+  };
 }
 
 function Counts({ additions, deletions }: { additions: number; deletions: number }) {
@@ -56,26 +67,26 @@ function Chevron({ open }: { open: boolean }) {
 
 function FilePatch({
   repository,
-  revision,
+  fix,
   file,
 }: {
   repository: Repository;
-  revision: string;
+  fix: Fix;
   file: ReviewDiffFileStat;
 }) {
   const gt = useGT();
   const m = useMessages();
   const appearance = useRenderedAppearance();
   const theme = useDiffThemeName(appearance);
-  const { source, error, isPending } = useCommitPreview(repository, revision, {
+  const { source, error, isPending } = useStagedPreview(repository, fix, {
     file: {
       path: file.path,
       previousPath: file.previousPath,
-      sourceKind: "commit",
+      sourceKind: sourceKind(fix),
       ...(file.changeType ? { changeType: file.changeType } : {}),
     },
   });
-  const patch = getRenderablePatch(source?.diff, "staged:" + revision, undefined, m);
+  const patch = getRenderablePatch(source?.diff, "staged:" + fix.revision, undefined, m);
   if (patch?.kind === "files")
     return (
       <DiffWorkerPoolProvider>
@@ -105,11 +116,11 @@ function FilePatch({
 
 function StagedFile({
   repository,
-  revision,
+  fix,
   file,
 }: {
   repository: Repository;
-  revision: string;
+  fix: Fix;
   file: ReviewDiffFileStat;
 }) {
   const [open, setOpen] = useState(false);
@@ -127,7 +138,7 @@ function StagedFile({
       </button>
       {open ? (
         <div className="diff-render-surface my-1 max-h-[45vh] overflow-auto rounded-md border">
-          <FilePatch repository={repository} revision={revision} file={file} />
+          <FilePatch repository={repository} fix={fix} file={file} />
         </div>
       ) : null}
     </li>
@@ -142,13 +153,13 @@ export function StagedChange({
   actions,
 }: {
   repository: Repository;
-  fix: VcsReleaseQueue["staged"][number];
+  fix: Fix;
   prerequisites: readonly string[];
   leading: React.ReactNode;
   actions: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const { source, error } = useCommitPreview(repository, fix.revision, { metadataOnly: true });
+  const { source, error } = useStagedPreview(repository, fix, { metadataOnly: true });
   const files = source?.files;
   return (
     <li>
@@ -181,12 +192,7 @@ export function StagedChange({
       {open ? (
         <ul className="ps-6 pb-1">
           {files?.map((file) => (
-            <StagedFile
-              key={file.path}
-              repository={repository}
-              revision={fix.revision}
-              file={file}
-            />
+            <StagedFile key={file.path} repository={repository} fix={fix} file={file} />
           ))}
           {files ? null : (
             <li className="px-1.5 py-1 text-xs text-muted-foreground">

@@ -34,6 +34,7 @@ export function stageSelection(
 export async function stageReview(input: {
   thread: EnvironmentThreadShell;
   cwd: string;
+  whole?: boolean;
   focused: () => boolean;
   change: (command: {
     environmentId: EnvironmentThreadShell["environmentId"];
@@ -53,6 +54,10 @@ export async function stageReview(input: {
     return result.value;
   };
   try {
+    if (input.whole) {
+      await run({ kind: "mark", threadId: thread.id, title: thread.title || cwd });
+      return "all" as const;
+    }
     const inspected = await run({ kind: "inspect" });
     if (!input.focused()) return null;
     const stage = stageSelection(thread, inspected);

@@ -72,6 +72,7 @@ import {
   removeLinkedWorktree,
   WORKTREE_REMOVE_TIMEOUT_MS,
 } from "./vcs/worktreeRemoval.ts";
+import { stagedWorktrees } from "./git/releaseQueue.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "./workspace/workspaceLease.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -1911,6 +1912,16 @@ const make = Effect.gen(function* () {
             )
           )
             return "contains a project checkout";
+          const checkouts =
+            taskFolder === null
+              ? [worktreePath]
+              : taskFolder.repositories.map((checkout) => checkout.worktreePath);
+          const held = yield* Effect.forEach(checkouts, (checkout) =>
+            stagedWorktrees(git, checkout),
+          ).pipe(Effect.option);
+          if (Option.isNone(held)) return "staged changes could not be checked";
+          for (const staged of held.value.flat())
+            if (yield* occupies(guardedPaths, staged)) return "staged";
           const bindings = fresh
             ? yield* projections.getThreadWorktreePaths({ includeArchived: true })
             : [];

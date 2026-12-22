@@ -145,6 +145,8 @@ const ReleaseFix = Schema.Struct({
   head: ReleaseObjectId,
   revision: ReleaseObjectId,
   count: PositiveInt,
+  worktree: Schema.optional(TrimmedNonEmptyStringSchema),
+  mark: Schema.optional(ReleaseObjectId),
 });
 const ReleaseEvidence = NonBlankString.check(Schema.isMaxLength(320));
 export const VcsReleaseProof = Schema.Struct({
@@ -209,6 +211,7 @@ export const VcsReleaseQueueInput = Schema.Struct({
   cwd: TrimmedNonEmptyStringSchema,
   action: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("inspect") }),
+    Schema.Struct({ kind: Schema.Literal("mark"), threadId: ThreadId, title: NonBlankString }),
     Schema.Struct({
       kind: Schema.Literal("stage"),
       threadId: ThreadId,

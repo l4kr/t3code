@@ -1,6 +1,10 @@
 import { useEnvironmentQuery } from "../../../state/query";
 import { useAtomValue } from "@effect/atom-react";
-import { initialReleaseDraft, releaseRows } from "@t3tools/client-runtime/release-batch";
+import {
+  initialReleaseDraft,
+  releaseInstructions,
+  releaseRows,
+} from "@t3tools/client-runtime/release-batch";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { MessageId, ThreadId, type VcsReleaseQueue } from "@t3tools/contracts";
@@ -13,6 +17,7 @@ import { ListRow } from "../../../components/ui/ListRow";
 import { uuidv4 as randomUUID } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentProjects } from "../../../state/projects";
+import { environmentServerConfigsAtom } from "../../../state/server";
 import { environmentThreadShells, threadEnvironment } from "../../../state/threads";
 import { vcsEnvironment } from "../../../state/vcs";
 import { useOpenLinkedThread } from "../useOpenLinkedThread";
@@ -58,7 +63,13 @@ export function ReleaseQueueSection({
   const status = useEnvironmentQuery(
     vcsEnvironment.status({ environmentId: thread.environmentId, input: { cwd } }),
   );
+  const settings = useAtomValue(environmentServerConfigsAtom, (configs) =>
+    configs.get(thread.environmentId),
+  )?.settings;
   const rows = releaseRows({
+    instructions: releaseInstructions(settings, projectId ?? thread.projectId),
+    readThread: (environmentId, threadId) =>
+      appAtomRegistry.get(environmentThreadShells.threadShellAtom({ environmentId, threadId })),
     projectId,
     source,
     thread,
@@ -109,6 +120,7 @@ export function ReleaseQueueSection({
       empty: gt`No staged changes`,
       unconfirmed: gt`Unconfirmed`,
       unavailable: gt`Release queue unavailable`,
+      working: gt`Working`,
     },
   });
 

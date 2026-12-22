@@ -68,6 +68,62 @@ const MODE_OPTIONS: Record<SourceControlWritingStyleMode, { label: string; descr
     },
   };
 
+function DeliveryInstructions({ kind }: { kind: "merge" | "ship" }) {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const { targets } = useSettingsScope();
+  const key = `${kind}Instructions` as const;
+  const mixed = useScopedSettingsMixed([key]);
+  const edited = useRef(false);
+  const saved = settings[key];
+  const scope = targets.map((target) => `${target.environmentId}:${target.projectId}`).join(",");
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={[key]}
+      {...setting(`${kind}-instructions`)}
+      description={gt`A skill, a Git URL or plain text.`}
+      resetAction={
+        mixed || saved !== "" ? (
+          <SettingResetButton
+            ariaLabel={
+              kind === "merge"
+                ? gt`Reset merge instructions to default`
+                : gt`Reset ship instructions to default`
+            }
+            onClick={() => updateSettings({ [key]: "" })}
+          />
+        ) : null
+      }
+    >
+      <div className="mt-3 max-w-2xl pb-3.5">
+        <Textarea
+          dir="auto"
+          key={`${scope}:${mixed}:${saved}`}
+          aria-label={kind === "merge" ? gt`Merge instructions` : gt`Ship instructions`}
+          rows={2}
+          defaultValue={mixed ? "" : saved}
+          placeholder={
+            mixed
+              ? gt`Mixed. Enter instructions to apply to all selected targets.`
+              : gt`Use the ${{ kind }} skill.`
+          }
+          onChange={() => {
+            edited.current = true;
+          }}
+          onBlur={(event) => {
+            const value = event.target.value.trim();
+            if (edited.current && (mixed || value !== saved)) updateSettings({ [key]: value });
+            edited.current = false;
+          }}
+        />
+      </div>
+    </SettingsRow>
+  );
+}
+
 export function SourceControlWritingSettingsSection() {
   const messages = useMessages();
   const setting = useSearchableSetting();
@@ -507,6 +563,8 @@ export function SourceControlWritingSettingsSection() {
           </SettingsRow>
         </>
       ) : null}
+      <DeliveryInstructions kind="merge" />
+      <DeliveryInstructions kind="ship" />
       <AdvancedSettings
         targetIds={[
           setting("follow-change-request-templates").id,

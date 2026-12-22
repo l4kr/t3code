@@ -5,17 +5,19 @@ l4code integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps, 
 ## Release several fixes together
 
 1. Start a new thread for each feature or fix.
-2. When one is ready, choose **Stage**. It saves that thread's work at its current revision, settles the thread and moves you to the next one. If the thread shares the project's checkout with others, pick its files first. Nothing is pushed yet.
+2. When one is ready, choose **Stage**. It marks the thread as done, settles it and keeps its worktree until the work is merged. If the thread shares the project's checkout with others, pick its files first; those files are saved as they are now. Nothing is pushed yet.
 3. Open **Staged** to see everything waiting in that project. Select a change to see its files, and a file to see its diff.
-4. Choose **Merge**. One agent combines the staged changes, resolves conflicts, checks the result and lands it on the main branch without releasing a version. Merged work stays listed until it is released.
+4. Choose **Merge**. It takes each staged worktree as it is at that moment, then one agent combines the staged changes, resolves conflicts, checks the result and lands it on the main branch without releasing a version. Merged work stays listed until it is released.
 5. Choose **Ship** to release.
 
-If you change a staged thread later, choose **Stage again**. In **Staged** you can also clear a change's checkbox to leave it for later, **Unstage** it, or add another repository. It holds these choices:
+To work on a staged thread again, choose **Unstage**, then stage it when it is done. A staged thread whose agent is working blocks **Merge** and **Ship** until it stops, and its worktree can't be removed while it is staged. In **Staged** you can also clear a change's checkbox to leave it for later, or add another repository. It holds these choices:
 
 - **Preview** asks an agent to integrate and check the selection on an isolated target. Choose where to try it. Preview keeps the fixes queued.
 - **Ship preview** uses the verified candidate when its inputs still match. Refresh the preview if the base or selection changed.
 - **Merge** lands the selected changes on the main branch and stops there.
 - **Ship** merges what is selected and releases it under the repository's release rules. With nothing staged, it releases what is already merged. A repository that deploys on a push to main can go live at that step.
+
+To change how agents merge and ship, open **Settings → Source control & issues** and fill in **Merge instructions** and **Ship instructions**. Name a skill, paste a Git URL or write the steps. Left empty, agents use your `merge` and `ship` skills.
 
 Changes staged while integration is running wait for a later batch. If a delivery is interrupted, check the recorded result for each repository before retrying. A commit reaching main alone does not establish which version is running.
 

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   initialReleaseDraft,
+  releaseInstructions,
   releaseRows,
   unreleasedWork,
 } from "@t3tools/client-runtime/release-batch";
@@ -20,9 +21,11 @@ import {
   threadEnvironment,
 } from "../../../state/threads.ts";
 import { reviewEnvironment } from "../../../state/review.ts";
+import { environmentServerConfigsAtom } from "../../../state/threadList.ts";
 import { vcsEnvironment } from "../../../state/vcs.ts";
 import { ActivityIndicator } from "../../../ui/ActivityIndicator.tsx";
 import { showAlert } from "../../../ui/uikit.ts";
+import { settleThread, unsettleThread } from "../../home/threadListActions.ts";
 import { GroupedSection, GroupedRow } from "../../../ui/Grouped.tsx";
 import { MenuOverlay } from "../../../ui/MenuButton.tsx";
 import { View } from "nitro-ui-renderer";
@@ -59,11 +62,13 @@ function StagedFiles(props: NonNullable<ReturnType<typeof releaseRows>[number]["
   const preview = useAtomValue(
     reviewEnvironment.diffPreview({
       environmentId: props.environmentId,
-      input: { cwd: props.cwd, commitSha: props.revision, metadataOnly: true },
+      input: props.worktree
+        ? { cwd: props.worktree, sourceKind: "branch-range", metadataOnly: true }
+        : { cwd: props.cwd, commitSha: props.revision, metadataOnly: true },
     }),
   );
   const files = AsyncResult.getOrElse(preview, () => null)?.sources.find(
-    (source) => source.kind === "commit",
+    (source) => source.kind === (props.worktree ? "branch-range" : "commit"),
   )?.files;
   if (!files)
     return (
@@ -108,6 +113,11 @@ function QueueRows({
   const status = useAtomValue(
     vcsEnvironment.status({ environmentId: thread.environmentId, input: { cwd } }),
   );
+  const config = useAtomValue(environmentServerConfigsAtom, (configs) =>
+    configs.get(thread.environmentId),
+  );
+  const readThread = (environmentId: EnvironmentThreadShell["environmentId"], id: ThreadId) =>
+    appAtomRegistry.get(environmentThreadShells.threadShellAtom({ environmentId, threadId: id }));
   const rows = releaseRows({
     projectId,
     source,
@@ -120,6 +130,14 @@ function QueueRows({
     projects,
     draft,
     direct: cwd === workspaceRoot ? undefined : { inspect: m(msg("Inspect files")) },
+    marks: config?.environment.capabilities.releaseQueueMarks === true,
+    instructions: releaseInstructions(config?.settings, projectId ?? thread.projectId),
+    readThread,
+    onStaged: cwd === thread.worktreePath ? () => void settleThread(thread) : undefined,
+    onUnstaged: (environmentId, id) => {
+      const staged = readThread(environmentId, id);
+      if (staged?.settledOverride === "settled") void unsettleThread(staged);
+    },
     describe: (cause) => thrownErrorMessage(cause, m),
     update: (patch) => {
       setDraft((state) => ({ ...state, ...patch }));
@@ -165,6 +183,7 @@ function QueueRows({
       empty: m(msg("No staged changes")),
       unconfirmed: m(msg("Unconfirmed")),
       unavailable: m(msg("Release queue unavailable")),
+      working: m(msg("Working")),
     },
   });
 

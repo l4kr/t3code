@@ -22,9 +22,11 @@ import {
   type WorktreeKeepWhen,
   type StorageCleanupSettings,
   type TerminalSummary,
+  type VcsReleaseQueueInput,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "./config.ts";
+import { changeReleaseQueue } from "./git/releaseQueue.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as StorageMap from "./storage/StorageMap.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
@@ -2794,6 +2796,32 @@ describe("orphan worktree reports", () => {
 });
 
 describe("storage cleanup reports and local file policies", () => {
+  it.effect("keeps a staged worktree until it is unstaged", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const fixture = yield* cleanupFixture();
+        const git = yield* GitVcsDriver.GitVcsDriver;
+        const change = (action: VcsReleaseQueueInput["action"]) =>
+          changeReleaseQueue(git, fixture.fs, { cwd: fixture.worktree, action });
+        fixture.setThreads([
+          shell({ branch: "feature", worktreePath: fixture.worktree, archivedAt: at(-DAY_MS) }),
+        ]);
+        const { queue } = yield* change({
+          kind: "mark",
+          threadId: ThreadId.make("thread-1"),
+          title: "Done",
+        });
+        const held = yield* fixture.service.runNow;
+        expect(held.entries).toMatchObject([{ outcome: "kept", reason: "Staged" }]);
+        expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
+        yield* change({ kind: "unstage", revision: queue.staged[0]!.revision });
+        const freed = yield* fixture.service.runNow;
+        expect(freed.entries).toMatchObject([{ outcome: "removed" }]);
+        expect(yield* fixture.fs.exists(fixture.worktree)).toBe(false);
+      }),
+    ),
+  );
   it.effect("automatically removes an eligible archived thread checkout", () =>
     runCleanupTest(
       Effect.gen(function* () {

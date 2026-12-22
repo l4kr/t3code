@@ -1567,6 +1567,22 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
   },
   {
+    id: "merge-instructions",
+    title: msg("Merge instructions"),
+    to: "/settings/source-control",
+    searchTerms: [msg("stage staged merge conflicts skill prompt custom")],
+    environmentOnly: true,
+    scope: "project-defaults",
+  },
+  {
+    id: "ship-instructions",
+    title: msg("Ship instructions"),
+    to: "/settings/source-control",
+    searchTerms: [msg("stage staged ship release deploy skill prompt custom")],
+    environmentOnly: true,
+    scope: "project-defaults",
+  },
+  {
     id: "project-actions",
     title: msg("Actions"),
     to: "/settings/projects",

@@ -63,6 +63,7 @@ const input = {
   mode: "preview",
   target: "test",
   workspaceRoot: "/repo",
+  instructions: { merge: "", ship: "" },
 } as const;
 it("releases a prepared repository if the next host is offline and starts no turn", async () => {
   const launch = vi.fn();
@@ -167,7 +168,7 @@ it("never labels two independently tested projects as a preview of the combined 
       history: [{ ...current, result: "verified", threadId: ThreadId.make("preview-" + i) }],
     },
   }));
-  const included = sources.map((s) => releaseKey(s, "abc"));
+  const included = sources.map((s) => releaseKey(s, { revision: "abc" }));
   expect(releaseSelection(sources, included).map((item) => item.preview)).toEqual([
     undefined,
     undefined,
@@ -200,7 +201,10 @@ it("removes a preview option when an extra selected revision has been replaced",
     },
   ];
   expect(
-    releaseSelection(sources, [releaseKey(checkout, "abc"), releaseKey(checkout, "old")]),
+    releaseSelection(sources, [
+      releaseKey(checkout, { revision: "abc" }),
+      releaseKey(checkout, { revision: "old" }),
+    ]),
   ).toEqual([]);
 });
 
@@ -283,11 +287,10 @@ it("merges staged work as its own commits without releasing, and stops when the 
   expect(change.mock.calls[0]?.[1]).toMatchObject({ mode: "ship", mergeOnly: true });
   const text = launch.mock.calls[0]?.[0].input.message.text;
   expect(text).toContain("Merge only");
-  expect(text).toContain("Do not change the version, tag, publish a release");
-  expect(text).toContain("do not skip review or tests");
-  expect(text).not.toContain("Ship these changes to production");
-  expect(text).toContain("the repository's configured git identity");
-  expect(text).toContain("first fetch its releaseRef");
+  expect(text).toContain("Do not release or deploy");
+  expect(text).toContain("Use the `merge` skill");
+  expect(text).not.toContain("`ship` skill");
+  expect(text).toContain("git update-ref <receipt>");
 
   launch.mockClear();
   const older = vi.fn().mockResolvedValue({ queue: { ...queue, current: ship } });
@@ -298,15 +301,19 @@ it("merges staged work as its own commits without releasing, and stops when the 
 
 it("releases what is already on the main branch in its own thread", async () => {
   const launch = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
-  await launchRelease({ ...input, title: "Ship", targetRef: "origin/main", tag: "v1.2.3", launch });
+  await launchRelease({
+    ...input,
+    instructions: { merge: "", ship: "https://git.example/skills/ship" },
+    title: "Ship",
+    targetRef: "origin/main",
+    tag: "v1.2.3",
+    launch,
+  });
   const turn = launch.mock.calls[0]?.[0].input;
   expect(turn.bootstrap.createThread.title).toBe("Ship");
   expect(turn.bootstrap.prepareWorktree.requireWorktree).toBe(true);
   expect(turn.message.text).toContain('"releaseRef":"origin/main","latestRelease":"v1.2.3"');
-  expect(turn.message.text).toContain("release.sh");
-  expect(turn.message.text).toContain("scripts/ship.json");
-  expect(turn.message.text).toContain("scripts/after-release.sh");
-  expect(turn.message.text).toContain("Never guess");
+  expect(turn.message.text).toContain("https://git.example/skills/ship");
 });
 
 const copy = {
@@ -329,8 +336,9 @@ const copy = {
   feature: "Feature",
   unconfirmed: "Unconfirmed",
   unavailable: "Unavailable",
+  working: "Working",
 };
-function releasePane(change = vi.fn()) {
+function releasePane(change = vi.fn(), options: Partial<Parameters<typeof releaseRows>[0]> = {}) {
   let draft = initialReleaseDraft();
   const launch = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
   const open = vi.fn();
@@ -358,7 +366,10 @@ function releasePane(change = vi.fn()) {
       read: vi.fn(),
       threadId: () => current.threadId,
       messageId: () => input.messageId,
+      instructions: input.instructions,
+      readThread: () => null,
       copy,
+      ...options,
     });
   return { rows, launch, open, draft: () => draft };
 }
@@ -399,4 +410,89 @@ it("stages an owned checkout in one press, showing progress and reporting a fail
     expected: null,
   });
   expect(pane.draft()).toMatchObject({ error: "", inspection: null });
+});
+
+const marked = {
+  ...queue.staged[0]!,
+  revision: "mark",
+  mark: "mark",
+  worktree: "/work",
+} as VcsReleaseQueue["staged"][number];
+const captured = { ...marked, revision: "captured" };
+
+it("stages a finished thread in one step and lets it be unstaged to keep working", async () => {
+  const change = vi.fn().mockResolvedValue({ queue: { ...queue, current: null } });
+  const onStaged = vi.fn();
+  const onUnstaged = vi.fn();
+  const pane = releasePane(change, { marks: true, onStaged, onUnstaged });
+  const row = (staged: VcsReleaseQueue["staged"], title: string) =>
+    pane.rows(staged, { inspect: "Inspect" }).find((item) => item.title === title);
+  row([], "Stage")?.onPress();
+  await vi.waitFor(() => expect(pane.draft().busy).toBe(false));
+  expect(change.mock.calls.map((call) => call[1])).toEqual([
+    { kind: "mark", threadId: ThreadId.make("fix"), title: "clock" },
+  ]);
+  expect(onStaged).toHaveBeenCalledOnce();
+  expect(row([marked], "Stage")).toBeUndefined();
+  row([marked], "Unstage")?.onPress();
+  await vi.waitFor(() => expect(pane.draft().busy).toBe(false));
+  expect(change).toHaveBeenLastCalledWith(expect.anything(), {
+    kind: "unstage",
+    revision: "mark",
+  });
+  expect(onUnstaged).toHaveBeenCalledExactlyOnceWith(host, ThreadId.make("fix"));
+});
+
+it("does not merge a staged thread whose agent is working again", async () => {
+  const change = vi.fn();
+  const running = { source: { activeRunId: "run" } } as unknown as ReturnType<
+    Parameters<typeof releaseRows>[0]["readThread"]
+  >;
+  const pane = releasePane(change, { readThread: () => running });
+  pane
+    .rows([marked])
+    .find((row) => row.title === "Merge")
+    ?.onPress();
+  await vi.waitFor(() => expect(pane.draft().busy).toBe(false));
+  expect(pane.draft().error).toBe("clock · Working");
+  expect(change).not.toHaveBeenCalled();
+});
+
+it("merges the work captured from a staged worktree and keeps it selected afterwards", async () => {
+  const launch = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+  const source = { ...checkout, queue: { ...queue, current: null, staged: [marked] } };
+  const included = [releaseKey(source, marked)];
+  const targets = releaseSelection([source], included);
+  const change = vi.fn().mockResolvedValue({
+    queue: {
+      ...queue,
+      staged: [captured],
+      current: { ...current, mode: "ship", target: "", revisions: ["captured"] },
+    },
+  });
+  await launchReleaseBatch({ ...input, targets, mode: "ship", target: "", launch, change });
+  expect(change.mock.calls[0]?.[1].revisions).toEqual(["mark"]);
+  expect(launch.mock.calls[0]?.[0].input.message.text).toContain('"revision":"captured"');
+  const after = { ...source, queue: { ...source.queue, staged: [captured] } };
+  expect(releaseSelection([after], included)[0]?.revisions).toEqual(["captured"]);
+});
+
+it("hands the agent the user's own merge and ship instructions, whatever they are", async () => {
+  const launch = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+  const change = vi
+    .fn()
+    .mockResolvedValue({ queue: { ...queue, current: { ...current, mode: "ship", target: "" } } });
+  await launchReleaseBatch({
+    ...input,
+    instructions: { merge: "https://git.example/skills.git", ship: "Run make release." },
+    targets: [checkout],
+    mode: "ship",
+    target: "",
+    launch,
+    change,
+  });
+  const text = launch.mock.calls[0]?.[0].input.message.text;
+  expect(text).toContain("https://git.example/skills.git");
+  expect(text).toContain("Run make release.");
+  expect(text).not.toMatch(/`(merge|ship)` skill/);
 });

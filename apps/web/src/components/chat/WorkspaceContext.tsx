@@ -69,6 +69,7 @@ export function WorkspaceContext({
   const queue = useEnvironmentQuery(
     cwd && permitted ? vcsEnvironment.projectReleases({ environmentId, input: { cwd } }) : null,
   ).data?.releaseQueue;
+  const staged = queue?.staged.some((fix) => fix.worktree && fix.threadId === threadId);
   const summary = tall && !detailsOpen;
   const showHeaderMachine = Boolean(machine) && (!detailsOpen || !visible.environment);
   const target = { environmentId, projectId: project.id, ...(threadId ? { threadId } : {}) };
@@ -135,7 +136,7 @@ export function WorkspaceContext({
             />
           ) : null}
           {queue && cwd ? <ReleaseQueueButton {...target} cwd={cwd} card="staged" /> : null}
-          {onSettle ? (
+          {onSettle && !(settled && staged) ? (
             <Button
               size="compact"
               variant="outline"

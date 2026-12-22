@@ -43,6 +43,11 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
   };
 });
 
+vi.mock(import("~/state/server"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  environmentServerConfigsAtom: Atom.make(new Map()) as never,
+}));
+
 vi.mock(import("~/state/use-atom-command"), () => ({
   useAtomCommand: (() => state.fetch) as never,
 }));
@@ -53,6 +58,7 @@ import { environmentThreadShells } from "../../state/threads";
 import { environmentProjects } from "../../state/projects";
 import { environmentSummaries } from "../../state/presentation";
 import { environmentSession } from "../../state/session";
+import { environmentServerConfigsAtom } from "../../state/server";
 import { WorkspaceContext } from "./WorkspaceContext";
 import { ReleaseQueueButton } from "./ReleaseQueue";
 import { act, fakeTimers, render } from "../../../test/render";
@@ -631,7 +637,7 @@ it("opens the active thread from workspace context and selects only its attached
   await expect.element(dialog.getByRole("checkbox", { name: "Clock" })).toBeChecked();
 });
 
-it("stages a thread in one click, then reads the stack's changes and ships from it", async ({
+it("on a server without marks, stages a thread in one click, then reads the stack's changes and ships from it", async ({
   onTestFinished,
 }) => {
   const threadId = ThreadId.make("clock");
@@ -740,4 +746,114 @@ it("stages a thread in one click, then reads the stack's changes and ships from 
   });
   await userEvent.keyboard("{Escape}");
   await expect.element(dialog).not.toBeInTheDocument();
+});
+
+it("marks a finished thread as staged, reads its worktree, and unstages it to keep working", async ({
+  onTestFinished,
+}) => {
+  const threadId = ThreadId.make("clock");
+  const revision = "1".repeat(40);
+  const empty = { staged: [], current: null, history: [] };
+  const fix = {
+    threadId,
+    title: "Clock",
+    base: revision,
+    head: revision,
+    revision,
+    mark: revision,
+    worktree: "/work/client",
+    count: 1,
+  };
+  const registry = AtomRegistry.make({
+    defaultIdleTTL: 60000,
+    initialValues: [
+      [
+        environmentServerConfigsAtom,
+        new Map([[environmentId, { environment: { capabilities: { releaseQueueMarks: true } } }]]),
+        { skipInitialRun: true },
+      ],
+    ] as never,
+  });
+  onTestFinished(() => registry.dispose());
+  const previews = vi.spyOn(reviewEnvironment, "diffPreview").mockReturnValue(
+    Atom.make(
+      AsyncResult.success({
+        sources: [
+          {
+            kind: "branch-range",
+            files: [
+              {
+                path: "a.ts",
+                previousPath: null,
+                additions: 3,
+                deletions: 0,
+                changeType: "new",
+              },
+            ],
+            diff: "",
+          },
+        ],
+      }),
+    ) as never,
+  );
+  onTestFinished(() => previews.mockRestore());
+  const onSettle = vi.fn();
+  const card = (settled: boolean) => (
+    <RegistryContext.Provider value={registry}>
+      <WorkspaceContext
+        project={{
+          environmentId,
+          id: ProjectId.make("app"),
+          title: "Client",
+          workspaceRoot: "/repo",
+          scripts: [],
+          defaultModelSelection: null,
+          createdAt: hoursAgo(5),
+          updatedAt: hoursAgo(1),
+        }}
+        threadId={threadId}
+        title="Clock"
+        machine="Home"
+        cwd="/work/client"
+        branch="clock"
+        status={null}
+        context={null}
+        ownsCheckout
+        working={false}
+        settled={settled}
+        detailsOpen={false}
+        onDetails={vi.fn()}
+        onDiff={vi.fn()}
+        onSettle={onSettle}
+      />
+    </RegistryContext.Provider>
+  );
+  releases({ releaseQueue: empty });
+  state.fetch.mockResolvedValue(
+    AsyncResult.success({ inspection: null, queue: { ...empty, staged: [fix] } }),
+  );
+  {
+    await using screen = await render(card(false));
+    await screen.getByRole("button", { name: "Stage", exact: true }).click();
+    await expect.poll(() => onSettle.mock.calls.length).toBe(1);
+    expect(state.fetch.mock.calls.map((call) => call[0].input.action)).toEqual([
+      { kind: "mark", threadId, title: "Clock" },
+    ]);
+  }
+  releases({ releaseQueue: { ...empty, staged: [fix] } });
+  state.fetch.mockResolvedValue(AsyncResult.success({ inspection: null, queue: empty }));
+  await using screen = await render(card(true));
+  await screen.getByRole("button", { name: "Staged 1", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Staged" });
+  await expect.element(dialog.getByText("+3", { exact: true })).toBeVisible();
+  expect(previews.mock.calls.at(-1)?.[0].input).toMatchObject({
+    cwd: "/work/client",
+    sourceKind: "branch-range",
+  });
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Unstage", exact: true }).click();
+  await expect
+    .poll(() => state.fetch.mock.calls.at(-1)?.[0].input.action)
+    .toEqual({ kind: "unstage", revision });
 });

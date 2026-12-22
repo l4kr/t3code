@@ -14,6 +14,8 @@ import {
   releaseKey,
   withoutReleaseSource,
   featureRevisions,
+  releaseInstructions,
+  unfinishedChange,
 } from "@t3tools/client-runtime/release-batch";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -37,12 +39,15 @@ import {
   GitBranchIcon,
   TagIcon,
   RefreshCwIcon,
+  Undo2Icon,
 } from "lucide-react";
 import { onReleaseQueue } from "../../releaseQueueShortcut";
 import { AsyncResult } from "effect/reactivity";
 import { useSyncExternalStore, useRef, useState } from "react";
 import { newThreadId, newMessageId } from "../../lib/utils";
-import { readProject, useProjects, useThreadShell } from "../../state/entities";
+import { readProject, readThreadShell, useProjects, useThreadShell } from "../../state/entities";
+import { useThreadActions } from "../../hooks/useThreadActions";
+import { environmentServerConfigsAtom } from "../../state/server";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery, useEnvironmentQuerySelector } from "../../state/query";
 import { useEnvironments, useEnvironmentProviders } from "../../state/environments";
@@ -76,6 +81,35 @@ interface Props {
   card?: "stage" | "staged";
   disabled?: boolean;
   onStaged?: (complete: boolean) => void;
+}
+
+type Fix = VcsReleaseQueue["staged"][number];
+
+function useThreadStaging(environmentId: EnvironmentId) {
+  const { settleThread, unsettleThread } = useThreadActions();
+  const change = useAtomCommand(vcsEnvironment.releaseQueue, { reportFailure: false });
+  const supported =
+    useAtomValue(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
+      .releaseQueueMarks === true;
+  const run = async (cwd: string, action: VcsReleaseQueueInput["action"]) => {
+    const result = await change({ environmentId, input: { cwd, action } });
+    if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+    return result.value.queue.staged;
+  };
+  const stage = async (cwd: string, threadId: ThreadId, title: string) =>
+    (await run(cwd, { kind: "mark", threadId, title })).find((fix) => fix.threadId === threadId);
+  const settle = async (threadId: ThreadId) => {
+    const settled = await settleThread(scopeThreadRef(environmentId, threadId));
+    if (settled._tag === "Failure") throw squashAtomCommandFailure(settled);
+  };
+  const unstage = async (cwd: string, fix: Fix) => {
+    await run(cwd, { kind: "unstage", revision: fix.revision });
+    const thread = scopeThreadRef(environmentId, fix.threadId);
+    if (!fix.worktree || readThreadShell(thread)?.settledOverride !== "settled") return;
+    const unsettled = await unsettleThread(thread);
+    if (unsettled._tag === "Failure") throw squashAtomCommandFailure(unsettled);
+  };
+  return { supported, stage, settle, unstage };
 }
 
 export function ReleaseQueueLauncher({
@@ -175,10 +209,30 @@ function ReleaseQueueTarget(props: Props) {
   const [inspectionError, setInspectionError] = useState<string | null>(null);
   const inspecting = useRef(false);
   const change = useAtomCommand(vcsEnvironment.releaseQueue, { reportFailure: false });
+  const staging = useThreadStaging(environmentId);
+  const toggle = async (threadId: ThreadId, fix: Fix | undefined) => {
+    inspecting.current = true;
+    setOpening(true);
+    const failed = await (async () => {
+      if (fix) return staging.unstage(cwd, fix);
+      await staging.stage(cwd, threadId, props.title ?? cwd);
+      props.onStaged?.(true);
+    })().then(
+      () => null,
+      (cause: unknown) => thrownErrorMessage(cause, m) ?? gt`Release queue unavailable`,
+    );
+    inspecting.current = false;
+    setOpening(false);
+    if (!failed) return;
+    setInspectionError(failed);
+    setOpen(true);
+  };
   const show = async () => {
     if (inspecting.current) return;
     setInspectionError(null);
     setSnapshot(null);
+    if (props.threadId && (held || (staging.supported && props.direct && props.onStaged)))
+      return toggle(props.threadId, held);
     if (props.onStaged) {
       inspecting.current = true;
       setOpening(true);
@@ -228,9 +282,13 @@ function ReleaseQueueTarget(props: Props) {
       : null,
   );
   const queue = releases.data?.releaseQueue;
+  const held = props.threadId
+    ? queue?.staged.find((fix) => fix.worktree && fix.threadId === props.threadId)
+    : undefined;
   const status = useReleaseStatusLabel(queue, releases.data?.latestReleaseTag);
   if (!permitted) return null;
   const stagedAlready = queue?.staged.some((fix) => fix.threadId === props.threadId);
+  const label = held ? gt`Unstage` : gt`Stage`;
   const content = (
     <>
       {opening ? <Spinner /> : <LayersIcon />}
@@ -269,11 +327,13 @@ function ReleaseQueueTarget(props: Props) {
           size="compact"
           variant="outline"
           className="min-w-0 flex-1"
-          disabled={opening || props.disabled}
+          disabled={
+            opening || (held ? queue?.current?.revisions.includes(held.revision) : props.disabled)
+          }
           onClick={() => void show()}
         >
-          {opening ? <Spinner /> : <PlusIcon />}
-          <span className="truncate">{stagedAlready ? gt`Stage again` : gt`Stage`}</span>
+          {opening ? <Spinner /> : held ? <Undo2Icon /> : <PlusIcon />}
+          <span className="truncate">{stagedAlready && !held ? gt`Stage again` : label}</span>
         </Button>
       ) : props.panel ? (
         <ThreadDetailsControl
@@ -362,7 +422,7 @@ function useReleaseThread({
           title,
         }
       : null);
-  return { selected, thread };
+  return { selected, thread, settings };
 }
 
 function QueueContent({
@@ -407,13 +467,14 @@ function QueueContent({
     (result) => hasReleaseChanges(AsyncResult.getOrElse(result, () => null)),
   );
   const selectedId = threadId ?? queue.staged[0]?.threadId;
-  const { selected, thread } = useReleaseThread({
+  const { selected, thread, settings } = useReleaseThread({
     environmentId,
     ...(selectedId ? { threadId: selectedId } : {}),
     ...(projectId ? { projectId } : {}),
     ...(title ? { title } : {}),
   });
   const canLaunch = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const staging = useThreadStaging(environmentId);
   const change = useAtomCommand(vcsEnvironment.releaseQueue, { reportFailure: false });
   const read = useAtomCommand(vcsEnvironment.refreshProjectReleases, { reportFailure: false });
   const canFetch = useAtomValue(vcsEnvironment.fetchProjectReleases.permissionAtom(environmentId));
@@ -429,7 +490,7 @@ function QueueContent({
   const [files, setFiles] = useState<string[]>(() => [...(initial?.inspection?.files ?? [])]);
   const [extra, setExtra] = useState<Source[]>([]);
   const [included, setIncluded] = useState(() =>
-    queue.staged.map((item) => releaseKey({ environmentId, cwd }, item.revision)),
+    queue.staged.map((item) => releaseKey({ environmentId, cwd }, item)),
   );
   const [target, setTarget] = useState("");
   const [selectTarget, setSelectTarget] = useState(false);
@@ -438,6 +499,10 @@ function QueueContent({
   );
   const previous = queue.staged.find((fix) => fix.threadId === threadId);
   const task = queue.current;
+  const whole =
+    staging.supported &&
+    !!selected?.worktreePath &&
+    projects.every((project) => project.workspaceRoot !== cwd);
   const currentThread = useThreadShell(
     task ? scopeThreadRef(task.owner ?? environmentId, task.threadId) : null,
   );
@@ -533,8 +598,8 @@ function QueueContent({
     const staged = saved.queue.staged.find((item) => item.threadId === threadId);
     if (staged)
       setIncluded([
-        ...included.filter((key) => !expected || key !== releaseKey(primary, expected)),
-        releaseKey(primary, staged.revision),
+        ...included.filter((key) => !previous || key !== releaseKey(primary, previous)),
+        releaseKey(primary, staged),
       ]);
     setInspection(null);
     if (staged && onStaged && dialogContent.current) {
@@ -566,12 +631,16 @@ function QueueContent({
     if (other.current) throw new Error(gt`Release in progress`);
     const added = { environmentId: host, cwd: root, queue: other };
     setExtra([...extra, added]);
-    setIncluded([...included, ...other.staged.map((item) => releaseKey(added, item.revision))]);
+    setIncluded([...included, ...other.staged.map((item) => releaseKey(added, item))]);
   };
   const prepare = async (mode: "ship" | "merge" | "preview", reuse = false) => {
     if (!thread || !canLaunch || !selections.length) return;
     const project = readProject(scopeProjectRef(environmentId, projectId ?? thread.projectId));
     if (!project) throw new Error(gt`Release queue unavailable`);
+    const unfinished = unfinishedChange(selections, (host, threadId) =>
+      readThreadShell(scopeThreadRef(host, threadId)),
+    );
+    if (unfinished) throw new Error(unfinished + " · " + gt`Working`);
     const id = newThreadId();
     const label = mode === "ship" ? gt`Ship` : mode === "merge" ? gt`Merge` : gt`Preview`;
     await launchReleaseBatch({
@@ -585,13 +654,15 @@ function QueueContent({
       projectId: project.id,
       targets: reuse
         ? selections
-        : selections.map(({ environmentId, cwd, revisions }) => ({
+        : selections.map(({ environmentId, cwd, revisions, fixes }) => ({
             environmentId,
             cwd,
             revisions,
+            fixes,
           })),
       change: (repository, action) => run(action, repository),
       launch,
+      instructions: releaseInstructions(settings, project.id),
     });
     if (dialogContent.current) close();
   };
@@ -608,6 +679,7 @@ function QueueContent({
       workspaceRoot: project.workspaceRoot,
       projectId: project.id,
       launch,
+      instructions: releaseInstructions(settings, project.id),
     });
     if (dialogContent.current) close();
   };
@@ -627,13 +699,22 @@ function QueueContent({
           <span className="min-w-0 flex-1 truncate font-medium">
             {title ?? thread?.title ?? cwd}
           </span>
-          {threadId && changed ? (
+          {threadId && changed && !previous?.worktree ? (
             <Button
               variant="outline"
               size="sm"
-              disabled={busy}
-              onClick={() => void execute(inspect)}
-            >{gt`Inspect files`}</Button>
+              disabled={busy || (whole && !!selected?.source.activeRunId)}
+              onClick={() =>
+                void execute(async () => {
+                  if (!whole) return inspect();
+                  const fix = await staging.stage(cwd, threadId, title ?? thread?.title ?? cwd);
+                  if (fix) setIncluded([...included, releaseKey(primary, fix)]);
+                  if (selected?.worktreePath === cwd) await staging.settle(threadId);
+                })
+              }
+            >
+              {whole ? gt`Stage` : gt`Inspect files`}
+            </Button>
           ) : null}
         </div>
       )}
@@ -742,12 +823,12 @@ function QueueContent({
                   <Checkbox
                     aria-label={fix.title}
                     disabled={busy || !!task}
-                    checked={included.includes(releaseKey(source, fix.revision))}
+                    checked={included.includes(releaseKey(source, fix))}
                     onCheckedChange={(v) =>
                       setIncluded(
                         v
-                          ? [...included, releaseKey(source, fix.revision)]
-                          : included.filter((x) => x !== releaseKey(source, fix.revision)),
+                          ? [...included, releaseKey(source, fix)]
+                          : included.filter((x) => x !== releaseKey(source, fix)),
                       )
                     }
                   />
@@ -769,16 +850,15 @@ function QueueContent({
                         disabled={
                           busy ||
                           task?.revisions.includes(fix.revision) ||
-                          source.queue.staged.some((child) =>
-                            child.dependencies?.includes(fix.revision),
+                          source.queue.staged.some(
+                            (child) =>
+                              !child.worktree && child.dependencies?.includes(fix.revision),
                           )
                         }
                         onClick={() =>
                           void execute(async () => {
-                            await run({ kind: "unstage", revision: fix.revision });
-                            setIncluded(
-                              included.filter((key) => key !== releaseKey(source, fix.revision)),
-                            );
+                            await staging.unstage(cwd, fix);
+                            setIncluded(included.filter((key) => key !== releaseKey(source, fix)));
                           })
                         }
                       >{gt`Unstage`}</Button>
@@ -858,7 +938,7 @@ function QueueContent({
           onClick={() =>
             setIncluded(
               sources.flatMap((source) =>
-                source.queue.staged.map((fix) => releaseKey(source, fix.revision)),
+                source.queue.staged.map((fix) => releaseKey(source, fix)),
               ),
             )
           }
@@ -877,7 +957,7 @@ function QueueContent({
         {related.length &&
         (attached.length ||
           sources.some((repo) =>
-            repo.queue.staged.some((item) => !related.includes(releaseKey(repo, item.revision))),
+            repo.queue.staged.some((item) => !related.includes(releaseKey(repo, item))),
           )) ? (
           <Button
             size="sm"
