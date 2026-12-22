@@ -36,6 +36,7 @@ import {
 } from "./toast.logic";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { useWorkingThreadPopout } from "~/threadPopoutStore";
+import { POPUP_MOTION_CLASS } from "./popup-styles";
 import { PortalContainerContext } from "./portal-container";
 import { SharedTooltipTrigger } from "./shared-tooltip";
 
@@ -854,7 +855,8 @@ function AnchoredToasts() {
             >
               <Toast.Root
                 className={cn(
-                  "dropdown-glass relative overflow-visible text-balance text-popover-foreground text-xs shadow-xl shadow-black/25 transition-[scale,opacity] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0",
+                  POPUP_MOTION_CLASS,
+                  "dropdown-glass relative overflow-visible text-balance text-popover-foreground text-xs shadow-xl shadow-black/25",
                   tooltipStyle ? "rounded-md" : "rounded-lg",
                 )}
                 data-slot="toast-popup"

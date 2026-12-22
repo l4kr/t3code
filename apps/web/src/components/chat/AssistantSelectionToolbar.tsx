@@ -33,7 +33,9 @@ import {
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { Button } from "../ui/button";
+import { POPUP_ENTER_CLASS } from "../ui/popup-styles";
 import { usePortalContainer } from "../ui/portal-container";
+import { cn } from "~/lib/utils";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 
 export function AssistantSelectionToolbar({
@@ -281,7 +283,10 @@ export function AssistantSelectionToolbar({
       ref={toolbarRef}
       role="toolbar"
       aria-label={gt`Selection actions`}
-      className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+      className={cn(
+        POPUP_ENTER_CLASS,
+        "fixed z-50 flex origin-bottom-left flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg",
+      )}
       onPointerDown={(event) => event.preventDefault()}
       onKeyDown={(event) => {
         event.stopPropagation();

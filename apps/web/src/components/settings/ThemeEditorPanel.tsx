@@ -35,6 +35,7 @@ import { useViewportSize } from "../../hooks/useViewportSize";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { POPUP_ENTER_CLASS } from "../ui/popup-styles";
 import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -1221,8 +1222,9 @@ export function ThemeEditorPanel({
     <div
       aria-label={isEditing ? gt`Edit theme` : gt`Create theme`}
       className={cn(
+        POPUP_ENTER_CLASS,
         "dialog-glass fixed z-[110] flex max-h-[min(42rem,calc(100dvh-6rem))] w-[min(26rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border text-popover-foreground",
-        position === null && "bottom-4 right-4",
+        position === null && "bottom-4 right-4 origin-bottom-right",
         isMinimized && "max-h-none",
       )}
       data-theme-editor-panel

@@ -41,6 +41,7 @@ import { CommandBlock } from "~/components/CommandBlock";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem } from "~/components/ui/menu";
+import { POPUP_ENTER_CLASS } from "~/components/ui/popup-styles";
 import { toastManager } from "~/components/ui/toast";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
@@ -1086,7 +1087,10 @@ export function ServerBrowserSurface(props: {
         ) : null}
         {fileChooser && control?.controller === "you" ? (
           <div
-            className="absolute inset-x-2 top-2 z-10 flex flex-col gap-2 rounded-lg border border-border bg-background p-3 shadow-lg"
+            className={cn(
+              POPUP_ENTER_CLASS,
+              "absolute inset-x-2 top-2 z-10 flex origin-top flex-col gap-2 rounded-lg border border-border bg-background p-3 shadow-lg",
+            )}
             role="dialog"
             aria-label={gt`Choose files for the page`}
           >
@@ -1130,7 +1134,10 @@ export function ServerBrowserSurface(props: {
         ) : null}
         {control?.dialog ? (
           <div
-            className="absolute inset-x-2 top-2 z-10 flex flex-col gap-2 rounded-lg border border-border bg-background p-3 shadow-lg"
+            className={cn(
+              POPUP_ENTER_CLASS,
+              "absolute inset-x-2 top-2 z-10 flex origin-top flex-col gap-2 rounded-lg border border-border bg-background p-3 shadow-lg",
+            )}
             role="dialog"
             aria-label={gt`Browser dialog`}
           >

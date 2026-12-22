@@ -69,7 +69,7 @@ import { msg } from "gt-i18n";
 import { memo, useEffect, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { LiquidGlassView } from "nitro-ui-glass";
-import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
+import { ScrollView, ScrollViewContent, Text, View, type ViewRef } from "nitro-ui-renderer";
 
 import { openModelPicker, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
 import type { ModelOption } from "../modelPicker/modelOptions.ts";
@@ -103,6 +103,20 @@ const PATH_SEARCH_DEBOUNCE_MS = 200;
 const PATH_SEARCH_LIMIT = 20;
 const PULL_REQUEST_SEARCH_DEBOUNCE_MS = 180;
 const MAX_LIST_HEIGHT = 180;
+
+function animateMenuIn(view: ViewRef | null) {
+  if (view === null) return;
+  view.opacity = 0;
+  view.setScale(0.96, 0.96, 1);
+  view.setTranslation(0, 12, 0);
+  view
+    .animateSpring(0.3, 0.85, () => {
+      view.opacity = 1;
+      view.setScale(1, 1, 1);
+      view.setTranslation(0, 0, 0);
+    })
+    .startAnimation();
+}
 
 type CommandItem =
   | {
@@ -923,6 +937,7 @@ function MenuPopover(props: {
   };
   return (
     <View
+      ref={animateMenuIn}
       style={{
         cornerRadius: 16,
         ...(Platform.OS === "android"

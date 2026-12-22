@@ -18,7 +18,9 @@ import {
   useClientSettings,
   useClientSettingsHydrationStatus,
 } from "~/hooks/useSettings";
+import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
+import { POPUP_ENTER_CLASS } from "../ui/popup-styles";
 import { toastManager } from "../ui/toast";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -81,7 +83,7 @@ function LabsWarning({ targetHash }: { readonly targetHash: string }) {
         role="dialog"
         aria-labelledby="labs-warning-title"
         aria-describedby="labs-warning-description"
-        className="dialog-glass w-full max-w-md rounded-2xl border p-6"
+        className={cn(POPUP_ENTER_CLASS, "dialog-glass w-full max-w-md rounded-2xl border p-6")}
       >
         <FlaskConicalIcon className="size-6 text-muted-foreground" aria-hidden />
         <h2 id="labs-warning-title" className="mt-4 text-lg leading-tight font-semibold">

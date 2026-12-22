@@ -24,6 +24,7 @@ import {
 import { Button } from "~/components/ui/button";
 import { closeOpenPopups } from "~/components/ui/open-popups";
 import { Kbd, KbdGroup } from "./kbd";
+import { POPUP_ENTER_CLASS } from "./popup-styles";
 import { usePortalContainer } from "./portal-container";
 
 const CommandDialog = CommandDialogPrimitive.Root;
@@ -157,6 +158,7 @@ function CommandOverlayPopup({ className, ...props }: React.ComponentProps<"div"
     <div className={COMMAND_VIEWPORT_CLASS} style={viewportStyle}>
       <div
         className={cn(
+          POPUP_ENTER_CLASS,
           DIALOG_SURFACE_CLASS,
           DIALOG_POPUP_LAYOUT_CLASS,
           COMMAND_POPUP_CLASS,

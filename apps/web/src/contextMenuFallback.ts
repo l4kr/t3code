@@ -229,6 +229,38 @@ function clampMenuPosition(
   const top = Math.min(Math.max(4, preferredTop), Math.max(4, view.innerHeight - rect.height - 4));
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
+  return { left, top };
+}
+
+const MENU_MOTION_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
+
+function animateMenu(
+  menu: HTMLDivElement,
+  view: Window,
+  keyframes: Keyframe[],
+  options: KeyframeAnimationOptions,
+): Animation | null {
+  if (typeof menu.animate !== "function") return null;
+  if (view.matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+  return menu.animate(keyframes, { easing: MENU_MOTION_EASING, ...options });
+}
+
+function removeMenu(menu: HTMLDivElement, view: Window) {
+  const exit = animateMenu(menu, view, [{ opacity: 0, scale: "0.97" }], {
+    duration: 130,
+    fill: "forwards",
+  });
+  if (!exit) {
+    menu.remove();
+    return;
+  }
+  const active = menu.ownerDocument.activeElement;
+  if (menu.contains(active)) (active as HTMLElement).blur();
+  menu.inert = true;
+  menu.removeAttribute("role");
+  delete menu.dataset.contextMenu;
+  const remove = () => menu.remove();
+  exit.finished.then(remove, remove);
 }
 
 function isNodeWithinMenuStack(target: EventTarget | null, menuStack: readonly HTMLDivElement[]) {
@@ -336,7 +368,7 @@ export function showContextMenuFallback<T extends string>(
       const shouldRestoreFocus =
         restoreFocus && isNodeWithinMenuStack(ownerDocument.activeElement, menuStack);
       for (const menu of menuStack) {
-        menu.remove();
+        removeMenu(menu, view);
       }
       if (shouldRestoreFocus && previouslyFocusedElement?.isConnected) {
         previouslyFocusedElement.focus({ preventScroll: true });
@@ -444,7 +476,8 @@ export function showContextMenuFallback<T extends string>(
       }
       while (menuStack.length > level) {
         submenuTriggerStack.pop()?.setAttribute("aria-expanded", "false");
-        menuStack.pop()?.remove();
+        const menu = menuStack.pop();
+        if (menu) removeMenu(menu, view);
       }
     };
 
@@ -457,6 +490,7 @@ export function showContextMenuFallback<T extends string>(
     ) => {
       closeMenusFromLevel(level);
 
+      let entrance: Animation | null = null;
       const menu = document.createElement("div");
       menu.className =
         "dropdown-glass fixed z-[10000] min-w-32 max-w-sm overflow-hidden rounded-lg bg-clip-padding text-popover-foreground outline-none [-webkit-app-region:no-drag]";
@@ -609,6 +643,7 @@ export function showContextMenuFallback<T extends string>(
           };
           const openSubmenu = (focusFirstItem = false) => {
             if (submenuTriggerStack[level + 1] !== button || !menuStack[level + 1]) {
+              entrance?.finish();
               const rect = button.getBoundingClientRect();
               const nextLeft = rect.right + 4;
               const nextTop = rect.top;
@@ -764,8 +799,16 @@ export function showContextMenuFallback<T extends string>(
       submenuTriggerStack[level] = parentTrigger;
 
       requestAnimationFrame(() => {
+        if (!menu.isConnected || menuStack[level] !== menu) return;
+        const place = (anchorLeft: number, menuLeft = anchorLeft) => {
+          const { left, top } = clampMenuPosition(menu, menuLeft, preferredTop, view);
+          menu.style.transformOrigin = `${anchorLeft - left}px ${preferredTop - top}px`;
+          entrance = animateMenu(menu, view, [{ opacity: 0, scale: "0.95" }, {}], {
+            duration: 220,
+          });
+        };
         if (!parentTrigger) {
-          clampMenuPosition(menu, preferredLeft, preferredTop, view);
+          place(preferredLeft);
           return;
         }
         // A fixed menu near the right edge shrinks to the space left; measure its real width.
@@ -774,7 +817,8 @@ export function showContextMenuFallback<T extends string>(
         const roomLeft = parentTrigger.getBoundingClientRect().left - 4;
         const roomRight = view.innerWidth - preferredLeft;
         const flipLeft = width > roomRight && roomLeft > roomRight;
-        clampMenuPosition(menu, flipLeft ? roomLeft - width : preferredLeft, preferredTop, view);
+        if (flipLeft) place(roomLeft, roomLeft - width);
+        else place(preferredLeft);
       });
     };
 

@@ -20,7 +20,9 @@ import {
 } from "~/lib/selectionActions";
 
 import { Button } from "../ui/button";
+import { POPUP_ENTER_CLASS } from "../ui/popup-styles";
 import { usePortalContainer } from "../ui/portal-container";
+import { cn } from "~/lib/utils";
 
 export interface FileLineSelectionRange {
   readonly startLine: number;
@@ -249,7 +251,10 @@ export function FileSelectionToolbar({
       role="toolbar"
       aria-label={gt`Selection actions`}
       data-file-selection-toolbar=""
-      className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+      className={cn(
+        POPUP_ENTER_CLASS,
+        "fixed z-50 flex origin-bottom-left flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg",
+      )}
       onPointerDown={(event) => {
         event.preventDefault();
         event.stopPropagation();
