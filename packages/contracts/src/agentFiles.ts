@@ -61,9 +61,10 @@ export const AgentFileWriteInput = Schema.Struct({
 });
 export type AgentFileWriteInput = typeof AgentFileWriteInput.Type;
 
-export const AgentFileWriteResult = Schema.Struct({
-  status: Schema.Literals(["saved", "changed"]),
-});
+export const AgentFileWriteResult = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("saved"), revision: Schema.NullOr(Schema.String) }),
+  Schema.Struct({ status: Schema.Literal("changed") }),
+]);
 export type AgentFileWriteResult = typeof AgentFileWriteResult.Type;
 
 const AGENT_FILE_ERROR_MESSAGES = {

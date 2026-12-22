@@ -14,7 +14,7 @@ import {
   releaseKey,
   withoutReleaseSource,
   featureRevisions,
-  releaseInstructions,
+  projectInstructions,
   unfinishedChange,
 } from "@t3tools/client-runtime/release-batch";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -475,6 +475,7 @@ function QueueContent({
   });
   const canLaunch = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const staging = useThreadStaging(environmentId);
+  const configs = useAtomValue(environmentServerConfigsAtom);
   const change = useAtomCommand(vcsEnvironment.releaseQueue, { reportFailure: false });
   const read = useAtomCommand(vcsEnvironment.refreshProjectReleases, { reportFailure: false });
   const canFetch = useAtomValue(vcsEnvironment.fetchProjectReleases.permissionAtom(environmentId));
@@ -633,6 +634,10 @@ function QueueContent({
     setExtra([...extra, added]);
     setIncluded([...included, ...other.staged.map((item) => releaseKey(added, item))]);
   };
+  const instructionsFor = (id: ProjectId) =>
+    projectInstructions({ ...primary, projectId: id }, projects, (host) =>
+      host === environmentId ? settings : configs.get(host)?.settings,
+    );
   const prepare = async (mode: "ship" | "merge" | "preview", reuse = false) => {
     if (!thread || !canLaunch || !selections.length) return;
     const project = readProject(scopeProjectRef(environmentId, projectId ?? thread.projectId));
@@ -662,7 +667,7 @@ function QueueContent({
           })),
       change: (repository, action) => run(action, repository),
       launch,
-      instructions: releaseInstructions(settings, project.id),
+      instructions: instructionsFor(project.id),
     });
     if (dialogContent.current) close();
   };
@@ -679,7 +684,7 @@ function QueueContent({
       workspaceRoot: project.workspaceRoot,
       projectId: project.id,
       launch,
-      instructions: releaseInstructions(settings, project.id),
+      instructions: instructionsFor(project.id)(primary),
     });
     if (dialogContent.current) close();
   };

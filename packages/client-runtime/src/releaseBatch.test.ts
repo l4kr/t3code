@@ -20,6 +20,7 @@ import {
   featureRevisions,
   releaseSelection,
   releaseRows,
+  unreleasedWork,
   initialReleaseDraft,
 } from "./releaseBatch.ts";
 
@@ -63,7 +64,7 @@ const input = {
   mode: "preview",
   target: "test",
   workspaceRoot: "/repo",
-  instructions: { merge: "", ship: "" },
+  instructions: () => ({ merge: "", ship: "" }),
 } as const;
 it("releases a prepared repository if the next host is offline and starts no turn", async () => {
   const launch = vi.fn();
@@ -480,6 +481,44 @@ it("merges the work captured from a staged worktree and keeps it selected afterw
   expect(change.mock.calls[1]?.[1].revisions).toEqual(["mark"]);
 });
 
+it("gives each repository in a batch its own project's instructions", async () => {
+  const launch = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+  const change = vi.fn((target: { environmentId: string }) =>
+    Promise.resolve({
+      queue: {
+        ...queue,
+        current: {
+          ...current,
+          mode: "ship",
+          target: "",
+          part: { index: target.environmentId === host ? 0 : 1, total: 2 },
+        },
+      },
+    }),
+  );
+  await launchReleaseBatch({
+    ...input,
+    mode: "ship",
+    target: "",
+    launch,
+    change: change as never,
+    instructions: ({ environmentId }) => ({ merge: "", ship: "ship like " + environmentId }),
+  });
+  const text = launch.mock.calls[0]?.[0].input.message.text;
+  expect(text).toMatch(/on environment home:[^]*ship like home[^]*on environment secondary:/);
+  expect(text).toContain("ship like secondary");
+});
+
+it("offers Ship after a merge in a repository that has no release tags", () => {
+  const status = { targetRef: "origin/main", latestReleaseTag: null, unshippedCount: 0 };
+  const run = { ...current, mode: "ship", result: "landed" } as const;
+  const after = (history: VcsReleaseQueue["history"]) =>
+    unreleasedWork({ ...status, releaseQueue: { ...queue, current: null, history } });
+  expect(after([])).toBeNull();
+  expect(after([{ ...run, mergeOnly: true }])).toEqual({ targetRef: "origin/main", tag: null });
+  expect(after([run, { ...run, mergeOnly: true }])).toBeNull();
+});
+
 it("hands the agent the user's own merge and ship instructions, whatever they are", async () => {
   const launch = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
   const change = vi
@@ -487,7 +526,7 @@ it("hands the agent the user's own merge and ship instructions, whatever they ar
     .mockResolvedValue({ queue: { ...queue, current: { ...current, mode: "ship", target: "" } } });
   await launchReleaseBatch({
     ...input,
-    instructions: { merge: "https://git.example/skills.git", ship: "Run make release." },
+    instructions: () => ({ merge: "https://git.example/skills.git", ship: "Run make release." }),
     targets: [checkout],
     mode: "ship",
     target: "",

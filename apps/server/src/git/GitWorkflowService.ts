@@ -252,7 +252,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const readReleaseStatus = makeReleaseStatusReader(git);
-  const isWorking = yield* WorktreeActivity;
+  const activity = yield* WorktreeActivity;
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
   const checkoutRoot = (rootPath: string) =>
@@ -638,7 +638,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
       const staged = yield* stagedWorktrees(git, input.cwd).pipe(Effect.mapError(unknown));
       if (staged.length) {
         const target = yield* checkoutRoot(path.resolve(input.cwd, input.path));
-        const held = yield* Effect.forEach(staged, checkoutRoot);
+        const held = yield* Effect.forEach(staged, ({ worktree }) => checkoutRoot(worktree));
         if (held.some((worktree) => path.relative(target, worktree) === ""))
           return yield* refuse("This worktree is staged. Unstage it first.");
       }
@@ -691,9 +691,26 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     releaseQueue: Effect.fn("GitWorkflowService.releaseQueue")(function* (input) {
       const handle = yield* ensureGitCommand("GitWorkflowService.releaseQueue", input.cwd);
       const cwd = handle.repository.rootPath;
-      const change = changeReleaseQueue(git, fileSystem, path, isWorking, { ...input, cwd });
+      const change = changeReleaseQueue(git, fileSystem, path, activity, { ...input, cwd });
       if (input.action.kind !== "prepare") return yield* withCheckoutLease(cwd, change);
-      const folders = [cwd, ...(yield* stagedWorktrees(git, cwd))];
+      const marked = yield* stagedWorktrees(git, cwd);
+      const homes = yield* Effect.forEach(marked, ({ threadId }) => activity.homeOf(threadId)).pipe(
+        Effect.mapError(
+          (cause) =>
+            new GitCommandError({
+              operation: "GitWorkflowService.releaseQueue",
+              command: "git",
+              cwd,
+              detail: "Could not check whether the staged agents are finished.",
+              cause,
+            }),
+        ),
+      );
+      const folders = [
+        cwd,
+        ...marked.map(({ worktree }) => worktree),
+        ...homes.filter((home) => home !== null),
+      ];
       const roots = yield* Effect.forEach(folders, checkoutRoot);
       return yield* [...new Set([...folders.map((folder) => path.resolve(folder)), ...roots])]
         .toSorted()

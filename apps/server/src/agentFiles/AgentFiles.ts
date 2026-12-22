@@ -42,15 +42,7 @@ import * as ServerSettings from "../serverSettings.ts";
 const MAX_ITEM_BYTES = 8 * 1024 * 1024;
 const MAX_ITEM_FILES = 2_000;
 const MAX_DEPTH = 12;
-const SKIPPED_NAMES = new Set([
-  "node_modules",
-  "__pycache__",
-  ".git",
-  ".venv",
-  ".DS_Store",
-  ".env",
-  ".env.local",
-]);
+const SKIPPED_NAMES = new Set(["node_modules", "__pycache__", ".git", ".venv", ".DS_Store"]);
 const RESERVED_NAME = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?$/i;
 const REFUSED_CHARACTERS = /[<>:"|?*\\/\u0000-\u001f]/;
 
@@ -61,7 +53,9 @@ const isPortableName = (name: string) =>
   !/[. ]$/.test(name) &&
   !RESERVED_NAME.test(name);
 const isSkipped = (name: string) =>
-  SKIPPED_NAMES.has(name) || name.startsWith(ATOMIC_WRITE_TEMP_PREFIX);
+  SKIPPED_NAMES.has(name) ||
+  /^\.env(?:\.|$)/i.test(name) ||
+  name.startsWith(ATOMIC_WRITE_TEMP_PREFIX);
 const isSyncedPath = (path: string) => {
   const names = path.split("/");
   return (
@@ -719,7 +713,7 @@ const make = Effect.gen(function* () {
     if (item !== undefined && item.problem === null) yield* savePrevious(item);
     yield* writeFile(file, input.contents).pipe(Effect.mapError(failWrite));
     yield* Queue.offer(changes, undefined);
-    return { status: "saved" as const };
+    return { status: "saved" as const, revision: (yield* readEdited(file)).revision };
   }, lock.withPermits(1));
 
   const restore: AgentFiles["Service"]["restore"] = Effect.fn("AgentFiles.restore")(function* ({

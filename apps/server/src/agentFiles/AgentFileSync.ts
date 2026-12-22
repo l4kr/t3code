@@ -161,6 +161,7 @@ const make = Effect.gen(function* () {
       );
       if (found.status !== 200) return false;
       const bundle = yield* decodeBundle(found.body).pipe(Effect.mapError(unreachable));
+      if (!(yield* isEnabled)) return false;
       return Result.isSuccess(yield* Effect.result(files.offer(bundle)));
     });
     const push = Effect.fnUntraced(function* (version: AgentFileVersion) {
@@ -183,6 +184,7 @@ const make = Effect.gen(function* () {
 
     let complete = true;
     for (const id of new Set([...local.keys(), ...remote.keys()])) {
+      if (!(yield* isEnabled)) return false;
       const here = local.get(id);
       const there = remote.get(id);
       if (there !== undefined && AgentFiles.isNewer(there, here)) {

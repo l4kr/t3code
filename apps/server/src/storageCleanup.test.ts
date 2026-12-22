@@ -26,7 +26,7 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "./config.ts";
-import { changeReleaseQueue } from "./git/releaseQueue.ts";
+import { changeReleaseQueue, WorktreeActivity } from "./git/releaseQueue.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as StorageMap from "./storage/StorageMap.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
@@ -2804,10 +2804,16 @@ describe("storage cleanup reports and local file policies", () => {
         const git = yield* GitVcsDriver.GitVcsDriver;
         const path = yield* Path.Path;
         const change = (action: VcsReleaseQueueInput["action"]) =>
-          changeReleaseQueue(git, fixture.fs, path, () => Effect.succeed(false), {
-            cwd: fixture.worktree,
-            action,
-          });
+          changeReleaseQueue(
+            git,
+            fixture.fs,
+            path,
+            Context.get(Context.empty(), WorktreeActivity),
+            {
+              cwd: fixture.worktree,
+              action,
+            },
+          );
         fixture.setThreads([
           shell({ branch: "feature", worktreePath: fixture.worktree, archivedAt: at(-DAY_MS) }),
         ]);

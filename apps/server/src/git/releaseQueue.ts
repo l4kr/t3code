@@ -2,6 +2,7 @@ import {
   GitCommandError,
   VcsReleaseQueue,
   VcsReleaseProof,
+  type ThreadId,
   type VcsReleaseQueueInput,
   type VcsReleaseQueueResult,
 } from "@t3tools/contracts";
@@ -14,9 +15,18 @@ import * as Schema from "effect/Schema";
 import type { ProjectionStoreV2Error } from "../orchestration-v2/ProjectionStore.ts";
 import type { GitVcsDriver, ExecuteGitInput } from "../vcs/GitVcsDriver.ts";
 
-export const WorktreeActivity = Context.Reference<
-  (worktree: string) => Effect.Effect<boolean, ProjectionStoreV2Error>
->("t3/git/releaseQueue/WorktreeActivity", { defaultValue: () => () => Effect.succeed(true) });
+export const WorktreeActivity = Context.Reference<{
+  readonly isWorking: (
+    worktree: string,
+    threadId: ThreadId,
+  ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
+  readonly homeOf: (threadId: ThreadId) => Effect.Effect<string | null, ProjectionStoreV2Error>;
+}>("t3/git/releaseQueue/WorktreeActivity", {
+  defaultValue: () => ({
+    isWorking: () => Effect.succeed(true),
+    homeOf: () => Effect.succeed(null),
+  }),
+});
 
 const decodeProof = Schema.decodeEffect(Schema.fromJsonString(VcsReleaseProof));
 const QUEUE = "refs/l4code/release-queue";
@@ -31,7 +41,10 @@ const failure = (cwd: string, detail: string) =>
   new GitCommandError({ operation: "ReleaseQueue", cwd, command: "git", detail });
 
 function commands(git: GitVcsDriver["Service"], cwd: string) {
-  return (args: string[], options: Partial<Pick<ExecuteGitInput, "stdin" | "env">> = {}) =>
+  return (
+    args: string[],
+    options: Partial<Pick<ExecuteGitInput, "stdin" | "env" | "maxOutputBytes">> = {},
+  ) =>
     git
       .execute({ cwd, operation: "ReleaseQueue", args, ...options })
       .pipe(Effect.map((result) => result.stdout));
@@ -50,6 +63,37 @@ const isAncestor = (run: ReturnType<typeof commands>, ancestor: string, commit: 
 const changedFiles = (run: ReturnType<typeof commands>, from: string, to: string) =>
   run(["diff", "--no-renames", "--name-only", "-z", from, to, "--"]).pipe(
     Effect.map((files) => files.split("\0").filter(Boolean)),
+  );
+
+const changedLines = (run: ReturnType<typeof commands>, from: string, to: string) =>
+  run(
+    [
+      "-c",
+      "core.quotePath=false",
+      "diff",
+      "--no-renames",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      "-U0",
+      from,
+      to,
+      "--",
+    ],
+    { maxOutputBytes: 64 * 1024 * 1024 },
+  ).pipe(
+    Effect.map((diff) => {
+      const lines = new Set<string>();
+      for (const section of diff.split(/^diff --git /m).slice(1)) {
+        const [file = "", ...rest] = section.split("\n");
+        const hunks = rest.slice(rest.findIndex((line) => line.startsWith("@@")));
+        const changed = rest.some((line) => line.startsWith("@@"))
+          ? hunks.filter((line) => /^[+-].*[\p{L}\p{N}]/u.test(line))
+          : [];
+        for (const line of changed.length ? changed : [""]) lines.add(file + "\0" + line.trimEnd());
+      }
+      return lines;
+    }),
   );
 
 type QueueCache = Map<string, { signature: string; lock?: string; queue: VcsReleaseQueue }>;
@@ -114,7 +158,9 @@ export const stagedWorktrees = Effect.fn("ReleaseQueue.stagedWorktrees")(functio
   const commonDir = yield* git.gitCommonDir(cwd);
   if (!commonDir) return [];
   const { queue } = yield* readReleaseQueue(git, commonDir);
-  return queue.staged.flatMap((fix) => (fix.worktree ? [fix.worktree] : []));
+  return queue.staged.flatMap(({ worktree, threadId }) =>
+    worktree ? [{ worktree, threadId }] : [],
+  );
 });
 
 const readProof = Effect.fn("ReleaseQueue.readProof")(function* (
@@ -141,8 +187,12 @@ const readProof = Effect.fn("ReleaseQueue.readProof")(function* (
       const commit = proof.landed?.[fix.revision];
       if (!commit || !(yield* isAncestor(run, commit, receipt))) return false;
       if (yield* isAncestor(run, commit, current.base)) return false;
-      const files = new Set(yield* changedFiles(run, commit + "^", commit));
-      return (yield* changedFiles(run, fix.base, fix.revision)).some((file) => files.has(file));
+      const work = [...(yield* changedLines(run, fix.base, fix.revision))];
+      const carried = yield* changedLines(run, commit + "^", commit);
+      if (!work.some((line) => carried.has(line))) return false;
+      const landed = yield* changedLines(run, current.base, receipt);
+      const found = work.filter((line) => carried.has(line) || landed.has(line));
+      return found.length * 2 >= work.length;
     },
     Effect.orElseSucceed(() => false),
   );
@@ -345,7 +395,7 @@ export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
   git: GitVcsDriver["Service"],
   fs: FileSystem.FileSystem,
   path: Path.Path,
-  isWorking: (typeof WorktreeActivity)["Service"],
+  activity: (typeof WorktreeActivity)["Service"],
   input: VcsReleaseQueueInput,
 ) {
   const { cwd, action } = input;
@@ -395,9 +445,9 @@ export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
   ) {
     if (!(yield* fs.exists(worktree).pipe(Effect.orElseSucceed(() => false))))
       return yield* fail("The worktree is missing.");
-    const working = yield* isWorking(worktree).pipe(
-      Effect.mapError(() => failure(cwd, "Could not check whether its agent is finished.")),
-    );
+    const working = yield* activity
+      .isWorking(worktree, fix.threadId)
+      .pipe(Effect.mapError(() => failure(cwd, "Could not check whether its agent is finished.")));
     if (working) return yield* fail("Its agent is still working.");
     if (!(yield* isUnchanged(fix, worktree)))
       return yield* fail(
@@ -465,6 +515,10 @@ export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
       (yield* isUnchanged(previous, cwd))
     )
       return { queue, inspection: null };
+    const shared = staged.find(
+      (fix) => fix !== previous && fix.worktree && path.relative(fix.worktree, cwd) === "",
+    );
+    if (shared) return yield* fail("This worktree is already staged from: " + shared.title);
     if (previous && current?.revisions.includes(previous.revision))
       return yield* fail("This change is in use by a release.");
     const blocked = previous && dependent(previous.revision);

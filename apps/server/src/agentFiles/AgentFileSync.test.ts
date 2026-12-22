@@ -311,16 +311,18 @@ it.effect("sends nothing when the organization does not allow full access", () =
   }).pipe(Effect.scoped, Effect.provide(layerNetwork)),
 );
 
-it.effect("copies an asset byte for byte", () =>
+it.effect("copies an asset byte for byte and leaves environment files behind", () =>
   Effect.gen(function* () {
     const { local, remote } = yield* makePair();
     const fs = yield* FileSystem.FileSystem;
     const asset = Uint8Array.from([37, 80, 68, 70, 13, 10, 200, 13, 10, 255]);
     yield* local.write(".claude/skills/ship/SKILL.md", "one\n");
     yield* local.write(".claude/skills/ship/guide.pdf", asset);
+    yield* local.write(".claude/skills/ship/.env.production", "TOKEN=1\n");
     yield* local.sync.syncNow;
     const copied = yield* fs.readFile(remote.at(".claude/skills/ship/guide.pdf"));
     expect([...copied]).toEqual([...asset]);
+    expect(yield* remote.read(".claude/skills/ship/.env.production")).toBeNull();
   }).pipe(Effect.scoped, Effect.provide(layerNetwork)),
 );
 
@@ -397,7 +399,7 @@ it.effect("does not save an editor draft over a version it never showed", () =>
     const { local } = yield* makePair();
     const id = "instructions/claude";
     expect(yield* local.files.read({ id })).toEqual({ contents: "", revision: null });
-    expect(yield* local.files.write({ id, contents: "first\n", revision: null })).toEqual({
+    expect(yield* local.files.write({ id, contents: "first\n", revision: null })).toMatchObject({
       status: "saved",
     });
     const shown = yield* local.files.read({ id });

@@ -126,7 +126,10 @@ export function ThreadDetailsBlocks(props: {
         },
       }}
       collisionDetection={closestCenter}
-      modifiers={[restrictToVerticalAxis, restrictToFirstScrollableAncestor]}
+      modifiers={[
+        ...(props.docked ? [] : [restrictToVerticalAxis]),
+        restrictToFirstScrollableAncestor,
+      ]}
       onDragStart={(event) => {
         syncHiddenBlocks();
         setDragged(THREAD_DETAILS_BLOCKS.find((block) => block.id === event.active.id) ?? null);
@@ -219,7 +222,11 @@ export function ThreadDetailsBlocks(props: {
       </SortableContext>
       {/* The popover positions with a transform, which would offset a fixed overlay inside it. */}
       {createPortal(
-        <DragOverlay dropAnimation={null} zIndex={100} modifiers={[restrictToVerticalAxis]}>
+        <DragOverlay
+          dropAnimation={null}
+          zIndex={100}
+          modifiers={props.docked ? [] : [restrictToVerticalAxis]}
+        >
           {dragged ? (
             <div
               className={cn(

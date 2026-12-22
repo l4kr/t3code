@@ -62,9 +62,11 @@ const layerVcsRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(layerGitDriv
 const workingFolders = new Set<string>();
 const layerGitWorkflow = GitWorkflowService.layer.pipe(
   Layer.provide(
-    Layer.succeed(WorktreeActivity, (worktree) =>
-      Effect.sync(() => workingFolders.has(worktree.split(/[\\/]/).at(-1) ?? "")),
-    ),
+    Layer.succeed(WorktreeActivity, {
+      isWorking: (worktree) =>
+        Effect.sync(() => workingFolders.has(worktree.split(/[\\/]/).at(-1) ?? "")),
+      homeOf: () => Effect.succeed(null),
+    }),
   ),
   Layer.provide(layerGitDriver),
   Layer.provide(layerVcsRegistry),
@@ -423,7 +425,7 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
             [worktree, "a"],
             [second, "b"],
           ] as const) {
-            yield* fs.writeFileString(path.join(cwd, id + ".txt"), id);
+            yield* fs.writeFileString(path.join(cwd, "shared.txt"), "work of " + id + "\n");
             yield* service.releaseQueue({
               cwd,
               action: { kind: "mark", threadId: ThreadId.make(id), title: id },
@@ -445,10 +447,10 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
           const claim = queue.current;
           const [first, other] = claim?.revisions ?? [];
           if (!claim || !first || !other) return yield* Effect.die("Missing claim");
-          const land = Effect.fn("land")(function* (file: string) {
-            yield* fs.writeFileString(path.join(repo, file), "landed " + file);
-            yield* runGit(repo, ["add", file]);
-            yield* runGit(repo, ["commit", "-m", "rewritten " + file]);
+          const land = Effect.fn("land")(function* (contents: string) {
+            yield* fs.writeFileString(path.join(repo, "shared.txt"), contents);
+            yield* runGit(repo, ["add", "shared.txt"]);
+            yield* runGit(repo, ["commit", "-m", "rewritten"]);
             yield* runGit(repo, ["push", "origin", "main"]);
             return (yield* spawner.string(
               ChildProcess.make("git", ["rev-parse", "HEAD"], { cwd: repo }),
@@ -479,13 +481,13 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
               running: read?.current != null,
             };
           });
-          const unrelated = yield* land("unrelated.txt");
+          const unrelated = yield* land("unrelated\n");
           const untouched = { staged: ["a", "b"], running: true };
           expect(yield* record(unrelated)).toEqual(untouched);
           expect(yield* record(unrelated, { [first]: unrelated, [other]: claim.base })).toEqual(
             untouched,
           );
-          const landed = yield* land("a.txt");
+          const landed = yield* land("unrelated\nwork of a\n");
           expect(yield* record(landed, { [first]: landed, [other]: landed })).toEqual({
             staged: ["b"],
             running: false,
@@ -528,6 +530,12 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
             "changed since it was staged",
           );
           expect((yield* mark(worktree)).revision).not.toBe(first.revision);
+
+          const twice = service.releaseQueue({
+            cwd: worktree,
+            action: { kind: "mark", threadId: ThreadId.make("guest"), title: "Guest" },
+          });
+          expect((yield* Effect.flip(twice)).message).toContain("already staged from: Moved");
 
           const second = path.join(root, "wt-b");
           yield* runGit(repo, ["worktree", "add", "-b", "feat/b", second, "origin/main"]);

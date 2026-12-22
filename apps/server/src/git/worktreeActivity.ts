@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -38,7 +38,12 @@ export const layerWorktreeActivity = Layer.effect(
         !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep)
       );
     };
-    return Effect.fn("WorktreeActivity.isWorking")(function* (worktree: string) {
+    const homeOf = (threadId: ThreadId) =>
+      projections.getThreadShell(threadId).pipe(Effect.map((shell) => shell?.worktreePath ?? null));
+    const isWorking = Effect.fn("WorktreeActivity.isWorking")(function* (
+      worktree: string,
+      stagedBy: ThreadId,
+    ) {
       const target = yield* canonical(worktree);
       const now = yield* Clock.currentTimeMillis;
       const bindings = yield* projections.getThreadWorktreePaths({ includeArchived: true });
@@ -46,7 +51,8 @@ export const layerWorktreeActivity = Layer.effect(
         bindings,
         Effect.fnUntraced(function* ({ threadId, worktreePath }) {
           const folder = yield* canonical(worktreePath);
-          if (!contains(folder, target) && !contains(target, folder)) return false;
+          if (threadId !== stagedBy && !contains(folder, target) && !contains(target, folder))
+            return false;
           const shell = yield* projections.getThreadShell(threadId);
           return shell !== null && !threadAtRest(shell, now);
         }),
@@ -54,5 +60,6 @@ export const layerWorktreeActivity = Layer.effect(
       );
       return working.includes(true);
     });
+    return { isWorking, homeOf };
   }),
 );

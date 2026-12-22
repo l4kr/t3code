@@ -1200,15 +1200,14 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           : (proposal) => openStageSheet(proposal, advances),
       }).finally(() => setStaging(false));
       if (!staged) return;
-      if (advances)
-        await review().stage(
-          () => Promise.resolve(staged),
-          () => settleThread(shell),
-        );
-      else {
-        if (stagesWhole && shell.worktreePath) await settleThread(shell);
-        openGit();
-      }
+      let settling = false;
+      const settle = () => {
+        settling = true;
+        return settleThread(shell);
+      };
+      if (advances) await review().stage(() => Promise.resolve(staged), settle);
+      if (!settling && stagesWhole && shell.worktreePath) await settle();
+      if (!advances && navigation.isFocused()) openGit();
     };
     const unstage = async (cwd: string, revision: string) => {
       if (staging) return;

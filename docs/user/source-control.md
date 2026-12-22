@@ -10,7 +10,7 @@ l4code integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps, 
 4. Choose **Merge**. It takes each staged worktree as it is at that moment, then one agent combines the staged changes, resolves conflicts, checks the result and lands it on the main branch without releasing a version. Merged work stays listed until it is released.
 5. Choose **Ship** to release.
 
-To work on a staged thread again, choose **Unstage**, then stage it when it is done. A staged thread whose agent is working blocks **Merge** and **Ship** until it stops, and its worktree can't be removed while it is staged. In **Staged** you can also clear a change's checkbox to leave it for later, or add another repository. It holds these choices:
+To work on a staged thread again, choose **Unstage**, then stage it when it is done. A staged thread whose agent is working blocks **Merge** and **Ship** until it stops, and its worktree can't be removed while it is staged. After a merge, a thread whose changes can't be found on the main branch stays staged; if other work replaced it, choose **Unstage**. In **Staged** you can also clear a change's checkbox to leave it for later, or add another repository. It holds these choices:
 
 - **Preview** asks an agent to integrate and check the selection on an isolated target. Choose where to try it. Preview keeps the fixes queued.
 - **Ship preview** uses the verified candidate when its inputs still match. Refresh the preview if the base or selection changed.

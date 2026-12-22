@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   initialReleaseDraft,
-  releaseInstructions,
+  projectInstructions,
   releaseRows,
   unreleasedWork,
 } from "@t3tools/client-runtime/release-batch";
@@ -113,9 +113,8 @@ function QueueRows({
   const status = useAtomValue(
     vcsEnvironment.status({ environmentId: thread.environmentId, input: { cwd } }),
   );
-  const config = useAtomValue(environmentServerConfigsAtom, (configs) =>
-    configs.get(thread.environmentId),
-  );
+  const configs = useAtomValue(environmentServerConfigsAtom);
+  const config = configs.get(thread.environmentId);
   const readThread = (environmentId: EnvironmentThreadShell["environmentId"], id: ThreadId) =>
     appAtomRegistry.get(environmentThreadShells.threadShellAtom({ environmentId, threadId: id }));
   const rows = releaseRows({
@@ -131,7 +130,11 @@ function QueueRows({
     draft,
     direct: cwd === workspaceRoot ? undefined : { inspect: m(msg("Inspect files")) },
     marks: config?.environment.capabilities.releaseQueueMarks === true,
-    instructions: releaseInstructions(config?.settings, projectId ?? thread.projectId),
+    instructions: projectInstructions(
+      { ...source, projectId: projectId ?? thread.projectId },
+      projects,
+      (id) => configs.get(id)?.settings,
+    ),
     readThread,
     onStaged: cwd === thread.worktreePath ? () => void settleThread(thread) : undefined,
     onUnstaged: (environmentId, id) => {

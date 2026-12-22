@@ -2,7 +2,7 @@ import { useEnvironmentQuery } from "../../../state/query";
 import { useAtomValue } from "@effect/atom-react";
 import {
   initialReleaseDraft,
-  releaseInstructions,
+  projectInstructions,
   releaseRows,
 } from "@t3tools/client-runtime/release-batch";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -63,11 +63,13 @@ export function ReleaseQueueSection({
   const status = useEnvironmentQuery(
     vcsEnvironment.status({ environmentId: thread.environmentId, input: { cwd } }),
   );
-  const settings = useAtomValue(environmentServerConfigsAtom, (configs) =>
-    configs.get(thread.environmentId),
-  )?.settings;
+  const configs = useAtomValue(environmentServerConfigsAtom);
   const rows = releaseRows({
-    instructions: releaseInstructions(settings, projectId ?? thread.projectId),
+    instructions: projectInstructions(
+      { ...source, projectId: projectId ?? thread.projectId },
+      projects,
+      (id) => configs.get(id)?.settings,
+    ),
     readThread: (environmentId, threadId) =>
       appAtomRegistry.get(environmentThreadShells.threadShellAtom({ environmentId, threadId })),
     projectId,

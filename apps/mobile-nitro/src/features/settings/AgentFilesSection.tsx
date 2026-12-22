@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type AgentFileDraft,
   agentFileEditor,
+  draftAfterSave,
   agentFileErrorText,
   agentFileLabel,
   agentFileProblemText,
@@ -161,8 +162,12 @@ function AgentFileView({
     setBusy(false);
     if (outcome._tag === "Success") {
       if (outcome.value.status !== "saved") return;
-      setEditing(false);
-      setDraft(null);
+      const next = draftAfterSave(
+        change.contents,
+        outcome.value.revision,
+      )(appAtomRegistry.get(drafts));
+      if (next === null) setEditing(false);
+      setDraft(next);
     } else if (!isAtomCommandInterrupted(outcome)) {
       setFailure(agentFileErrorText(squashAtomCommandFailure(outcome), m));
     }

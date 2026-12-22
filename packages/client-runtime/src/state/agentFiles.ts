@@ -94,6 +94,11 @@ export function agentFileEditor(draft: AgentFileDraft | null, file: AgentFileCon
   };
 }
 
+export const draftAfterSave =
+  (saved: string, revision: string | null) =>
+  (draft: AgentFileDraft | null): AgentFileDraft | null =>
+    draft === null || draft.contents === saved ? null : { contents: draft.contents, revision };
+
 const REASONS: Record<AgentFileError["reason"], Marked> = {
   not_found: msg("This file no longer exists."),
   unreadable: msg("This file could not be read."),

@@ -53,10 +53,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
       getThreadShell: (id: ThreadId) => Effect.succeed(shells.get(id) ?? null),
     } as unknown as ProjectionStore.ProjectionStoreV2["Service"]);
     return Effect.gen(function* () {
-      const isWorking = yield* WorktreeActivity;
-      assert.isTrue(yield* isWorking("/work/a"));
-      assert.isFalse(yield* isWorking("/work/b"));
-      assert.isFalse(yield* isWorking("/work/ab"));
+      const { isWorking } = yield* WorktreeActivity;
+      assert.isTrue(yield* isWorking("/work/a", ThreadId.make("owner")));
+      assert.isFalse(yield* isWorking("/work/b", ThreadId.make("quiet")));
+      assert.isFalse(yield* isWorking("/work/ab", ThreadId.make("quiet")));
+      assert.isTrue(yield* isWorking("/attached/repo", ThreadId.make("helper")));
     }).pipe(Effect.provide(layerWorktreeActivity.pipe(Layer.provide(projections))));
   });
 

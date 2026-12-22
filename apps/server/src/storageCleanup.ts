@@ -1908,8 +1908,8 @@ const make = Effect.gen(function* () {
             stagedWorktrees(git, checkout),
           ).pipe(Effect.option);
           if (Option.isNone(held)) return "staged changes could not be checked";
-          for (const staged of held.value.flat())
-            if (yield* occupies(guardedPaths, staged)) return "staged";
+          for (const { worktree } of held.value.flat())
+            if (yield* occupies(guardedPaths, worktree)) return "staged";
           const bindings = fresh
             ? yield* projections.getThreadWorktreePaths({ includeArchived: true })
             : [];
