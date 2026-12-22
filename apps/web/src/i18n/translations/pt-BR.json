@@ -1213,7 +1213,6 @@
       }
     ]
   ],
-  "0e1c64e5095b181a": ["Atualização ", ["version"], " pronta para baixar"],
   "0e2f68b7c6915c72": "Abrir Ambientes",
   "0e2fac3a29f00795": "Comando interrompido",
   "0e3160abf579fbe3": "Essa resposta de checksum do Open VSX é inválida.",
@@ -2413,7 +2412,6 @@
   "1d33877ef8ea3559": "Tentar carregar a chave de API novamente",
   "1d372f6d555dde3c": "Parar todos os dispositivos",
   "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
-  "1d45e88138b4a837": "Atualização pronta para baixar",
   "1d487dc5b3bc2704": ["Ativar ", ["name"]],
   "1d4d25ad4b46393b": "Este provedor está instalado, mas desativado para novas sessões no l4code.",
   "1d5611cd739be5bb": "Não foi possível abrir o menu de contexto do terminal",
@@ -3860,7 +3858,6 @@
   "2e694fc04d46f45a": "O Open VSX retornou uma resposta ilegível.",
   "2e6b0e65139ef415": "Atualizar repositórios",
   "2e6b284aee404f34": "A fonte não está disponível.",
-  "2e6c772c4d4be938": "Atualização disponível para baixar",
   "2e8d6bb7d3ab294e": ["Selecionar ", ["provider"]],
   "2e90146a23faa738": "Pergunte qualquer coisa. @ arquivos, $ skills, / comandos",
   "2e9a6585b67178ab": [["label"], ": ", ["remaining"], "% restante"],
@@ -4023,7 +4020,6 @@
   "2fbd421139ce3c29": "Voltar",
   "2fc0e5051f3815e1": "Iniciar o l4code ao entrar no sistema e mantê-lo em execução após fechar a janela.",
   "2fc7da2ccaeffac9": "A mensagem pode não ter sido enviada",
-  "2fcaef7c15ea7ab2": "Não foi possível confirmar a atualização",
   "2fcfa3bcdca57076": "Gravações de E/S",
   "2fd03f62620acaab": "As novas sessões vão usar o provedor atualizado.",
   "2fd347b1a1b8416b": "Não foi possível converter em rascunho",
@@ -8285,6 +8281,8 @@
   ],
   "5bf4e4a7d3901fc7": ["Atualizando ", ["count"], " provedores…"],
   "5bfbd8914c1139f8": ["Falha ao baixar ", ["version"], ". Clique para tentar novamente."],
+  "6036163f6e9609af": "Atualização disponível. Clique para baixar e instalar.",
+  "0a4e2dfbd45dc610": ["Atualização ", ["version"], " disponível. Clique para baixar e instalar."],
   "5bfd2fec5d870931": "Aprovando...",
   "5bff70a6466d1937": [
     "Cole uma URL completa; o host deste projeto não tem uma URL de ",
@@ -13609,7 +13607,6 @@
   "9588289bb956e0d6": "Documentação",
   "9589508432b3f913": "Clique na citação para tentar novamente.",
   "958ec4f90d68fdc9": "A ação de controle de versão falhou.",
-  "9592253e7bd2bc04": "Reinicie o app pelo botão de atualização para instalá-la.",
   "95937b8d260b6a03": [["timeLeft"], "% da janela restante"],
   "95954cda3130bded": "Envie o feedback da aprovação sem anexos nem contexto adicional.",
   "9596ea2497ab3328": "Adicione um token do Bitbucket em Configurações → Controle de versão e issues.",
@@ -14497,7 +14494,6 @@
   "a03251d945b936ec": "Ativar quebra de linha",
   "a033a865a7861bfe": ["Autenticado como ", ["account"], " · ", ["detail"]],
   "a034c6eed75c3256": "Nenhum editor instalado encontrado",
-  "a03f1edc7c67a30c": "A confirmação da atualização falhou.",
   "a045b52b2f442f74": "SHA do commit copiado",
   "a04b8b310b86dada": "Copiar só o código",
   "a060187e70ab99ff": "Novo modelo",
@@ -14705,7 +14701,6 @@
   "a246ca71ed45239b": "Atualizar issue",
   "a249c54a2e2de3b4": "CPU",
   "a24cfa941c8517d5": "Duplicada",
-  "a2574f8f3909bcee": "Baixar",
   "a257fdaf5b8d5def": "Expandir diagrama",
   "a259d688b1eb38fe": [
     [
@@ -18334,11 +18329,6 @@
   "c93735cce1552446": "Não foi possível copiar o caminho completo",
   "c940675f5257fa3a": "Igual ao chat (padrão)",
   "c94b268c64af397b": "Intervalo de energia do host ativo em segundos",
-  "c95278b0ac4e73ec": [
-    "Instalar a atualização ",
-    ["version"],
-    " e reiniciar o l4code?\n\nAs tarefas em execução serão interrompidas. Verifique se está tudo pronto antes de continuar."
-  ],
   "c95792dc16fc672f": "Remover atalho",
   "c975133c24d68bb3": [
     "As linhas ",
@@ -19051,7 +19041,6 @@
   "cfbdf75fdb0c8102": "Frontend personalizado",
   "cfc0a563a750ab00": "Horário de execução inválido",
   "cfc3f175863ddf0f": "Parado",
-  "cfd874b32f0c1855": "Saiba mais",
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
   "cfed8e1691896c65": "Voltar aos pull requests desta thread",
   "cfee91ca237c457d": "Codificação",
@@ -20942,7 +20931,6 @@
   "e593fe77f4223f91": ["Usa intervalos personalizados. Política compartilhada: ", ["profile"], "."],
   "e598cafd6640e113": "Reinicie o l4code para concluir a conexão do seu atalho.",
   "e59a86a0ed250222": ["Digite-o em ", ["host"]],
-  "e59b34a5965a999c": "Instalar a atualização e reiniciar o l4code?\n\nAs tarefas em execução serão interrompidas. Verifique se está tudo pronto antes de continuar.",
   "e5a415ec6e6134ad": "Na fila",
   "e5b62c3f63ffccc9": "Anexe a gravação sem transcrevê-la quando o modelo aceitar áudio.",
   "e5ba045957d50f0e": "Nenhuma thread encontrada.",

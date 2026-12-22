@@ -1210,7 +1210,6 @@
       }
     ]
   ],
-  "0e1c64e5095b181a": ["Update ", ["version"], " ready to download"],
   "0e2f68b7c6915c72": "Open Environments",
   "0e2fac3a29f00795": "Stopped command",
   "0e3160abf579fbe3": "That Open VSX checksum response is invalid.",
@@ -2386,7 +2385,6 @@
   "1d33877ef8ea3559": "Retry loading API key",
   "1d372f6d555dde3c": "Stop all devices",
   "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
-  "1d45e88138b4a837": "Update ready to download",
   "1d487dc5b3bc2704": ["Enable ", ["name"]],
   "1d4d25ad4b46393b": "This provider is installed but disabled for new sessions in l4code.",
   "1d5611cd739be5bb": "Unable to open the terminal context menu",
@@ -3824,7 +3822,6 @@
   "2e694fc04d46f45a": "Open VSX returned an unreadable response.",
   "2e6b0e65139ef415": "Refresh repositories",
   "2e6b284aee404f34": "The font is unavailable.",
-  "2e6c772c4d4be938": "Update available ready to download",
   "2e8d6bb7d3ab294e": ["Select ", ["provider"]],
   "2e90146a23faa738": "Ask anything. @ files, $ skills, / commands",
   "2e9a6585b67178ab": [["label"], ": ", ["remaining"], "% left"],
@@ -3985,7 +3982,6 @@
   "2fbd421139ce3c29": "Go back",
   "2fc0e5051f3815e1": "Start l4code when you sign in and keep it running after you close the window.",
   "2fc7da2ccaeffac9": "Message may not have been sent",
-  "2fcaef7c15ea7ab2": "Could not confirm update",
   "2fcfa3bcdca57076": "I/O writes",
   "2fd03f62620acaab": "New sessions will use the updated provider.",
   "2fd347b1a1b8416b": "Could not convert this to a draft",
@@ -8210,6 +8206,8 @@
   ],
   "5bf4e4a7d3901fc7": ["Updating ", ["count"], " providers…"],
   "5bfbd8914c1139f8": ["Download failed for ", ["version"], ". Click to retry."],
+  "6036163f6e9609af": "Update available. Click to download and install.",
+  "0a4e2dfbd45dc610": ["Update ", ["version"], " available. Click to download and install."],
   "5bfd2fec5d870931": "Approving...",
   "5bff70a6466d1937": [
     "Paste a full URL; this project's host has no known ",
@@ -13445,7 +13443,6 @@
   "9588289bb956e0d6": "Docs",
   "9589508432b3f913": "Click the citation to try again.",
   "958ec4f90d68fdc9": "Source control action failed.",
-  "9592253e7bd2bc04": "Restart the app from the update button to install it.",
   "95937b8d260b6a03": [["timeLeft"], "% of the window left"],
   "95954cda3130bded": "Send approval feedback without attachments or added context.",
   "9596ea2497ab3328": "Add a Bitbucket token in Settings → Source control & issues.",
@@ -14320,7 +14317,6 @@
   "a03251d945b936ec": "Enable line wrapping",
   "a033a865a7861bfe": ["Authenticated as ", ["account"], " · ", ["detail"]],
   "a034c6eed75c3256": "No installed editors found",
-  "a03f1edc7c67a30c": "Update confirmation failed.",
   "a045b52b2f442f74": "Commit SHA copied",
   "a04b8b310b86dada": "Copy code only",
   "a060187e70ab99ff": "New model",
@@ -14528,7 +14524,6 @@
   "a246ca71ed45239b": "Refresh issue",
   "a249c54a2e2de3b4": "CPU",
   "a24cfa941c8517d5": "Duplicate",
-  "a2574f8f3909bcee": "Download",
   "a257fdaf5b8d5def": "Expand diagram",
   "a259d688b1eb38fe": [
     [
@@ -18106,11 +18101,6 @@
   "c93735cce1552446": "Could not copy full path",
   "c940675f5257fa3a": "Match chat (default)",
   "c94b268c64af397b": "Active host power interval in seconds",
-  "c95278b0ac4e73ec": [
-    "Install update ",
-    ["version"],
-    " and restart l4code?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing."
-  ],
   "c95792dc16fc672f": "Remove shortcut",
   "c975133c24d68bb3": [
     {
@@ -18818,7 +18808,6 @@
   "cfbdf75fdb0c8102": "Custom frontend",
   "cfc0a563a750ab00": "Invalid run time",
   "cfc3f175863ddf0f": "Stopped",
-  "cfd874b32f0c1855": "Read more",
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
   "cfed8e1691896c65": "Back to this thread's pull requests",
   "cfee91ca237c457d": "Encoding",
@@ -20683,7 +20672,6 @@
   "e593fe77f4223f91": ["Uses custom intervals. Shared policy: ", ["profile"], "."],
   "e598cafd6640e113": "Restart l4code to finish connecting your shortcut.",
   "e59a86a0ed250222": ["Enter it at ", ["host"]],
-  "e59b34a5965a999c": "Install update and restart l4code?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
   "e5a415ec6e6134ad": "Queued",
   "e5b62c3f63ffccc9": "Attach a recording instead of transcribing it when the model supports audio.",
   "e5ba045957d50f0e": "No threads found.",

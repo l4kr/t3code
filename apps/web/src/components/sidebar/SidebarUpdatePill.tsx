@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
@@ -25,15 +24,13 @@ import {
   getDesktopUpdateDisabledReason,
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateIdleTooltip,
-  getDesktopUpdateInstallConfirmationMessage,
   installDesktopUpdate,
   isDesktopUpdateButtonDisabled,
   manualUpdateGuidance,
   resolveDesktopUpdateButtonAction,
   shouldShowArm64IntelBuildWarning,
 } from "../desktopUpdate.logic";
-import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
-import { providerUpdateCheckFailedAtom, useCheckProviderUpdates } from "../ProviderUpdatesAction";
+import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
@@ -158,16 +155,10 @@ const toastUpdateError: ReportLocalUpdateError = (title, description) => {
 
 export async function downloadLocalUpdate(
   bridge: DesktopBridge,
-  {
-    notifyDownloaded,
-    reportError = toastUpdateError,
-  }: { readonly notifyDownloaded: boolean; readonly reportError?: ReportLocalUpdateError },
+  { reportError = toastUpdateError }: { readonly reportError?: ReportLocalUpdateError } = {},
 ): Promise<string | null> {
   try {
     const result = await bridge.downloadUpdate();
-    if (result.completed && notifyDownloaded) {
-      showDesktopUpdateDownloadedToast(bridge, result.state, await getMessages());
-    }
     const actionError = getDesktopUpdateActionError(result);
     if (actionError)
       reportError((await getMessages())(msg("Could not download update")), actionError);
@@ -207,27 +198,46 @@ export async function installLocalUpdate(
   }
 }
 
-export async function confirmAndInstallLocalUpdate(
+export async function downloadAndInstallLocalUpdate(bridge: DesktopBridge): Promise<boolean> {
+  const version = await downloadLocalUpdate(bridge);
+  if (!version) return false;
+  return installLocalUpdate(bridge, version);
+}
+
+export async function checkAndInstallLocalUpdate(
   bridge: DesktopBridge,
-  state: DesktopUpdateState,
-) {
-  const version = state.downloadedVersion;
-  if (!version) return;
-  const m = await getMessages();
+  updatesDenial?: string,
+): Promise<void> {
   try {
-    const confirmed = await ensureLocalApi().dialogs.confirm(
-      getDesktopUpdateInstallConfirmationMessage(state, m),
-      { initialFocus: "confirm" },
-    );
-    if (!confirmed) return;
+    const result = await bridge.checkForUpdate();
+    if (!result.checked) {
+      const m = await getMessages();
+      toastUpdateError(
+        m(msg("Could not check for updates")),
+        updatesDenial ??
+          result.state.message ??
+          m(msg("Automatic updates are not available in this build.")),
+      );
+      return;
+    }
+    const nextAction = resolveDesktopUpdateButtonAction(result.state);
+    if (nextAction === "download") {
+      await downloadAndInstallLocalUpdate(bridge);
+      return;
+    }
+    if (nextAction === "install") {
+      const version = getDesktopUpdateDownloadedVersion(result.state);
+      if (version) {
+        await installLocalUpdate(bridge, version);
+      }
+    }
   } catch (error) {
+    const m = await getMessages();
     toastUpdateError(
-      m(msg("Could not confirm update")),
-      thrownErrorMessage(error, m) ?? m(msg("Update confirmation failed.")),
+      m(msg("Could not check for updates")),
+      thrownErrorMessage(error, m) ?? m(msg("Update check failed.")),
     );
-    return;
   }
-  await installLocalUpdate(bridge, version);
 }
 
 function ManualUpdateNotice({
@@ -325,14 +335,8 @@ function SidebarUpdateControl() {
     isConfirmingEverything && action === "download",
   );
   const checkProviderUpdates = useCheckProviderUpdates();
-  const providerCheckFailed = useAtomValue(providerUpdateCheckFailedAtom);
   const runsEverything = everything.hasUpdates && !isDownloading;
-  // A local update alone still confirms through the dialog when it would leave servers behind.
-  const confirmsEverything =
-    runsEverything ||
-    (localUpdateVersion !== null &&
-      !isDownloading &&
-      everything.rows.some((row) => row.skipped !== null));
+  const confirmsEverything = runsEverything;
   const run = useUpdateEverythingRun();
   const isRunningEverything = run !== null;
   const showCheckIcon = shouldShowDesktopUpdateCheckIcon({
@@ -404,14 +408,17 @@ function SidebarUpdateControl() {
     setIsActionPending(true);
 
     if (action === "download") {
-      void downloadLocalUpdate(bridge, { notifyDownloaded: true }).finally(() =>
-        setIsActionPending(false),
-      );
+      void downloadAndInstallLocalUpdate(bridge).finally(() => setIsActionPending(false));
       return;
     }
 
     if (action === "install") {
-      void confirmAndInstallLocalUpdate(bridge, state).finally(() => setIsActionPending(false));
+      const version = getDesktopUpdateDownloadedVersion(state);
+      if (!version) {
+        setIsActionPending(false);
+        return;
+      }
+      void installLocalUpdate(bridge, version).finally(() => setIsActionPending(false));
       return;
     }
 
@@ -419,30 +426,7 @@ function SidebarUpdateControl() {
       setIsCheckAnimationLatched(true);
       setCheckAnimationKey((key) => key + 1);
     }
-    const appCheck = bridge
-      .checkForUpdate()
-      .then((result) => {
-        if (result.checked) return;
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`Could not check for updates`,
-            description:
-              updatesDenial ??
-              result.state.message ??
-              gt`Automatic updates are not available in this build.`,
-          }),
-        );
-      })
-      .catch((error) => {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`Could not check for updates`,
-            description: thrownErrorMessage(error, messages) ?? gt`Update check failed.`,
-          }),
-        );
-      });
+    const appCheck = checkAndInstallLocalUpdate(bridge, updatesDenial);
     setProviderCheck("button");
     const providersChecked = checkProviderUpdates().finally(() => setProviderCheck(null));
     void Promise.allSettled([appCheck, providersChecked]).then(() => setIsActionPending(false));
@@ -457,8 +441,7 @@ function SidebarUpdateControl() {
       everything.run({
         ...(bridge && action === "download"
           ? {
-              downloadLocal: (reportError) =>
-                downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError }),
+              downloadLocal: (reportError) => downloadLocalUpdate(bridge, { reportError }),
             }
           : {}),
         ...(bridge && action !== "none"
@@ -512,14 +495,13 @@ function SidebarUpdateControl() {
     />
   );
 
-  const canRetryUpdateCheck =
+  const canShowIdleDesktopUpdate =
     isElectron &&
     state?.enabled === true &&
-    (state.status === "error" || providerCheckFailed) &&
     getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
 
   let control: ReactNode = null;
-  if (canRetryUpdateCheck || showUpdateDetails || showCheckIcon) {
+  if (canShowIdleDesktopUpdate || showUpdateDetails || showCheckIcon) {
     const statusIcon = (
       <DesktopUpdateStatusIcon
         key={showCheckIcon ? checkAnimationKey : iconStatus}

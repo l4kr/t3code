@@ -156,8 +156,7 @@ function SwitchPlan({
           : {
               ...(local.status === "available"
                 ? {
-                    downloadLocal: (reportError) =>
-                      downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError }),
+                    downloadLocal: (reportError) => downloadLocalUpdate(bridge, { reportError }),
                   }
                 : {}),
               // A newer build can finish downloading while the other machines switch tracks.

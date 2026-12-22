@@ -1205,7 +1205,6 @@
       }
     ]
   ],
-  "0e1c64e5095b181a": ["Uppdateringen ", ["version"], " är redo att laddas ned"],
   "0e2f68b7c6915c72": "Öppna Miljöer",
   "0e2fac3a29f00795": "Stoppat kommando",
   "0e3160abf579fbe3": "Kontrollsummesvaret från Open VSX är ogiltigt.",
@@ -2404,7 +2403,6 @@
   "1d33877ef8ea3559": "Försök läsa in API-nyckeln igen",
   "1d372f6d555dde3c": "Stoppa alla enheter",
   "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
-  "1d45e88138b4a837": "Uppdatering redo att laddas ned",
   "1d487dc5b3bc2704": ["Aktivera ", ["name"]],
   "1d4d25ad4b46393b": "Leverantören är installerad men inaktiverad för nya sessioner i l4code.",
   "1d5611cd739be5bb": "Det gick inte att öppna terminalens snabbmeny",
@@ -3851,7 +3849,6 @@
   "2e694fc04d46f45a": "Open VSX returnerade ett oläsbart svar.",
   "2e6b0e65139ef415": "Uppdatera arkiv",
   "2e6b284aee404f34": "Teckensnittet är inte tillgängligt.",
-  "2e6c772c4d4be938": "En uppdatering är redo att laddas ned",
   "2e8d6bb7d3ab294e": ["Välj ", ["provider"]],
   "2e90146a23faa738": "Fråga vad som helst. @ filer, $ färdigheter, / kommandon",
   "2e9a6585b67178ab": [["label"], ": ", ["remaining"], " % kvar"],
@@ -4012,7 +4009,6 @@
   "2fbd421139ce3c29": "Gå tillbaka",
   "2fc0e5051f3815e1": "Starta l4code när du loggar in och låt det fortsätta köras efter att du stängt fönstret.",
   "2fc7da2ccaeffac9": "Meddelandet kanske inte skickades",
-  "2fcaef7c15ea7ab2": "Kunde inte bekräfta uppdateringen",
   "2fcfa3bcdca57076": "I/O-skrivningar",
   "2fd03f62620acaab": "Nya sessioner använder den uppdaterade leverantören.",
   "2fd347b1a1b8416b": "Kunde inte konvertera den till ett utkast",
@@ -8246,6 +8242,12 @@
     "Nedladdningen av ",
     ["version"],
     " misslyckades. Klicka för att försöka igen."
+  ],
+  "6036163f6e9609af": "Uppdatering tillgänglig. Klicka för att ladda ned och installera.",
+  "0a4e2dfbd45dc610": [
+    "Uppdateringen ",
+    ["version"],
+    " är tillgänglig. Klicka för att ladda ned och installera."
   ],
   "5bfd2fec5d870931": "Godkänner...",
   "5bff70a6466d1937": [
@@ -13521,7 +13523,6 @@
   "9588289bb956e0d6": "Dokumentation",
   "9589508432b3f913": "Klicka på citatet för att försöka igen.",
   "958ec4f90d68fdc9": "Versionshanteringsåtgärden misslyckades.",
-  "9592253e7bd2bc04": "Starta om appen från uppdateringsknappen för att installera den.",
   "95937b8d260b6a03": [["timeLeft"], " % av fönstret kvar"],
   "95954cda3130bded": "Skicka feedback om godkännandet utan bilagor eller tillagd kontext.",
   "9596ea2497ab3328": "Lägg till en Bitbucket-token i Inställningar → Versionshantering och ärenden.",
@@ -14402,7 +14403,6 @@
   "a03251d945b936ec": "Aktivera radbrytning",
   "a033a865a7861bfe": ["Autentiserad som ", ["account"], " · ", ["detail"]],
   "a034c6eed75c3256": "Inga installerade redigerare hittades",
-  "a03f1edc7c67a30c": "Bekräftelsen av uppdateringen misslyckades.",
   "a045b52b2f442f74": "Commit-SHA kopierat",
   "a04b8b310b86dada": "Kopiera bara koden",
   "a060187e70ab99ff": "Ny modell",
@@ -14610,7 +14610,6 @@
   "a246ca71ed45239b": "Uppdatera ärende",
   "a249c54a2e2de3b4": "Processor",
   "a24cfa941c8517d5": "Dubblett",
-  "a2574f8f3909bcee": "Ladda ned",
   "a257fdaf5b8d5def": "Expandera diagram",
   "a259d688b1eb38fe": [
     [
@@ -18210,11 +18209,6 @@
   "c93735cce1552446": "Kunde inte kopiera den fullständiga sökvägen",
   "c940675f5257fa3a": "Samma som chatten (standard)",
   "c94b268c64af397b": "Strömintervall för aktiv värd i sekunder",
-  "c95278b0ac4e73ec": [
-    "Installera uppdateringen ",
-    ["version"],
-    " och starta om l4code?\n\nPågående uppgifter avbryts. Se till att du är redo innan du fortsätter."
-  ],
   "c95792dc16fc672f": "Ta bort kortkommando",
   "c975133c24d68bb3": [
     {
@@ -18927,7 +18921,6 @@
   "cfbdf75fdb0c8102": "Anpassat gränssnitt",
   "cfc0a563a750ab00": "Ogiltig körtid",
   "cfc3f175863ddf0f": "Stoppad",
-  "cfd874b32f0c1855": "Läs mer",
   "cfda2965d282afc2": ["Gren: ", ["branch"]],
   "cfed8e1691896c65": "Tillbaka till trådens pull requests",
   "cfee91ca237c457d": "Kodning",
@@ -20806,7 +20799,6 @@
   "e593fe77f4223f91": ["Använder anpassade intervall. Delad policy: ", ["profile"], "."],
   "e598cafd6640e113": "Starta om l4code för att slutföra anslutningen av ditt kortkommando.",
   "e59a86a0ed250222": ["Ange den på ", ["host"]],
-  "e59b34a5965a999c": "Installera uppdateringen och starta om l4code?\n\nPågående uppgifter avbryts. Se till att du är redo innan du fortsätter.",
   "e5a415ec6e6134ad": "I kö",
   "e5b62c3f63ffccc9": "Bifoga inspelningen utan att transkribera den när modellen stöder ljud.",
   "e5ba045957d50f0e": "Inga trådar hittades.",

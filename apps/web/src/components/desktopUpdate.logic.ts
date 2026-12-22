@@ -139,8 +139,10 @@ export function getDesktopUpdateButtonTooltip(
   }
   if (state.status === "available") {
     return state.availableVersion === null
-      ? resolve(msg("Update available ready to download"))
-      : resolve(msg`Update ${{ version: state.availableVersion }} ready to download`);
+      ? resolve(msg("Update available. Click to download and install."))
+      : resolve(
+          msg`Update ${{ version: state.availableVersion }} available. Click to download and install.`,
+        );
   }
   if (state.status === "downloading") {
     return typeof state.downloadPercent === "number"
@@ -203,28 +205,10 @@ export function getDesktopUpdateCardTitle(
     state.errorContext === null &&
     state.notAppliedVersion !== getDesktopUpdateDownloadedVersion(state)
   ) {
-    if (state.status === "available") return resolve(msg("Update ready to download"));
+    if (state.status === "available") return resolve(msg("Update available"));
     if (state.status === "downloaded") return resolve(msg("Update ready to install"));
   }
   return getDesktopUpdateButtonTooltip(state, resolve);
-}
-
-export function getDesktopUpdateInstallConfirmationMessage(
-  state: Pick<DesktopUpdateState, "availableVersion" | "downloadedVersion">,
-  resolve: MessageResolver = mSource,
-): string {
-  const version = state.downloadedVersion ?? state.availableVersion;
-  return version
-    ? resolve(
-        msg`Install update ${{ version }} and restart l4code?
-
-Any running tasks will be interrupted. Make sure you're ready before continuing.`,
-      )
-    : resolve(
-        msg(
-          "Install update and restart l4code?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
-        ),
-      );
 }
 
 export function getDesktopUpdateActionError(

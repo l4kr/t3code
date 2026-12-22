@@ -1204,7 +1204,6 @@
       }
     ]
   ],
-  "0e1c64e5095b181a": ["Update ", ["version"], " bereit zum Download"],
   "0e2f68b7c6915c72": "Umgebungen öffnen",
   "0e2fac3a29f00795": "Befehl gestoppt",
   "0e3160abf579fbe3": "Die Prüfsummenantwort von Open VSX ist ungültig.",
@@ -2400,7 +2399,6 @@
   "1d33877ef8ea3559": "Laden des API-Schlüssels wiederholen",
   "1d372f6d555dde3c": "Alle Geräte stoppen",
   "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
-  "1d45e88138b4a837": "Update bereit zum Herunterladen",
   "1d487dc5b3bc2704": [["name"], " aktivieren"],
   "1d4d25ad4b46393b": "Dieser Anbieter ist installiert, aber in l4code für neue Sitzungen deaktiviert.",
   "1d5611cd739be5bb": "Kontextmenü des Terminals kann nicht geöffnet werden",
@@ -3839,7 +3837,6 @@
   "2e694fc04d46f45a": "Open VSX hat eine unlesbare Antwort zurückgegeben.",
   "2e6b0e65139ef415": "Repositories aktualisieren",
   "2e6b284aee404f34": "Die Schriftart ist nicht verfügbar.",
-  "2e6c772c4d4be938": "Update verfügbar und bereit zum Download",
   "2e8d6bb7d3ab294e": [["provider"], " auswählen"],
   "2e90146a23faa738": "Frag einfach. @ Dateien, $ Skills, / Befehle",
   "2e9a6585b67178ab": [["label"], ": ", ["remaining"], " % übrig"],
@@ -4003,7 +4000,6 @@
   "2fbd421139ce3c29": "Zurück",
   "2fc0e5051f3815e1": "l4code beim Anmelden starten und nach dem Schließen des Fensters weiter ausführen.",
   "2fc7da2ccaeffac9": "Nachricht wurde möglicherweise nicht gesendet",
-  "2fcaef7c15ea7ab2": "Update konnte nicht bestätigt werden",
   "2fcfa3bcdca57076": "I/O-Schreibvorgänge",
   "2fd03f62620acaab": "Neue Sitzungen verwenden den aktualisierten Anbieter.",
   "2fd347b1a1b8416b": "Konnte nicht in einen Entwurf umgewandelt werden",
@@ -8305,6 +8301,12 @@
     "Download von ",
     ["version"],
     " fehlgeschlagen. Klicke, um es erneut zu versuchen."
+  ],
+  "6036163f6e9609af": "Update verfügbar. Klicke zum Herunterladen und Installieren.",
+  "0a4e2dfbd45dc610": [
+    "Update ",
+    ["version"],
+    " verfügbar. Klicke zum Herunterladen und Installieren."
   ],
   "5bfd2fec5d870931": "Wird genehmigt...",
   "5bff70a6466d1937": [
@@ -13609,7 +13611,6 @@
   "9588289bb956e0d6": "Doku",
   "9589508432b3f913": "Klicke auf das Zitat, um es erneut zu versuchen.",
   "958ec4f90d68fdc9": "Die Versionskontrollaktion ist fehlgeschlagen.",
-  "9592253e7bd2bc04": "Starte die App über die Update-Schaltfläche neu, um es zu installieren.",
   "95937b8d260b6a03": [["timeLeft"], " % des Zeitfensters übrig"],
   "95954cda3130bded": "Sende Feedback zur Genehmigung ohne Anhänge oder zusätzlichen Kontext.",
   "9596ea2497ab3328": "Füge unter Einstellungen → Versionskontrolle & Issues ein Bitbucket-Token hinzu.",
@@ -14495,7 +14496,6 @@
   "a03251d945b936ec": "Zeilenumbruch aktivieren",
   "a033a865a7861bfe": ["Authentifiziert als ", ["account"], " · ", ["detail"]],
   "a034c6eed75c3256": "Keine installierten Editoren gefunden",
-  "a03f1edc7c67a30c": "Bestätigung des Updates fehlgeschlagen.",
   "a045b52b2f442f74": "Commit-SHA kopiert",
   "a04b8b310b86dada": "Nur Code kopieren",
   "a060187e70ab99ff": "Neues Modell",
@@ -14695,7 +14695,6 @@
   "a246ca71ed45239b": "Issue aktualisieren",
   "a249c54a2e2de3b4": "CPU",
   "a24cfa941c8517d5": "Duplikat",
-  "a2574f8f3909bcee": "Herunterladen",
   "a257fdaf5b8d5def": "Diagramm vergrößern",
   "a259d688b1eb38fe": [
     [
@@ -18346,11 +18345,6 @@
   "c93735cce1552446": "Vollständiger Pfad konnte nicht kopiert werden",
   "c940675f5257fa3a": "Wie Chat (Standard)",
   "c94b268c64af397b": "Energie-Intervall des aktiven Hosts in Sekunden",
-  "c95278b0ac4e73ec": [
-    "Update ",
-    ["version"],
-    " installieren und l4code neu starten?\n\nLaufende Aufgaben werden unterbrochen. Stelle sicher, dass du bereit bist, bevor du fortfährst."
-  ],
   "c95792dc16fc672f": "Tastenkürzel entfernen",
   "c975133c24d68bb3": [
     {
@@ -19085,7 +19079,6 @@
   "cfbdf75fdb0c8102": "Eigenes Frontend",
   "cfc0a563a750ab00": "Ungültige Ausführungszeit",
   "cfc3f175863ddf0f": "Gestoppt",
-  "cfd874b32f0c1855": "Mehr erfahren",
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
   "cfed8e1691896c65": "Zurück zu den Pull Requests dieses Threads",
   "cfee91ca237c457d": "Kodierung",
@@ -20988,7 +20981,6 @@
   ],
   "e598cafd6640e113": "Starte l4code neu, um die Einrichtung des Tastenkürzels abzuschließen.",
   "e59a86a0ed250222": ["Bei ", ["host"], " eingeben"],
-  "e59b34a5965a999c": "Update installieren und l4code neu starten?\n\nLaufende Aufgaben werden unterbrochen. Stelle sicher, dass du bereit bist, bevor du fortfährst.",
   "e5a415ec6e6134ad": "Eingereiht",
   "e5b62c3f63ffccc9": "Wenn das Modell Audio unterstützt, wird die Aufnahme angehängt statt transkribiert.",
   "e5ba045957d50f0e": "Keine Threads gefunden.",

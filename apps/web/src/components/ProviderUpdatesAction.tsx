@@ -1,5 +1,3 @@
-import { useAtomSet } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { AuthProvidersManageScope, PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
 import {
@@ -22,11 +20,6 @@ import { Button } from "./ui/button";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
-export const providerUpdateCheckFailedAtom = Atom.make(false).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("provider-update-check-failed"),
-);
-
 // `refreshModels` always drops the server's hour-long latest-version cache. `modelCatalogOnly`
 // drops it only when the model manifest changed.
 export function useCheckProviderUpdates() {
@@ -38,7 +31,6 @@ export function useCheckProviderUpdates() {
     reportFailure: false,
   });
   const inFlight = useRef<Promise<void> | null>(null);
-  const setCheckFailed = useAtomSet(providerUpdateCheckFailedAtom);
 
   const check = async (quiet: boolean) => {
     const failures = await Promise.all(
@@ -50,16 +42,12 @@ export function useCheckProviderUpdates() {
         )
         .map(async ({ environmentId, label }) => {
           const result = await refreshProviders({ environmentId, input: { refreshModels: true } });
-          if (result._tag !== "Failure") return [];
-          if (isAtomCommandInterrupted(result)) return null;
+          if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return [];
           const error = squashAtomCommandFailure(result);
           return [`${label}: ${thrownErrorMessage(error, m) ?? gt`Refresh failed.`}`];
         }),
     );
-    const lines = failures.flatMap((failure) => failure ?? []);
-    if (lines.length > 0 || (failures.length > 0 && !failures.includes(null))) {
-      setCheckFailed(lines.length > 0);
-    }
+    const lines = failures.flat();
     if (quiet || lines.length === 0) return;
     toastManager.add(
       stackedThreadToast({

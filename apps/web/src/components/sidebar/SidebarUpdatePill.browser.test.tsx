@@ -157,3 +157,109 @@ describe("SidebarUpdatePill update everything", () => {
     expect(checkForUpdate).not.toHaveBeenCalled();
   });
 });
+
+describe("SidebarUpdatePill one-click desktop updates", () => {
+  it("shows the idle update button and checks, downloads, and installs immediately", async () => {
+    const upToDate: DesktopUpdateState = {
+      ...nightlyUpdate([]),
+      status: "up-to-date",
+      availableVersion: null,
+    };
+    const available = nightlyUpdate([]);
+    const downloaded: DesktopUpdateState = {
+      ...available,
+      status: "downloaded",
+      downloadedVersion: "0.0.50-nightly.2",
+    };
+    const checkForUpdate = vi.fn(async () => ({ checked: true, state: available }));
+    const downloadUpdate = vi.fn(async () => ({
+      accepted: true,
+      completed: true,
+      state: downloaded,
+    }));
+    const installUpdate = vi.fn(async () => ({
+      accepted: true,
+      completed: true,
+      state: downloaded,
+    }));
+    const onUpdateState = vi.fn(() => () => {});
+    using _bridge = stubGlobal("desktopBridge", {
+      checkForUpdate,
+      downloadUpdate,
+      installUpdate,
+      onUpdateState,
+    });
+    setup(upToDate);
+    await using screen = await render(<SidebarUpdatePill />);
+
+    const button = screen.getByRole("button", { name: "Check for updates" });
+    await expect.element(button).toBeVisible();
+    await userEvent.click(button);
+
+    await vi.waitFor(() => {
+      expect(checkForUpdate).toHaveBeenCalledOnce();
+      expect(downloadUpdate).toHaveBeenCalledOnce();
+      expect(installUpdate).toHaveBeenCalledWith("0.0.50-nightly.2");
+    });
+  });
+
+  it("downloads and installs immediately when an update is available", async () => {
+    const available = nightlyUpdate([]);
+    const downloaded: DesktopUpdateState = {
+      ...available,
+      status: "downloaded",
+      downloadedVersion: "0.0.50-nightly.2",
+    };
+    const downloadUpdate = vi.fn(async () => ({
+      accepted: true,
+      completed: true,
+      state: downloaded,
+    }));
+    const installUpdate = vi.fn(async () => ({
+      accepted: true,
+      completed: true,
+      state: downloaded,
+    }));
+    const onUpdateState = vi.fn(() => () => {});
+    using _bridge = stubGlobal("desktopBridge", {
+      downloadUpdate,
+      installUpdate,
+      onUpdateState,
+    });
+    setup(available);
+    await using screen = await render(<SidebarUpdatePill />);
+
+    await userEvent.click(screen.getByRole("button"));
+
+    await vi.waitFor(() => {
+      expect(downloadUpdate).toHaveBeenCalledOnce();
+      expect(installUpdate).toHaveBeenCalledWith("0.0.50-nightly.2");
+    });
+  });
+
+  it("installs immediately without confirmation when an update is already downloaded", async () => {
+    const downloaded: DesktopUpdateState = {
+      ...nightlyUpdate([]),
+      status: "downloaded",
+      downloadedVersion: "0.0.50-nightly.2",
+    };
+    const installUpdate = vi.fn(async () => ({
+      accepted: true,
+      completed: true,
+      state: downloaded,
+    }));
+    const onUpdateState = vi.fn(() => () => {});
+    using _bridge = stubGlobal("desktopBridge", {
+      installUpdate,
+      onUpdateState,
+    });
+    setup(downloaded);
+    await using screen = await render(<SidebarUpdatePill />);
+
+    await userEvent.click(screen.getByRole("button"));
+
+    await vi.waitFor(() => {
+      expect(installUpdate).toHaveBeenCalledWith("0.0.50-nightly.2");
+    });
+  });
+});
