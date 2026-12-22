@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import { BookOpenTextIcon } from "lucide-react";
 import {
+  AuthFilesystemReadScope,
   AuthPreviewOperateScope,
   type EnvironmentId,
   type PreviewSessionSnapshot,
@@ -29,7 +30,7 @@ import { useThreadDiscoveredPorts } from "~/portDiscoveryState";
 import { useThreadPreviewState, type DesktopPreviewOverlay } from "~/previewStateStore";
 import type { RightPanelSurface } from "~/rightPanelStore";
 import { previewEnvironment } from "~/state/preview";
-import { useProjects } from "~/state/entities";
+import { useEnvironment } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
@@ -42,7 +43,7 @@ import { previewFaviconOf, SurfaceIcon, surfaceTitle } from "../RightPanelTabs";
 import { ComposerBanner } from "./ComposerBanner";
 import { composerServerTabs, type ComposerServerTab } from "./composerServerTabs";
 
-const GlobalInstructions = lazy(() => import("../files/GlobalInstructions"));
+const AgentFilesDialog = lazy(() => import("../files/AgentFilesDialog"));
 
 const LISTED_ELSEWHERE: ReadonlySet<RightPanelSurface["kind"]> = new Set([
   "thread",
@@ -108,10 +109,11 @@ export function ComposerPanelTabs(props: ComposerPanelTabsProps) {
     listedSurfaces.find(
       (surface) => surface.kind === "terminal" && surface.id === props.activeSurfaceId,
     ) ?? listedSurfaces.findLast((surface) => surface.kind === "terminal");
-  const hasInstructions = useProjects().some(
-    (project) => !project.archivedAt && /(?:^|[/\\])lstack[/\\]?$/iu.test(project.workspaceRoot),
-  );
-  const [instructions, showInstructions] = useState(false);
+  const canReadFiles = useEnvironmentScope(props.environmentId, AuthFilesystemReadScope);
+  const hasAgentFiles =
+    useEnvironment(props.environmentId)?.serverConfig?.environment.capabilities.linkAgentFiles ===
+      true && canReadFiles;
+  const [agentFiles, showAgentFiles] = useState(false);
   const tools = [
     { icon: FolderIcon, title: gt`Files`, open: props.onFiles },
     { icon: GitBranchIcon, title: gt`Git`, open: props.onDiff },
@@ -126,12 +128,12 @@ export function ComposerPanelTabs(props: ComposerPanelTabsProps) {
       title: gt({ context: "a simulator or emulator" })`Device`,
       open: props.onDevice,
     },
-    ...(hasInstructions
+    ...(hasAgentFiles
       ? [
           {
             icon: BookOpenTextIcon,
-            title: gt`Global instructions`,
-            open: () => showInstructions(true),
+            title: gt`Instructions and skills`,
+            open: () => showAgentFiles(true),
           },
         ]
       : []),
@@ -169,11 +171,11 @@ export function ComposerPanelTabs(props: ComposerPanelTabsProps) {
       inert={props.hidden}
       className={cn("min-w-0 flex-initial", props.hidden && "invisible")}
     >
-      {instructions ? (
+      {agentFiles ? (
         <Suspense fallback={null}>
-          <GlobalInstructions
-            threadRef={scopeThreadRef(props.environmentId, props.threadId)}
-            onClose={() => showInstructions(false)}
+          <AgentFilesDialog
+            environmentId={props.environmentId}
+            onClose={() => showAgentFiles(false)}
           />
         </Suspense>
       ) : null}

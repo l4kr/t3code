@@ -41,6 +41,12 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   [`TaskFolders`](../../apps/server/src/workspace/TaskFolders.ts) at every run.
 - **Namespace idempotency keys.** All callers on the linking side share one session on the receiving
   side, so idempotency keys must be hashed with the caller's namespace before forwarding.
+- **Agent file sync has no owner machine.** [`AgentFileSync`](../../apps/server/src/agentFiles/AgentFileSync.ts)
+  compares versions pairwise over full-access links and the newest edit wins, so a machine that was
+  off catches up from any other. Synced instructions and skills steer agents on the receiving
+  machine, which is why the routes accept only full-access links and both sides must opt in. An
+  absent instruction file or an emptied skills folder is never treated as a deletion: a new install
+  or an unmounted folder would otherwise erase every machine.
 - **Clients read linked threads as standard thread streams.**
   [`PeerThreadRelay`](../../apps/server/src/peer/PeerThreadRelay.ts) proxies the same stream format
   read-only so there is no second transcript schema to maintain.

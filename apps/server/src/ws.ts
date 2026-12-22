@@ -15,6 +15,8 @@ import {
 import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as AgentFiles from "./agentFiles/AgentFiles.ts";
+import * as AgentFileSync from "./agentFiles/AgentFileSync.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -3339,6 +3341,8 @@ const layerWsRpc = (
         const mcpAppRequests = yield* McpAppRequests.McpAppRequests;
         const mcpSignIn = yield* McpSignIn.McpSignIn;
         const agentMcpServers = yield* AgentMcpServers.AgentMcpServers;
+        const agentFiles = yield* AgentFiles.AgentFiles;
+        const agentFileSync = yield* AgentFileSync.AgentFileSync;
         const analytics = yield* AnalyticsService.AnalyticsService;
         const originProps = clientAnalyticsProps;
         const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
@@ -4237,6 +4241,11 @@ const layerWsRpc = (
           [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
           [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
           [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
+          [WS_METHODS.agentFilesList]: () => agentFileSync.list,
+          [WS_METHODS.agentFilesRead]: (input) => agentFiles.read(input),
+          [WS_METHODS.agentFilesWrite]: (input) => agentFiles.write(input),
+          [WS_METHODS.agentFilesRestore]: (input) => agentFiles.restore(input),
+          [WS_METHODS.agentFilesSync]: () => agentFileSync.syncNow,
           [WS_METHODS.peerLinksList]: (_input) =>
             peerLinks.list.pipe(Effect.map((links) => ({ links }))),
           [WS_METHODS.peerLinksNames]: (_input) =>
@@ -4819,10 +4828,6 @@ const layerWsRpc = (
                   ),
               }),
             ),
-          [WS_METHODS.vcsPublishFile]: (input) =>
-            gitWorkflow
-              .publishFile(input)
-              .pipe(Effect.ensuring(refreshStatusForCwd(input.cwd).pipe(Effect.ignore))),
           [WS_METHODS.gitRunStackedAction]: (input) =>
             Stream.unwrap(
               Effect.context<Effect.Services<ReturnType<typeof assertCheckoutIdle>>>().pipe(
@@ -5177,6 +5182,8 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const agentFiles = yield* AgentFiles.AgentFiles;
+    const agentFileSync = yield* AgentFileSync.AgentFileSync;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -5227,6 +5234,12 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(AgentFiles.AgentFiles, agentFiles),
+                  Layer.succeed(AgentFileSync.AgentFileSync, agentFileSync),
+                ),
+              ),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

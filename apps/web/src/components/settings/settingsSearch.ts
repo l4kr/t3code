@@ -359,6 +359,14 @@ const SETTINGS_SEARCH_ITEMS = [
     environmentOnly: true,
   },
   {
+    id: "sync-agent-files",
+    title: msg("Sync between linked machines"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("instructions skills agents.md claude.md edit files environments")],
+    environmentOnly: true,
+  },
+  {
     id: "default-permissions",
     title: msg("Permissions"),
     to: "/settings/threads",

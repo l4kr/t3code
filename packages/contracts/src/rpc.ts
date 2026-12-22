@@ -1,4 +1,12 @@
 import {
+  AgentFileContents,
+  AgentFileError,
+  AgentFileInput,
+  AgentFilesListResult,
+  AgentFileWriteInput,
+  AgentFileWriteResult,
+} from "./agentFiles.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -183,8 +191,6 @@ import {
   GitManagerServiceError,
   GitPreparePullRequestThreadInput,
   GitPreparePullRequestThreadResult,
-  VcsPublishFileInput,
-  VcsPublishFileResult,
   VcsPullInput,
   GitPullRequestRefInput,
   VcsPullResult,
@@ -628,7 +634,6 @@ export const WS_METHODS = {
   providerInstallRemove: "provider.install.remove",
 
   vcsPull: "vcs.pull",
-  vcsPublishFile: "vcs.publishFile",
   vcsRefreshStatus: "vcs.refreshStatus",
   vcsListRefs: "vcs.listRefs",
   vcsCreateWorktree: "vcs.createWorktree",
@@ -691,6 +696,11 @@ export const WS_METHODS = {
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
+  agentFilesList: "agentFiles.list",
+  agentFilesRead: "agentFiles.read",
+  agentFilesWrite: "agentFiles.write",
+  agentFilesRestore: "agentFiles.restore",
+  agentFilesSync: "agentFiles.sync",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
   threadHandoffOptions: "threadHandoff.options",
@@ -1176,6 +1186,34 @@ const WsThreadHandoffAdoptRpc = Rpc.make(WS_METHODS.threadHandoffAdopt, {
 const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabaseSpace, {
   payload: Schema.Struct({}),
   error: Schema.Union([DatabaseReclaimError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentFilesListRpc = Rpc.make(WS_METHODS.agentFilesList, {
+  payload: Schema.Struct({}),
+  success: AgentFilesListResult,
+  error: Schema.Union([AgentFileError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentFilesReadRpc = Rpc.make(WS_METHODS.agentFilesRead, {
+  payload: AgentFileInput,
+  success: AgentFileContents,
+  error: Schema.Union([AgentFileError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentFilesWriteRpc = Rpc.make(WS_METHODS.agentFilesWrite, {
+  payload: AgentFileWriteInput,
+  success: AgentFileWriteResult,
+  error: Schema.Union([AgentFileError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentFilesRestoreRpc = Rpc.make(WS_METHODS.agentFilesRestore, {
+  payload: AgentFileInput,
+  error: Schema.Union([AgentFileError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentFilesSyncRpc = Rpc.make(WS_METHODS.agentFilesSync, {
+  payload: Schema.Struct({}),
+  error: EnvironmentAuthorizationError,
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -2213,12 +2251,6 @@ const WsVcsPullRpc = Rpc.make(WS_METHODS.vcsPull, {
   error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
 });
 
-const WsVcsPublishFileRpc = Rpc.make(WS_METHODS.vcsPublishFile, {
-  payload: VcsPublishFileInput,
-  success: VcsPublishFileResult,
-  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
-});
-
 const WsVcsRefreshStatusRpc = Rpc.make(WS_METHODS.vcsRefreshStatus, {
   payload: Schema.Struct({
     ...VcsStatusInput.fields,
@@ -3132,7 +3164,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeWorktreeSetupRpc,
   WsWorktreeSetupCancelRpc,
   WsVcsPullRpc,
-  WsVcsPublishFileRpc,
+  WsAgentFilesListRpc,
+  WsAgentFilesReadRpc,
+  WsAgentFilesWriteRpc,
+  WsAgentFilesRestoreRpc,
+  WsAgentFilesSyncRpc,
   WsVcsRefreshStatusRpc,
   WsGitRunStackedActionRpc,
   WsGitResolvePullRequestRpc,

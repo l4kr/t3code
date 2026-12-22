@@ -78,6 +78,16 @@ Link two l4code machines so agents on one can launch, message, delegate to, and 
 
 Open a delegated task or thread link on a linked machine to follow it live (read-only) in the right panel without pairing your client directly. Click **Connect to interact** to pair and take action (one-click if the link has Full access and you can manage access). Files, images, and HTML renders stay on the remote machine until you connect directly.
 
+### Keep instructions and skills the same
+
+Turn on **Settings → Threads → Sync between linked machines** on each machine. l4code then keeps the instruction files (`CLAUDE.md`, `AGENTS.md`) and personal skills of Claude, Codex, and Antigravity the same on all of them. Each pair of machines needs a link with Full access, in either direction.
+
+- **Newest edit wins.** l4code keeps the version it replaced. To get it back, choose **Edit files**, pick the file, then **Restore previous version**.
+- **Deleting a skill deletes it everywhere.** A deleted instruction file, or a skills folder that was emptied completely, is filled in again from the other machines.
+- **Stays on its machine:** `.env` files, `node_modules`, `.git`, Python environments, and links inside a skill, plus any skill over 8 MB or 2,000 files.
+
+If an instruction file or skills folder is itself a link to another folder, such as a Git checkout, l4code changes the files in that folder.
+
 ### Continue a thread on another machine
 
 A thread can move to a linked machine with its conversation and its code: commits you have not pushed, uncommitted edits and new files. Choose **Continue on another machine** from the thread's menu or the command palette (the thread's long-press menu on mobile), then pick the machine. The thread has to be idle.

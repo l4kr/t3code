@@ -1,4 +1,4 @@
-import { InstructionSettings } from "./InstructionSettings.tsx";
+import { AgentFilesSection } from "./AgentFilesSection.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import {
   machineReadout,
@@ -96,7 +96,7 @@ export function EnvironmentScreen() {
       </GroupedSection>
       {connected && !outdated ? <StorageSection environmentId={environmentId} /> : null}
       {connected && !outdated ? <ReservationSection environmentId={environmentId} /> : null}
-      {connected && !outdated ? <InstructionSettings environmentId={environmentId} /> : null}
+      {connected && !outdated ? <AgentFilesSection environmentId={environmentId} /> : null}
       <RoutesSection environmentId={environmentId} />
       {outdated ? (
         <ServerUpdateSection environmentId={environmentId} connected={connected} outdated />

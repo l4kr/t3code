@@ -76,7 +76,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.projectCloneCancel]: AuthSourceControlWriteScope,
   [WS_METHODS.projectCloneRetry]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsPull]: AuthSourceControlWriteScope,
-  [WS_METHODS.vcsPublishFile]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsFetchProjectReleases]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsReleaseQueue]: AuthSourceControlWriteScope,
   [WS_METHODS.gitRunStackedAction]: AuthSourceControlWriteScope,
@@ -112,6 +111,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: AuthOrchestrationOperateScope,
   // A guest link hands thread access to someone outside, like a pairing link.
   [WS_METHODS.guestShareCreate]: AuthAccessWriteScope,
+  [WS_METHODS.agentFilesWrite]: AuthSettingsWriteScope,
+  [WS_METHODS.agentFilesRestore]: AuthSettingsWriteScope,
+  [WS_METHODS.agentFilesSync]: AuthSettingsWriteScope,
   [WS_METHODS.peerLinksLink]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksUnlink]: AuthAccessWriteScope,
   // A link lets every agent here reach the other environment: Settings' bar.
@@ -127,6 +129,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
+const AGENT_FILE_WRITES: ReadonlySet<string> = new Set([
+  WS_METHODS.agentFilesWrite,
+  WS_METHODS.agentFilesRestore,
+  WS_METHODS.agentFilesSync,
+]);
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
@@ -156,8 +163,8 @@ export function clientRpcRequiredScopes(
   if (method === WS_METHODS.workspaceChangeThreadRepository) {
     return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope, AuthFilesystemReadScope];
   }
-  if (method === WS_METHODS.vcsPublishFile) {
-    return [AuthSourceControlWriteScope, AuthFilesystemWriteScope];
+  if (AGENT_FILE_WRITES.has(method)) {
+    return [AuthSettingsWriteScope, AuthFilesystemWriteScope];
   }
   if (method === WS_METHODS.guestShareCreate) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];

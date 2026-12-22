@@ -23,8 +23,6 @@ import {
   type GitPreparePullRequestThreadInput,
   type GitPreparePullRequestThreadResult,
   type GitPullRequestRefInput,
-  type VcsPublishFileInput,
-  type VcsPublishFileResult,
   type VcsPullResult,
   type GitResolvePullRequestResult,
   type GitRunStackedActionInput,
@@ -37,7 +35,6 @@ import {
 
 import { trimAsciiWhitespace } from "@t3tools/contracts";
 import { makeReleaseStatusReader, changeReleaseQueue } from "./releaseQueue.ts";
-import { publishFile } from "./publishFile.ts";
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -96,9 +93,6 @@ export class GitWorkflowService extends Context.Service<
       options?: { readonly gitCommonDir?: string },
     ) => Effect.Effect<void, GitManagerServiceError>;
     readonly pullCurrentBranch: (cwd: string) => Effect.Effect<VcsPullResult, GitCommandError>;
-    readonly publishFile: (
-      input: VcsPublishFileInput,
-    ) => Effect.Effect<VcsPublishFileResult, GitCommandError>;
     readonly autoPullDefaultBranch: (
       cwd: string,
       expectedBranch: string,
@@ -489,19 +483,6 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
         "GitWorkflowService.pullCurrentBranch",
         cwd,
         git.pullCurrentBranch(cwd),
-      );
-    }),
-    publishFile: Effect.fn("GitWorkflowService.publishFile")(function* (input) {
-      const handle = yield* ensureGitCommand("GitWorkflowService.publishFile", input.cwd);
-      const cwd = handle.repository.rootPath;
-      const prefix = (yield* git.execute({
-        cwd: input.cwd,
-        operation: "GitWorkflowService.publishFile",
-        args: ["rev-parse", "--show-prefix"],
-      })).stdout.trim();
-      return yield* withCheckoutLease(
-        cwd,
-        publishFile(git, fileSystem, { ...input, cwd, relativePath: prefix + input.relativePath }),
       );
     }),
     autoPullDefaultBranch: Effect.fn("GitWorkflowService.autoPullDefaultBranch")(

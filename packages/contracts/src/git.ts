@@ -266,25 +266,6 @@ export const VcsPullInput = Schema.Struct({
 });
 export type VcsPullInput = typeof VcsPullInput.Type;
 
-export const VcsPublishFileInput = Schema.Struct({
-  cwd: NonBlankString,
-  relativePath: GitFilePath,
-  original: Schema.String,
-  contents: Schema.String,
-});
-export type VcsPublishFileInput = typeof VcsPublishFileInput.Type;
-
-export const VcsPublishFileResult = Schema.Union([
-  Schema.Struct({
-    status: Schema.Literal("published"),
-    commit: TrimmedNonEmptyStringSchema,
-    branch: GitRefName,
-    checkoutUpdated: Schema.Boolean,
-  }),
-  Schema.Struct({ status: Schema.Literal("source-changed") }),
-]);
-export type VcsPublishFileResult = typeof VcsPublishFileResult.Type;
-
 export const GitRunStackedActionInput = Schema.Struct({
   actionId: TrimmedNonEmptyStringSchema,
   cwd: NonBlankString,

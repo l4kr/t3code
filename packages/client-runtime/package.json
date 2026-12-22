@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./global-instructions": "./src/globalInstructions.ts",
     "./release-batch": "./src/releaseBatch.ts",
     "./mobile-terminal-input": "./src/mobileTerminalInput.ts",
     "./mobile-thread-title": "./src/mobileThreadTitle.ts",
@@ -293,6 +292,10 @@
     "./state/auth": {
       "types": "./src/state/auth.ts",
       "default": "./src/state/auth.ts"
+    },
+    "./state/agentFiles": {
+      "types": "./src/state/agentFiles.ts",
+      "default": "./src/state/agentFiles.ts"
     },
     "./state/assets": {
       "types": "./src/state/assets.ts",

@@ -1,4 +1,3 @@
-import { InstructionSettings } from "./InstructionSettings";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   machineReadout,
@@ -293,9 +292,6 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                   <StorageEnvironmentRow environmentId={environmentId} />
                 </SettingsSection>
                 {connected && canRead ? <ReservationSection environmentId={environmentId} /> : null}
-                {connected && canRead ? (
-                  <InstructionSettings environmentId={environmentId} />
-                ) : null}
                 <SettingsSection title="l4code">
                   <View className="gap-1 p-4">
                     <Text className="text-base text-foreground">

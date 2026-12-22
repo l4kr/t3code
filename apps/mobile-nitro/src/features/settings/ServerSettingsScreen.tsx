@@ -724,6 +724,15 @@ export function ServerSettingsScreen() {
                 m(msg("Allow agents to use the in-app preview browser.")),
               )}
             </GroupedSection>
+            {projectSelected ? null : (
+              <GroupedSection title={m(msg("Instructions and skills"))}>
+                {toggle(
+                  "syncAgentFiles",
+                  m(msg("Sync between linked machines")),
+                  m(msg("The newest edit wins, and a deleted skill is deleted everywhere.")),
+                )}
+              </GroupedSection>
+            )}
             {!projectSelected && autoSettleRef !== null ? (
               <GroupedSection title={m(msg("Usage limits"))}>
                 {toggle(
