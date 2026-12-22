@@ -85,6 +85,7 @@ export function SidebarShelfDockButton(props: {
         <PopoverTrigger
           render={
             <Toggle
+              data-shelf-dock-button=""
               className="shrink-0 [-webkit-app-region:no-drag]"
               pressed={open}
               aria-label={label}
@@ -95,7 +96,9 @@ export function SidebarShelfDockButton(props: {
         >
           <LayersIcon className="size-4" />
           {props.workingCount > 0 ? (
-            <span className="ms-1 text-xs tabular-nums">{props.workingCount}</span>
+            <span data-running-count="" className="ms-1 text-xs tabular-nums">
+              {props.workingCount}
+            </span>
           ) : null}
         </PopoverTrigger>
       </SharedTooltipTrigger>
@@ -130,7 +133,7 @@ export function SidebarShelfDockSection(props: {
   children: ReactNode;
 }) {
   return (
-    <section aria-label={props.label}>
+    <section data-shelf-section={props.shelf} aria-label={props.label}>
       <CollapsibleSectionHeader
         expanded={props.expanded}
         onClick={props.onToggle}

@@ -445,6 +445,7 @@ import {
   MOBILE_COMPOSER_VIEW_TRANSITION_NAME,
   MOBILE_DRAFT_HEADLINE_VIEW_TRANSITION_NAME,
 } from "./chat/draftHeroTransition";
+import { captureComposerLaunchSource } from "./chat/composerLaunchAnimation";
 import {
   buildLocalDraftThread,
   deriveCommittedServerUserMessageIds,
@@ -3706,6 +3707,9 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
+  const captureComposerLaunchSourceStable = useStableCallback(() =>
+    captureComposerLaunchSource(draftHeroComposerAnchorRef.current),
+  );
   const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
     workspaceMissing: missingWorkspace !== null,
@@ -3769,6 +3773,9 @@ export default function ChatView(props: ChatViewProps) {
     resetLocalDispatch,
     beginWorktreeSetup,
     captureDraftHeroComposerRect,
+    captureComposerLaunchSource: captureComposerLaunchSourceStable,
+    launchAnimationEnabled:
+      !embedded && !poppedOut && !prefersReducedMotion && panelAnimationDurationMs > 0,
     setDockedDraftHeroThreadKey,
     setSetupQueueSendThreadKey,
     setOptimisticUserMessages,

@@ -115,6 +115,11 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { startComposerTurn, threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { runMobileComposerTransition } from "./draftHeroTransition";
+import {
+  cancelComposerLaunch,
+  launchComposerToRunningAnimation,
+  type ComposerLaunchSource,
+} from "./composerLaunchAnimation";
 import { useClientSettingsHydrated } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { environmentPresentations } from "../../state/presentation";
@@ -305,6 +310,8 @@ interface ComposerSendInput {
   readonly resetLocalDispatch: LocalDispatchState["resetLocalDispatch"];
   readonly beginWorktreeSetup: ReturnType<typeof useWorktreeSetup>["begin"];
   readonly captureDraftHeroComposerRect: () => void;
+  readonly captureComposerLaunchSource?: (() => ComposerLaunchSource | null) | undefined;
+  readonly launchAnimationEnabled?: boolean | undefined;
   readonly setDockedDraftHeroThreadKey: Dispatch<SetStateAction<string | null>>;
   readonly setSetupQueueSendThreadKey: Dispatch<SetStateAction<string | null>>;
   readonly setOptimisticUserMessages: Dispatch<SetStateAction<ChatMessage[]>>;
@@ -406,6 +413,8 @@ export function useComposerSend(input: ComposerSendInput) {
     resetLocalDispatch,
     beginWorktreeSetup,
     captureDraftHeroComposerRect,
+    captureComposerLaunchSource,
+    launchAnimationEnabled = false,
     setDockedDraftHeroThreadKey,
     setSetupQueueSendThreadKey,
     setOptimisticUserMessages,
@@ -1281,6 +1290,8 @@ export function useComposerSend(input: ComposerSendInput) {
     // Uploads finish after the message shows as sending; the turn starts once they land.
     if (turnUsesAttachmentUploads) startDraftAttachmentUploads(composerAttachmentsSnapshot);
 
+    const launchSource = isCurrentRouteThread() ? (captureComposerLaunchSource?.() ?? null) : null;
+
     if (
       isCurrentRouteThread() &&
       multipleModelSelections === null &&
@@ -1538,6 +1549,8 @@ export function useComposerSend(input: ComposerSendInput) {
         buildOutgoingMessageContext,
         isCurrentSend: () => composerSendGenerationRef.current === sendGeneration,
         draftChangedDuringPreparation,
+        launchSource,
+        launchAnimationEnabled,
       });
       return;
     }
@@ -1600,6 +1613,21 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     const title = deriveComposerSendTitle(sendSnapshot, m);
+    const launchedThreadKey = scopedThreadKey(
+      scopeThreadRef(activeThread.environmentId, threadIdForSend),
+    );
+    if (launchSource && launchAnimationEnabled) {
+      const launchTitle = isLocalDraftThread ? title : activeThread.title || title;
+      launchComposerToRunningAnimation({
+        source: launchSource,
+        threadKey: launchedThreadKey,
+        title: launchTitle,
+        detail: messageTextForSend,
+        tag: activeProject.title,
+        projectName: activeProject.title,
+        enabled: true,
+      });
+    }
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,
@@ -1835,6 +1863,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     if (failure !== null) {
+      cancelComposerLaunch(launchedThreadKey);
       if (isLocalDraftThread && draftId && draftThread) {
         const failureError = squashAtomCommandFailure(failure);
         restoreFailedDraftThread(

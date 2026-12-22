@@ -397,7 +397,10 @@ function RunRow({
   return (
     <>
       {heading ? (
-        <li className="flex items-center gap-2.5 px-2 py-1 text-sm font-medium">
+        <li
+          data-running-project-heading={project(thread) ?? undefined}
+          className="flex items-center gap-2.5 px-2 py-1 text-sm font-medium"
+        >
           <WorkspaceIdentity info={projectInfo(thread)} />
           <span className="truncate">{project(thread)}</span>
         </li>
@@ -480,7 +483,7 @@ export function RunningList({
   const gt = useGT();
   const Icon = expanded ? ChevronDownIcon : ChevronRightIcon;
   return (
-    <section className="min-h-9 overflow-y-auto overscroll-contain">
+    <section data-running-section="" className="min-h-9 overflow-y-auto overscroll-contain">
       <div className="sticky top-0 z-10 flex items-center bg-sidebar pe-1">
         <button
           type="button"
@@ -492,7 +495,10 @@ export function RunningList({
         >
           <ActivityIcon className="size-4 text-info" />
           {gt`Running`}
-          <span className="rounded-md bg-info/10 px-1.5 text-xs text-info tabular-nums">
+          <span
+            data-running-count=""
+            className="rounded-md bg-info/10 px-1.5 text-xs text-info tabular-nums"
+          >
             {threads.length}
           </span>
           <Icon className="size-3.5 text-muted-foreground" />
@@ -508,7 +514,7 @@ export function RunningList({
         </Button>
       </div>
       {expanded ? (
-        <ul>
+        <ul data-running-list="">
           {threads.map((thread, index) => (
             <RunRow
               key={workKey(thread)}

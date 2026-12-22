@@ -7,7 +7,8 @@ import {
   type RuntimeMode,
   type ThreadId,
 } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { formatModelSlugName } from "@t3tools/shared/model";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useNavigate } from "@tanstack/react-router";
@@ -44,6 +45,11 @@ import {
   restoreComposerDraft,
   startFanoutThread,
 } from "./chatViewSend";
+import {
+  cancelComposerLaunch,
+  launchComposerToRunningAnimation,
+  type ComposerLaunchSource,
+} from "./composerLaunchAnimation";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
 
 interface MultipleModelSendInput {
@@ -105,6 +111,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     buildOutgoingMessageContext,
     isCurrentSend,
     draftChangedDuringPreparation,
+    launchSource,
+    launchAnimationEnabled,
   }: {
     readonly threadId: ThreadId;
     readonly project: EnvironmentProject;
@@ -122,6 +130,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     /** False once a newer send from this composer started. */
     readonly isCurrentSend: () => boolean;
     readonly draftChangedDuringPreparation: () => boolean;
+    readonly launchSource?: ComposerLaunchSource | null | undefined;
+    readonly launchAnimationEnabled?: boolean | undefined;
   }) => {
     const { attachments: attachmentsSnapshot } = sendSnapshot;
     const failedSelections: ModelSelection[] = [];
@@ -166,7 +176,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         environmentId,
       );
       const starts = Promise.all(
-        targets.map(async (target) => {
+        targets.map(async (target, index) => {
+          let launchedThreadKey: string | null = null;
           const started = await startFanoutThread({
             retryKey: JSON.stringify([
               routeThreadKey,
@@ -179,6 +190,22 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
             start: (targetThreadId) => {
+              const targetThreadKey = scopedThreadKey(
+                scopeThreadRef(environmentId, targetThreadId),
+              );
+              launchedThreadKey = targetThreadKey;
+              if (launchSource && launchAnimationEnabled) {
+                launchComposerToRunningAnimation({
+                  source: launchSource,
+                  threadKey: targetThreadKey,
+                  title,
+                  detail: sendSnapshot.messageText,
+                  tag: formatModelSlugName(target.selection.model),
+                  projectName: project.title,
+                  enabled: true,
+                  delayMs: index * 70,
+                });
+              }
               return startThreadTurn({
                 environmentId,
                 input: {
@@ -228,7 +255,10 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
               }),
           });
           if (started) startedCount += 1;
-          else failedSelections.push(target.selection);
+          else {
+            if (launchedThreadKey) cancelComposerLaunch(launchedThreadKey);
+            failedSelections.push(target.selection);
+          }
         }),
       );
       sendInFlightRef.current = false;
