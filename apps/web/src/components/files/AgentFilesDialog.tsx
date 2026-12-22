@@ -206,7 +206,7 @@ function AgentFileView({
           <DraftSource
             name="AGENTS.md"
             contents={editor.text}
-            onChange={(contents) => setDraft(editor.edit(contents))}
+            onChange={(contents) => setDraft(editor.edit(contents, busy))}
           />
         </DiffWorkerPoolProvider>
       ) : (

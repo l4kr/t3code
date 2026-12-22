@@ -425,7 +425,7 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
             [worktree, "a"],
             [second, "b"],
           ] as const) {
-            yield* fs.writeFileString(path.join(cwd, "shared.txt"), "work of " + id + "\n");
+            yield* fs.writeFileString(path.join(cwd, "init.txt"), "work of " + id + "\n");
             yield* service.releaseQueue({
               cwd,
               action: { kind: "mark", threadId: ThreadId.make(id), title: id },
@@ -448,8 +448,8 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
           const [first, other] = claim?.revisions ?? [];
           if (!claim || !first || !other) return yield* Effect.die("Missing claim");
           const land = Effect.fn("land")(function* (contents: string) {
-            yield* fs.writeFileString(path.join(repo, "shared.txt"), contents);
-            yield* runGit(repo, ["add", "shared.txt"]);
+            yield* fs.writeFileString(path.join(repo, "init.txt"), contents);
+            yield* runGit(repo, ["add", "."]);
             yield* runGit(repo, ["commit", "-m", "rewritten"]);
             yield* runGit(repo, ["push", "origin", "main"]);
             return (yield* spawner.string(
@@ -487,6 +487,7 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
           expect(yield* record(unrelated, { [first]: unrelated, [other]: claim.base })).toEqual(
             untouched,
           );
+          yield* fs.writeFileString(path.join(repo, "large.txt"), "large\n".repeat(200_000));
           const landed = yield* land("unrelated\nwork of a\n");
           expect(yield* record(landed, { [first]: landed, [other]: landed })).toEqual({
             staged: ["b"],
@@ -529,7 +530,7 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
           expect((yield* Effect.flip(prepare(first.revision))).message).toContain(
             "changed since it was staged",
           );
-          expect((yield* mark(worktree)).revision).not.toBe(first.revision);
+          expect((yield* mark(worktree)).branch).toBe("other");
 
           const twice = service.releaseQueue({
             cwd: worktree,

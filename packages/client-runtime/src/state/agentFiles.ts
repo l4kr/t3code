@@ -87,8 +87,8 @@ export function agentFileEditor(draft: AgentFileDraft | null, file: AgentFileCon
       pending === null || file === null
         ? null
         : { contents: pending.contents, revision: file.revision },
-    edit: (contents: string): AgentFileDraft | null =>
-      file === null || contents === file.contents
+    edit: (contents: string, saving: boolean): AgentFileDraft | null =>
+      file === null || (!saving && contents === file.contents)
         ? null
         : { contents, revision: pending === null ? file.revision : pending.revision },
   };

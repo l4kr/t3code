@@ -1206,7 +1206,11 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         return settleThread(shell);
       };
       if (advances) await review().stage(() => Promise.resolve(staged), settle);
-      if (!settling && stagesWhole && shell.worktreePath) await settle();
+      const live = appAtomRegistry
+        .get(environmentThreadShells.liveNavigationThreadShellsAtom)
+        .find((thread) => thread.environmentId === shell.environmentId && thread.id === shell.id);
+      const unchanged = !live || reviewKey(live) === reviewKey(shell);
+      if (!settling && unchanged && stagesWhole && shell.worktreePath) await settle();
       if (!advances && navigation.isFocused()) openGit();
     };
     const unstage = async (cwd: string, revision: string) => {

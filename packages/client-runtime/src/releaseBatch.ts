@@ -43,7 +43,7 @@ type ReleaseClaim = {
 type StagedFix = VcsReleaseQueue["staged"][number];
 type ReleaseInstructions = { merge: string; ship: string };
 
-export function releaseInstructions(
+function releaseInstructions(
   settings: ServerSettings | null | undefined,
   projectId: ProjectId | null,
 ): ReleaseInstructions {

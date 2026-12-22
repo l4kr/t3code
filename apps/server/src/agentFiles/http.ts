@@ -29,6 +29,14 @@ const decodeBundle = Schema.decodeUnknownEffect(AgentFileBundle);
 const refusal = (status: number, error: string) =>
   HttpServerResponse.jsonUnsafe({ error }, { status, headers: NO_STORE });
 
+const isEnabled = Effect.gen(function* () {
+  const settings = yield* ServerSettings.ServerSettingsService;
+  return yield* settings.getSettings.pipe(
+    Effect.map(({ syncAgentFiles }) => syncAgentFiles),
+    Effect.orElseSucceed(() => false),
+  );
+});
+
 const admitLink = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   if (request.headers.origin !== undefined) return refusal(403, "origin_not_allowed");
@@ -45,11 +53,7 @@ const admitLink = Effect.gen(function* () {
   ) {
     return refusal(403, "full_access_required");
   }
-  const enabled = yield* settings.getSettings.pipe(
-    Effect.map(({ syncAgentFiles }) => syncAgentFiles),
-    Effect.orElseSucceed(() => false),
-  );
-  if (!enabled) return refusal(403, "sync_off");
+  if (!(yield* isEnabled)) return refusal(403, "sync_off");
   const { linkExpiresAt } = client.value;
   return {
     request,
@@ -96,6 +100,7 @@ const itemRoute = (files: AgentFiles.AgentFiles["Service"]) =>
       const bundle = yield* files.bundle(admitted.params.get("id") ?? "").pipe(Effect.option);
       if (Option.isNone(bundle)) return refusal(500, "read_failed");
       if (Option.isNone(bundle.value)) return refusal(404, "not_found");
+      if (!(yield* isEnabled)) return refusal(403, "sync_off");
       return admitted.respond(bundle.value.value);
     }),
   );
@@ -109,6 +114,7 @@ const offerRoute = (files: AgentFiles.AgentFiles["Service"]) =>
       if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
       const bundle = yield* admitted.request.json.pipe(Effect.flatMap(decodeBundle), Effect.option);
       if (Option.isNone(bundle)) return refusal(400, "invalid_request");
+      if (!(yield* isEnabled)) return refusal(403, "sync_off");
       return yield* files.offer(bundle.value).pipe(
         Effect.map((accepted) => admitted.respond({ accepted })),
         Effect.catchTags({

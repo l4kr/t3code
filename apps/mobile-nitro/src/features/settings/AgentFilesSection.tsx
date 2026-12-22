@@ -235,7 +235,7 @@ function AgentFileView({
           placeholder={entry.name}
           defaultValue={editor.text}
           multiline
-          onChange={(contents) => setDraft(editor.edit(contents))}
+          onChange={(contents) => setDraft(editor.edit(contents, busy))}
         />
       ) : (
         <Markdown text={editor.text} />

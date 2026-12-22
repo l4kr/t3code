@@ -75,6 +75,7 @@ const changedLines = (run: ReturnType<typeof commands>, from: string, to: string
       "--no-color",
       "--no-ext-diff",
       "--no-textconv",
+      "--full-index",
       "-U0",
       from,
       to,
@@ -90,7 +91,11 @@ const changedLines = (run: ReturnType<typeof commands>, from: string, to: string
         const changed = rest.some((line) => line.startsWith("@@"))
           ? hunks.filter((line) => /^[+-].*[\p{L}\p{N}]/u.test(line))
           : [];
-        for (const line of changed.length ? changed : [""]) lines.add(file + "\0" + line.trimEnd());
+        const binary = rest.some((line) => line.startsWith("Binary files "))
+          ? "+" + (rest.find((line) => line.startsWith("index "))?.split(/[. ]+/)[2] ?? "")
+          : "";
+        for (const line of changed.length ? changed : [binary])
+          lines.add(file + "\0" + line.trimEnd());
       }
       return lines;
     }),
@@ -104,7 +109,8 @@ const readReleaseQueue = Effect.fn("ReleaseQueue.read")(function* (
   cache?: QueueCache,
   targetRef?: string,
 ) {
-  const run = (args: string[]) => commands(git, cwd)(["--git-dir", cwd, ...args]);
+  const run: ReturnType<typeof commands> = (args, options) =>
+    commands(git, cwd)(["--git-dir", cwd, ...args], options);
   const cached = cache?.get(cwd);
   const signature = yield* run([
     "for-each-ref",
@@ -187,7 +193,9 @@ const readProof = Effect.fn("ReleaseQueue.readProof")(function* (
       const commit = proof.landed?.[fix.revision];
       if (!commit || !(yield* isAncestor(run, commit, receipt))) return false;
       if (yield* isAncestor(run, commit, current.base)) return false;
-      const work = [...(yield* changedLines(run, fix.base, fix.revision))];
+      const changed = [...(yield* changedLines(run, fix.base, fix.revision))];
+      const added = changed.filter((line) => line.includes("\0+"));
+      const work = added.length ? added : changed;
       const carried = yield* changedLines(run, commit + "^", commit);
       if (!work.some((line) => carried.has(line))) return false;
       const landed = yield* changedLines(run, current.base, receipt);

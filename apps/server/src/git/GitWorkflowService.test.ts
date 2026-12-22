@@ -42,6 +42,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
       ["owner", shell("owner", null)],
       ["helper", shell("helper", "run")],
       ["quiet", shell("quiet", null)],
+      ["adopted", shell("adopted", "run")],
     ]);
     const projections = Layer.succeed(ProjectionStore.ProjectionStoreV2, {
       getThreadWorktreePaths: () =>
@@ -58,6 +59,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
       assert.isFalse(yield* isWorking("/work/b", ThreadId.make("quiet")));
       assert.isFalse(yield* isWorking("/work/ab", ThreadId.make("quiet")));
       assert.isTrue(yield* isWorking("/attached/repo", ThreadId.make("helper")));
+      assert.isTrue(yield* isWorking("/work/c", ThreadId.make("adopted")));
     }).pipe(Effect.provide(layerWorktreeActivity.pipe(Layer.provide(projections))));
   });
 

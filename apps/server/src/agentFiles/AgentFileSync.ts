@@ -168,7 +168,7 @@ const make = Effect.gen(function* () {
       const bundle = yield* files
         .bundle(version.id)
         .pipe(Effect.orElseSucceed(() => Option.none<AgentFileBundle>()));
-      if (Option.isNone(bundle)) return false;
+      if (Option.isNone(bundle) || !(yield* isEnabled)) return false;
       const sent = yield* ask(
         HttpClientRequest.put(`${peer.url}${PEER_LINK_AGENT_FILE_ROUTE}`).pipe(
           HttpClientRequest.bodyJsonUnsafe(bundle.value),

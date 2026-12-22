@@ -44,17 +44,20 @@ export const layerWorktreeActivity = Layer.effect(
       worktree: string,
       stagedBy: ThreadId,
     ) {
-      const target = yield* canonical(worktree);
       const now = yield* Clock.currentTimeMillis;
+      const isAtWork = (threadId: ThreadId) =>
+        projections
+          .getThreadShell(threadId)
+          .pipe(Effect.map((shell) => shell !== null && !threadAtRest(shell, now)));
+      if (yield* isAtWork(stagedBy)) return true;
+      const target = yield* canonical(worktree);
       const bindings = yield* projections.getThreadWorktreePaths({ includeArchived: true });
       const working = yield* Effect.forEach(
         bindings,
         Effect.fnUntraced(function* ({ threadId, worktreePath }) {
           const folder = yield* canonical(worktreePath);
-          if (threadId !== stagedBy && !contains(folder, target) && !contains(target, folder))
-            return false;
-          const shell = yield* projections.getThreadShell(threadId);
-          return shell !== null && !threadAtRest(shell, now);
+          if (!contains(folder, target) && !contains(target, folder)) return false;
+          return yield* isAtWork(threadId);
         }),
         { concurrency: 16 },
       );
