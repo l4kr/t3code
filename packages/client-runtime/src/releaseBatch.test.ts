@@ -474,7 +474,10 @@ it("merges the work captured from a staged worktree and keeps it selected afterw
   expect(change.mock.calls[0]?.[1].revisions).toEqual(["mark"]);
   expect(launch.mock.calls[0]?.[0].input.message.text).toContain('"revision":"captured"');
   const after = { ...source, queue: { ...source.queue, staged: [captured] } };
-  expect(releaseSelection([after], included)[0]?.revisions).toEqual(["captured"]);
+  const again = releaseSelection([after], included);
+  expect(again[0]?.revisions).toEqual(["captured"]);
+  await launchReleaseBatch({ ...input, targets: again, mode: "ship", target: "", launch, change });
+  expect(change.mock.calls[1]?.[1].revisions).toEqual(["mark"]);
 });
 
 it("hands the agent the user's own merge and ship instructions, whatever they are", async () => {

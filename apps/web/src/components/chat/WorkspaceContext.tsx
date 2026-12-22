@@ -2,7 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentQuery } from "../../state/query";
 import { vcsEnvironment } from "../../state/vcs";
 import { hasReleaseChanges } from "@t3tools/client-runtime/release-batch";
-import type { ThreadId } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useGT } from "gt-react";
@@ -57,7 +58,7 @@ export function WorkspaceContext({
   detailsOpen: boolean;
   onDetails: () => void;
   onDiff: () => void;
-  onSettle: (() => void) | undefined;
+  onSettle: ((staged?: ScopedThreadRef) => void) | undefined;
 }) {
   const gt = useGT();
   const tall = useMediaQuery("(min-height: 1000px)");
@@ -131,7 +132,7 @@ export function WorkspaceContext({
               direct={ownsCheckout}
               disabled={working || !hasReleaseChanges(git)}
               onStaged={(complete) => {
-                if (complete && !settled) onSettle?.();
+                if (complete && !settled) onSettle?.(scopeThreadRef(environmentId, threadId));
               }}
             />
           ) : null}
@@ -142,7 +143,7 @@ export function WorkspaceContext({
               variant="outline"
               className="min-w-0 flex-1"
               disabled={working}
-              onClick={onSettle}
+              onClick={() => onSettle()}
             >
               {settled ? <Undo2Icon /> : <CheckIcon />}
               <span className="truncate">{settled ? gt`Un-settle` : gt`Settle`}</span>

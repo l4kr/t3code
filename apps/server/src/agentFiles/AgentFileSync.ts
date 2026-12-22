@@ -90,7 +90,12 @@ const make = Effect.gen(function* () {
   const refused = new Map<EnvironmentId, Set<string>>();
 
   const isEnabled = settings.getSettings.pipe(
-    Effect.map(({ syncAgentFiles }) => syncAgentFiles && links.disabled === undefined),
+    Effect.map(
+      ({ syncAgentFiles }) =>
+        syncAgentFiles &&
+        links.disabled === undefined &&
+        (settings.managedPolicy?.limits?.maxRuntimeMode ?? "full-access") === "full-access",
+    ),
     Effect.orElseSucceed(() => false),
   );
 

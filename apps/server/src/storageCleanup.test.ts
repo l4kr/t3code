@@ -2802,8 +2802,12 @@ describe("storage cleanup reports and local file policies", () => {
         yield* TestClock.setTime(NOW_MS);
         const fixture = yield* cleanupFixture();
         const git = yield* GitVcsDriver.GitVcsDriver;
+        const path = yield* Path.Path;
         const change = (action: VcsReleaseQueueInput["action"]) =>
-          changeReleaseQueue(git, fixture.fs, { cwd: fixture.worktree, action });
+          changeReleaseQueue(git, fixture.fs, path, () => Effect.succeed(false), {
+            cwd: fixture.worktree,
+            action,
+          });
         fixture.setThreads([
           shell({ branch: "feature", worktreePath: fixture.worktree, archivedAt: at(-DAY_MS) }),
         ]);

@@ -99,9 +99,11 @@ const makeRemote = (descriptor: ExecutionEnvironmentDescriptor) =>
     };
   });
 
-const makeLocal = Effect.gen(function* () {
+const makeLocal = Effect.fnUntraced(function* (
+  policy?: Parameters<typeof ServerSettings.layerTest>[1],
+) {
   const disk = yield* makeDisk("t3-agent-files-local-");
-  const settings = ServerSettings.layerTest(syncing);
+  const settings = ServerSettings.layerTest(syncing, policy);
   const context = yield* AgentFileSync.layer.pipe(
     Layer.provide(ProviderRegistry.layerEmpty),
     Layer.provideMerge(layerFiles(disk.home)),
@@ -120,16 +122,19 @@ const makeLocal = Effect.gen(function* () {
 const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box", { linkAgentFiles: true });
 
-const makePair = (access: AuthMcpClientAccess = "full-access") =>
+const makePair = (
+  access: AuthMcpClientAccess = "full-access",
+  policy?: Parameters<typeof ServerSettings.layerTest>[1],
+) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(START);
     const remote = yield* makeRemote(box);
-    const local = yield* makeLocal;
+    const local = yield* makeLocal(policy);
     yield* linkTo(local.links, remote.peer, access);
     return { local, remote };
   });
 
-const statusOf = (local: Effect.Success<typeof makeLocal>) =>
+const statusOf = (local: Effect.Success<ReturnType<typeof makeLocal>>) =>
   local.sync.list.pipe(Effect.map(({ peers }) => peers.map(({ status }) => status)));
 
 const layerNetwork = Layer.mergeAll(
@@ -272,6 +277,50 @@ it.effect("does not pass on a skill it could only half write", () =>
     expect(yield* statusOf(local)).toEqual(["synced"]);
     expect(yield* local.read(".claude/skills/ship/steps")).toBe("steps\n");
     expect(yield* remote.read(".claude/skills/ship/SKILL.md")).toBe("two\n");
+  }).pipe(Effect.scoped, Effect.provide(layerNetwork)),
+);
+
+it.effect("keeps a link inside a skill when a file arrives with its name", () =>
+  Effect.gen(function* () {
+    const { local, remote } = yield* makePair();
+    const fs = yield* FileSystem.FileSystem;
+    yield* local.write(".claude/skills/ship/SKILL.md", "one\n");
+    yield* local.write("private/notes.md", "mine\n");
+    yield* fs.symlink(local.at("private"), local.at(".claude/skills/ship/notes"));
+    yield* local.sync.syncNow;
+    yield* remote.write(".claude/skills/ship/SKILL.md", "two\n");
+    yield* remote.write(".claude/skills/ship/notes/notes.md", "theirs\n");
+    yield* local.sync.syncNow;
+    expect(yield* statusOf(local)).toEqual(["incomplete"]);
+    expect(yield* fs.readLink(local.at(".claude/skills/ship/notes"))).toContain("private");
+    expect(yield* local.read("private/notes.md")).toBe("mine\n");
+    expect(yield* local.read(".claude/skills/ship/SKILL.md")).toBe("one\n");
+  }).pipe(Effect.scoped, Effect.provide(layerNetwork)),
+);
+
+it.effect("sends nothing when the organization does not allow full access", () =>
+  Effect.gen(function* () {
+    const { local, remote } = yield* makePair("full-access", {
+      organization: "Acme",
+      lockedSettings: [],
+      limits: { maxRuntimeMode: "approval-required" },
+    });
+    yield* local.write(".claude/CLAUDE.md", "rules\n");
+    yield* local.sync.syncNow;
+    expect(yield* remote.read(".claude/CLAUDE.md")).toBeNull();
+  }).pipe(Effect.scoped, Effect.provide(layerNetwork)),
+);
+
+it.effect("copies an asset byte for byte", () =>
+  Effect.gen(function* () {
+    const { local, remote } = yield* makePair();
+    const fs = yield* FileSystem.FileSystem;
+    const asset = Uint8Array.from([37, 80, 68, 70, 13, 10, 200, 13, 10, 255]);
+    yield* local.write(".claude/skills/ship/SKILL.md", "one\n");
+    yield* local.write(".claude/skills/ship/guide.pdf", asset);
+    yield* local.sync.syncNow;
+    const copied = yield* fs.readFile(remote.at(".claude/skills/ship/guide.pdf"));
+    expect([...copied]).toEqual([...asset]);
   }).pipe(Effect.scoped, Effect.provide(layerNetwork)),
 );
 

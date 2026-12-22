@@ -74,8 +74,11 @@ interface FileContents {
   readonly bytes: Uint8Array;
 }
 
+const TEXT_FILE =
+  /\.(?:md|mdx|txt|json|jsonc|ya?ml|toml|html?|css|xml|svg|[cm]?[jt]sx?|py|rb|sh|bash|zsh|fish|ps1)$/i;
+
 const withUnixLineEndings = (path: string, bytes: Uint8Array) => {
-  if (/\.(?:bat|cmd)$/i.test(path) || !bytes.includes(13) || bytes.includes(0)) return bytes;
+  if (!TEXT_FILE.test(path) || !bytes.includes(13) || bytes.includes(0)) return bytes;
   return bytes.filter((byte, index) => byte !== 13 || bytes[index + 1] !== 10);
 };
 
@@ -571,10 +574,6 @@ const make = Effect.gen(function* () {
     );
     for (const file of files.toSorted((a, b) => (a.path < b.path ? -1 : 1))) {
       const names = file.path.split("/");
-      for (let depth = 1; depth <= names.length; depth += 1) {
-        const step = path.join(itemPath, ...names.slice(0, depth));
-        if (yield* isLink(step)) yield* fs.remove(step);
-      }
       const target = path.join(itemPath, ...names);
       const present = yield* fs.stat(target).pipe(
         Effect.asSome,
@@ -602,6 +601,14 @@ const make = Effect.gen(function* () {
     const item = state.items.get(version.id);
     if (item !== undefined && item.problem !== null) {
       return yield* new AgentFileError({ reason: item.problem });
+    }
+    if (location.kind === "skill") {
+      const steps = (files ?? []).flatMap((file) =>
+        file.path.split("/").map((_, index, names) => names.slice(0, index + 1).join("/")),
+      );
+      for (const step of new Set(steps))
+        if (yield* isLink(path.join(itemPath, step)))
+          return yield* new AgentFileError({ reason: "write_failed" });
     }
     if (item !== undefined && state.records[version.id]?.applying !== true) {
       yield* savePrevious(item);

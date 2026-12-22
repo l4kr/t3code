@@ -5,11 +5,18 @@ import {
   type VcsReleaseQueueInput,
   type VcsReleaseQueueResult,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import type * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import type { ProjectionStoreV2Error } from "../orchestration-v2/ProjectionStore.ts";
 import type { GitVcsDriver, ExecuteGitInput } from "../vcs/GitVcsDriver.ts";
+
+export const WorktreeActivity = Context.Reference<
+  (worktree: string) => Effect.Effect<boolean, ProjectionStoreV2Error>
+>("t3/git/releaseQueue/WorktreeActivity", { defaultValue: () => () => Effect.succeed(true) });
 
 const decodeProof = Schema.decodeEffect(Schema.fromJsonString(VcsReleaseProof));
 const QUEUE = "refs/l4code/release-queue";
@@ -30,8 +37,20 @@ function commands(git: GitVcsDriver["Service"], cwd: string) {
       .pipe(Effect.map((result) => result.stdout));
 }
 
+type StagedFix = VcsReleaseQueue["staged"][number];
+
 const destination = (name: string, branch: string | null) =>
   (name === branch ? "refs/heads/" : "refs/remotes/") + name;
+
+const isAncestor = (run: ReturnType<typeof commands>, ancestor: string, commit: string) =>
+  run(["merge-base", "--is-ancestor", ancestor, commit]).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+const changedFiles = (run: ReturnType<typeof commands>, from: string, to: string) =>
+  run(["diff", "--no-renames", "--name-only", "-z", from, to, "--"]).pipe(
+    Effect.map((files) => files.split("\0").filter(Boolean)),
+  );
 
 type QueueCache = Map<string, { signature: string; lock?: string; queue: VcsReleaseQueue }>;
 
@@ -101,6 +120,7 @@ export const stagedWorktrees = Effect.fn("ReleaseQueue.stagedWorktrees")(functio
 const readProof = Effect.fn("ReleaseQueue.readProof")(function* (
   run: ReturnType<typeof commands>,
   current: NonNullable<VcsReleaseQueue["current"]>,
+  staged: readonly StagedFix[],
 ) {
   const receipt = (yield* run([
     "for-each-ref",
@@ -111,12 +131,31 @@ const readProof = Effect.fn("ReleaseQueue.readProof")(function* (
   const proof = yield* Effect.gen(function* () {
     const args = ["notes", "--ref=l4code/releases"];
     const object = (yield* run([...args, "list", current.revision])).trim();
-    if (!object || Number(yield* run(["cat-file", "-s", object])) > 4096) return null;
+    if (!object || Number(yield* run(["cat-file", "-s", object])) > 16_384) return null;
     const decoded = yield* decodeProof(yield* run(["cat-file", "blob", object]));
     return decoded.result === receipt ? decoded : null;
   }).pipe(Effect.orElseSucceed(() => null));
   if (!proof) return null;
-  const held = proof.held ?? [];
+  const hasLanded = Effect.fn("ReleaseQueue.hasLanded")(
+    function* (fix: StagedFix) {
+      const commit = proof.landed?.[fix.revision];
+      if (!commit || !(yield* isAncestor(run, commit, receipt))) return false;
+      if (yield* isAncestor(run, commit, current.base)) return false;
+      const files = new Set(yield* changedFiles(run, commit + "^", commit));
+      return (yield* changedFiles(run, fix.base, fix.revision)).some((file) => files.has(file));
+    },
+    Effect.orElseSucceed(() => false),
+  );
+  const held = [...(proof.held ?? [])];
+  if (current.mode === "ship")
+    for (const fix of staged)
+      if (
+        fix.mark &&
+        current.revisions.includes(fix.revision) &&
+        !held.includes(fix.revision) &&
+        !(yield* hasLanded(fix))
+      )
+        held.push(fix.revision);
   const shipped = current.revisions.filter((revision) => !held.includes(revision));
   if (
     shipped.length === 0 ||
@@ -136,13 +175,7 @@ const readProof = Effect.fn("ReleaseQueue.readProof")(function* (
       .trim()
       .split("\n");
     if (!after || after === before) return false;
-    for (const revision of held) {
-      const merged = yield* run(["merge-base", "--is-ancestor", revision, receipt]).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      );
-      if (merged) return false;
-    }
+    for (const revision of held) if (yield* isAncestor(run, revision, receipt)) return false;
     if (current.mode === "ship" && current.targetRef) {
       const tip = (yield* run([
         "rev-parse",
@@ -162,7 +195,7 @@ const reconcileReceipt = Effect.fn("ReleaseQueue.reconcileReceipt")(function* (
   queue: VcsReleaseQueue,
   current: NonNullable<VcsReleaseQueue["current"]>,
 ) {
-  const read = yield* readProof(run, current);
+  const read = yield* readProof(run, current, queue.staged);
   if (!read) return queue;
   const { proof: evidence, shipped } = read;
   const receipt = evidence.result;
@@ -224,8 +257,6 @@ const seedIndex = Effect.fn("ReleaseQueue.seedIndex")(function* (
   return true;
 });
 
-type StagedFix = VcsReleaseQueue["staged"][number];
-
 const snapshotCheckout = Effect.fn("ReleaseQueue.snapshotCheckout")(function* (
   git: GitVcsDriver["Service"],
   fs: FileSystem.FileSystem,
@@ -248,9 +279,7 @@ const snapshotCheckout = Effect.fn("ReleaseQueue.snapshotCheckout")(function* (
   }
   yield* run(["-c", "core.fsmonitor=false", "add", "-A", "--", ":/"], { env });
   const tree = (yield* run(["write-tree"], { env })).trim();
-  const files = (yield* run(["diff", "--no-renames", "--name-only", "-z", base, tree, "--"]))
-    .split("\0")
-    .filter(Boolean);
+  const files = yield* changedFiles(run, base, tree);
   return { head, base, tree, files, env };
 });
 
@@ -294,16 +323,8 @@ const placeChange = Effect.fn("ReleaseQueue.placeChange")(function* (
       }
     }
     if (!earlier && !later) continue;
-    const changed = yield* run([
-      "diff",
-      "--no-renames",
-      "--name-only",
-      "-z",
-      item.base,
-      item.revision,
-      "--",
-    ]);
-    if (!changed.split("\0").some((file) => selected.has(file))) continue;
+    const changed = yield* changedFiles(run, item.base, item.revision);
+    if (!changed.some((file) => selected.has(file))) continue;
     if (earlier) dependencies.push(item.revision);
     else downstream.add(item.revision);
   }
@@ -323,6 +344,8 @@ const placeChange = Effect.fn("ReleaseQueue.placeChange")(function* (
 export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
   git: GitVcsDriver["Service"],
   fs: FileSystem.FileSystem,
+  path: Path.Path,
+  isWorking: (typeof WorktreeActivity)["Service"],
   input: VcsReleaseQueueInput,
 ) {
   const { cwd, action } = input;
@@ -351,6 +374,19 @@ export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
     yield* run(["update-ref", QUEUE, hash, revision ?? "0".repeat(hash.length)]);
     return { queue: next, inspection: null } satisfies VcsReleaseQueueResult;
   });
+  const named = (id: string) => (fix: StagedFix) => fix.revision === id || fix.mark === id;
+  const branchOf = (worktree: string) =>
+    commands(
+      git,
+      worktree,
+    )(["rev-parse", "--abbrev-ref", "HEAD"]).pipe(Effect.map((name) => name.trim()));
+  const isUnchanged = Effect.fn("ReleaseQueue.isUnchanged")(
+    function* (fix: StagedFix, worktree: string) {
+      if (!fix.mark || fix.branch !== (yield* branchOf(worktree))) return false;
+      return yield* isAncestor(commands(git, worktree), fix.mark + "^", "HEAD");
+    },
+    Effect.orElseSucceed(() => false),
+  );
   const captureMark = Effect.fn("ReleaseQueue.captureMark")(function* (
     fix: StagedFix,
     worktree: string,
@@ -359,6 +395,14 @@ export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
   ) {
     if (!(yield* fs.exists(worktree).pipe(Effect.orElseSucceed(() => false))))
       return yield* fail("The worktree is missing.");
+    const working = yield* isWorking(worktree).pipe(
+      Effect.mapError(() => failure(cwd, "Could not check whether its agent is finished.")),
+    );
+    if (working) return yield* fail("Its agent is still working.");
+    if (!(yield* isUnchanged(fix, worktree)))
+      return yield* fail(
+        "Its worktree changed since it was staged. Unstage it, then stage it again.",
+      );
     const { head, base, tree, files } = yield* Effect.scoped(
       snapshotCheckout(git, fs, worktree, main),
     );
@@ -399,23 +443,28 @@ export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
     if (blocked) return yield* fail("Separate this dependent change first: " + blocked.title);
   }
   if (action.kind === "unstage") {
-    if (!staged.some((fix) => fix.revision === action.revision))
-      return yield* fail("This staged change has been replaced.");
-    if (current?.revisions.includes(action.revision))
+    const removed = staged.find(named(action.revision));
+    if (!removed) return yield* fail("This staged change has been replaced.");
+    if (current?.revisions.includes(removed.revision))
       return yield* fail("This change is in use by a release.");
     return yield* persist({
       ...queue,
       staged: staged
-        .filter((fix) => fix.revision !== action.revision)
+        .filter((fix) => fix !== removed)
         .map((fix) => ({
           ...fix,
-          dependencies: fix.dependencies?.filter((id) => id !== action.revision) ?? [],
+          dependencies: fix.dependencies?.filter((id) => id !== removed.revision) ?? [],
         })),
     });
   }
   if (action.kind === "mark") {
     const previous = staged.find((fix) => fix.threadId === action.threadId);
-    if (previous?.worktree) return { queue, inspection: null };
+    if (
+      previous?.worktree &&
+      path.relative(previous.worktree, cwd) === "" &&
+      (yield* isUnchanged(previous, cwd))
+    )
+      return { queue, inspection: null };
     if (previous && current?.revisions.includes(previous.revision))
       return yield* fail("This change is in use by a release.");
     const blocked = previous && dependent(previous.revision);
@@ -433,6 +482,7 @@ export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
     if (!head || !tree || gitDir === commonDir)
       return yield* fail("Only a thread with its own worktree can be staged whole.");
     const title = action.title.slice(0, 240);
+    const branch = yield* branchOf(cwd);
     const mark = yield* commit(tree, [head], title + "\n\nThread " + action.threadId);
     return yield* persist(
       {
@@ -449,6 +499,7 @@ export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
             base: head,
             count: 1,
             worktree: cwd,
+            branch,
           },
         ],
       },
@@ -462,7 +513,9 @@ export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
     if (
       action.revisions.length === 0 ||
       new Set(action.revisions).size !== action.revisions.length ||
-      action.revisions.some((id) => !staged.some((fix) => fix.revision === id))
+      new Set(action.revisions.map((id) => staged.find(named(id)))).size !==
+        action.revisions.length ||
+      action.revisions.some((id) => !staged.some(named(id)))
     )
       return yield* fail("The selected changes have moved. Refresh the queue.");
     if (action.mode === "preview" && !action.target?.trim())
@@ -479,16 +532,15 @@ export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
   const main = yield* resolve(targetRef);
   if (action.kind === "prepare") {
     let queued = staged;
+    const isChosen = (fix: StagedFix) => action.revisions.some((id) => named(id)(fix));
     for (const fix of staged) {
       if (!fix.worktree) continue;
       const captured = captureMark(fix, fix.worktree, queued, main);
-      queued = yield* action.revisions.includes(fix.revision)
+      queued = yield* isChosen(fix)
         ? captured.pipe(Effect.mapError((error) => failure(cwd, fix.title + ": " + error.detail)))
         : captured.pipe(Effect.orElseSucceed(() => queued));
     }
-    const chosen = new Set(
-      staged.filter((fix) => action.revisions.includes(fix.revision)).map((fix) => fix.threadId),
-    );
+    const chosen = new Set(staged.filter(isChosen).map((fix) => fix.threadId));
     const revisions = staged.some((fix) => fix.worktree)
       ? queued.filter((fix) => chosen.has(fix.threadId)).map((fix) => fix.revision)
       : action.revisions;
@@ -512,10 +564,11 @@ export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
         (preview.targetRef && preview.targetRef !== targetRef) ||
         preview.part?.index !== action.part?.index ||
         preview.part?.total !== action.part?.total ||
-        (yield* readProof(run, {
-          ...preview,
-          revisions: [...preview.revisions, ...(preview.proof?.held ?? [])],
-        }))?.proof.result !== preview.result ||
+        (yield* readProof(
+          run,
+          { ...preview, revisions: [...preview.revisions, ...(preview.proof?.held ?? [])] },
+          staged,
+        ))?.proof.result !== preview.result ||
         preview.base !== main ||
         preview.revisions.length !== revisions.length ||
         !preview.revisions.every((sha, i) => sha === revisions[i])

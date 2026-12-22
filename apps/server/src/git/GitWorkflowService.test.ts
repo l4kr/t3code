@@ -1,3 +1,4 @@
+import { ThreadId, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -8,7 +9,10 @@ import * as FileSystem from "effect/FileSystem";
 
 import * as ServerConfig from "../config.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as GitWorkflowService from "./GitWorkflowService.ts";
+import { WorktreeActivity } from "./releaseQueue.ts";
+import { layerWorktreeActivity } from "./worktreeActivity.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 
@@ -25,6 +29,37 @@ const testLayer = GitWorkflowService.layerGitOnly.pipe(
 );
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowService", (it) => {
+  it.effect("sees any thread at work in a worktree, not only the one that staged it", () => {
+    const shell = (id: string, activeRunId: string | null) =>
+      ({
+        id,
+        activeRunId,
+        status: activeRunId ? "running" : "completed",
+        pendingRuntimeRequest: null,
+        latestUserMessageAt: null,
+      }) as unknown as OrchestrationV2ThreadShell;
+    const shells = new Map([
+      ["owner", shell("owner", null)],
+      ["helper", shell("helper", "run")],
+      ["quiet", shell("quiet", null)],
+    ]);
+    const projections = Layer.succeed(ProjectionStore.ProjectionStoreV2, {
+      getThreadWorktreePaths: () =>
+        Effect.succeed([
+          { threadId: ThreadId.make("owner"), worktreePath: "/work/a" },
+          { threadId: ThreadId.make("helper"), worktreePath: "/work/a/nested" },
+          { threadId: ThreadId.make("quiet"), worktreePath: "/work/b" },
+        ]),
+      getThreadShell: (id: ThreadId) => Effect.succeed(shells.get(id) ?? null),
+    } as unknown as ProjectionStore.ProjectionStoreV2["Service"]);
+    return Effect.gen(function* () {
+      const isWorking = yield* WorktreeActivity;
+      assert.isTrue(yield* isWorking("/work/a"));
+      assert.isFalse(yield* isWorking("/work/b"));
+      assert.isFalse(yield* isWorking("/work/ab"));
+    }).pipe(Effect.provide(layerWorktreeActivity.pipe(Layer.provide(projections))));
+  });
+
   it.effect("finds a name among the refs of every namespace", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

@@ -18,6 +18,7 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import { WorktreeActivity } from "../git/releaseQueue.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import * as VcsDriverRegistry from "./VcsDriverRegistry.ts";
@@ -58,7 +59,13 @@ const layerGitDriver = Layer.mergeAll(GitVcsDriver.layerVcs, GitVcsDriver.layer)
 
 const layerVcsRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(layerGitDriver));
 
+const workingFolders = new Set<string>();
 const layerGitWorkflow = GitWorkflowService.layer.pipe(
+  Layer.provide(
+    Layer.succeed(WorktreeActivity, (worktree) =>
+      Effect.sync(() => workingFolders.has(worktree.split(/[\\/]/).at(-1) ?? "")),
+    ),
+  ),
   Layer.provide(layerGitDriver),
   Layer.provide(layerVcsRegistry),
   Layer.provide(Layer.mock(GitManager.GitManager)({})),
@@ -371,6 +378,9 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
           yield* fs.writeFileString(path.join(worktree, "new.txt"), "untracked");
           const [again] = yield* mark;
           if (!again) return yield* Effect.die("Missing second mark");
+          workingFolders.add(path.basename(worktree));
+          expect((yield* Effect.flip(prepare(again.revision))).message).toContain("still working");
+          workingFolders.clear();
           const claimed = (yield* prepare(again.revision)).queue;
           const [captured] = claimed.staged;
           if (!captured || !claimed.current) return yield* Effect.die("Missing claim");
@@ -384,7 +394,7 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
             cwd: repo,
             action: { kind: "release", revision: claimed.current.revision },
           });
-          const retried = (yield* prepare(captured.revision)).queue;
+          const retried = (yield* prepare(again.revision)).queue;
           expect(retried.current?.revisions).toEqual([captured.revision]);
           yield* service.releaseQueue({
             cwd: repo,
@@ -396,6 +406,148 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
           });
           yield* remove;
           expect(yield* fs.exists(file)).toBe(false);
+        }),
+      ),
+    );
+
+    it.effect("clears a staged thread only when its own commit reached the branch", () =>
+      withRepos(({ root, repo, worktree }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const service = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const second = path.join(root, "wt-b");
+          yield* runGit(repo, ["worktree", "add", "-b", "feat/b", second, "origin/main"]);
+          for (const [cwd, id] of [
+            [worktree, "a"],
+            [second, "b"],
+          ] as const) {
+            yield* fs.writeFileString(path.join(cwd, id + ".txt"), id);
+            yield* service.releaseQueue({
+              cwd,
+              action: { kind: "mark", threadId: ThreadId.make(id), title: id },
+            });
+          }
+          const inspected = yield* service.releaseQueue({
+            cwd: worktree,
+            action: { kind: "inspect" },
+          });
+          const { queue } = yield* service.releaseQueue({
+            cwd: repo,
+            action: {
+              kind: "prepare",
+              mode: "ship",
+              threadId: ThreadId.make("merger"),
+              revisions: inspected.queue.staged.map((fix) => fix.revision),
+            },
+          });
+          const claim = queue.current;
+          const [first, other] = claim?.revisions ?? [];
+          if (!claim || !first || !other) return yield* Effect.die("Missing claim");
+          const land = Effect.fn("land")(function* (file: string) {
+            yield* fs.writeFileString(path.join(repo, file), "landed " + file);
+            yield* runGit(repo, ["add", file]);
+            yield* runGit(repo, ["commit", "-m", "rewritten " + file]);
+            yield* runGit(repo, ["push", "origin", "main"]);
+            return (yield* spawner.string(
+              ChildProcess.make("git", ["rev-parse", "HEAD"], { cwd: repo }),
+            )).trim();
+          });
+          const record = Effect.fn("record")(function* (
+            result: string,
+            landed?: Record<string, string>,
+          ) {
+            yield* runGit(repo, [
+              "notes",
+              "--ref=l4code/releases",
+              "add",
+              "-f",
+              "-m",
+              JSON.stringify({
+                result,
+                checks: "tests",
+                delivery: "main",
+                ...(landed ? { landed } : {}),
+              }),
+              claim.revision,
+            ]);
+            yield* runGit(repo, ["update-ref", "refs/l4code/receipts/" + claim.revision, result]);
+            const read = (yield* service.refreshProjectReleases({ cwd: repo })).releaseQueue;
+            return {
+              staged: read?.staged.map((fix) => fix.threadId),
+              running: read?.current != null,
+            };
+          });
+          const unrelated = yield* land("unrelated.txt");
+          const untouched = { staged: ["a", "b"], running: true };
+          expect(yield* record(unrelated)).toEqual(untouched);
+          expect(yield* record(unrelated, { [first]: unrelated, [other]: claim.base })).toEqual(
+            untouched,
+          );
+          const landed = yield* land("a.txt");
+          expect(yield* record(landed, { [first]: landed, [other]: landed })).toEqual({
+            staged: ["b"],
+            running: false,
+          });
+        }),
+      ),
+    );
+
+    it.effect("refuses a staged worktree that is no longer the one that was staged", () =>
+      withRepos(({ root, repo, worktree }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const service = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+          const workflow = yield* GitWorkflowService.GitWorkflowService;
+          const threadId = ThreadId.make("moved");
+          const mark = Effect.fn("mark")(function* (cwd: string) {
+            const { queue } = yield* service.releaseQueue({
+              cwd,
+              action: { kind: "mark", threadId, title: "Moved" },
+            });
+            const [fix] = queue.staged;
+            if (!fix || queue.staged.length !== 1) return yield* Effect.die("Missing mark");
+            return fix;
+          });
+          const prepare = (revision: string) =>
+            service.releaseQueue({
+              cwd: repo,
+              action: {
+                kind: "prepare",
+                mode: "ship",
+                threadId: ThreadId.make("merger"),
+                revisions: [revision],
+              },
+            });
+          yield* fs.writeFileString(path.join(worktree, "init.txt"), "finished");
+          const first = yield* mark(worktree);
+          yield* runGit(worktree, ["switch", "-c", "other"]);
+          expect((yield* Effect.flip(prepare(first.revision))).message).toContain(
+            "changed since it was staged",
+          );
+          expect((yield* mark(worktree)).revision).not.toBe(first.revision);
+
+          const second = path.join(root, "wt-b");
+          yield* runGit(repo, ["worktree", "add", "-b", "feat/b", second, "origin/main"]);
+          yield* fs.writeFileString(path.join(second, "init.txt"), "elsewhere");
+          const moved = yield* mark(second);
+          const { queue } = yield* prepare(moved.revision);
+          yield* runGit(second, [
+            "diff",
+            "--quiet",
+            queue.current?.revisions[0] ?? "",
+            "--",
+            "init.txt",
+          ]);
+
+          yield* runGit(repo, ["update-ref", "refs/l4code/release-queue", "HEAD"]);
+          expect(
+            (yield* Effect.flip(workflow.removeWorktree({ cwd: repo, path: second, force: true })))
+              .message,
+          ).toContain("Could not check whether this worktree is staged");
+          expect(yield* fs.exists(second)).toBe(true);
         }),
       ),
     );

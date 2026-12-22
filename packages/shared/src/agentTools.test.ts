@@ -1,4 +1,5 @@
 import {
+  AuthFilesystemWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
@@ -142,6 +143,16 @@ describe("mcpServers patches", () => {
       }),
     ).toEqual([AuthSettingsWriteScope]);
     expect(requiredScopesForServerSettingsPatch({ disabledSkills: ["grill-me"] })).toEqual([
+      AuthSettingsWriteScope,
+    ]);
+  });
+
+  it("needs file access to start syncing agent files, not to stop", () => {
+    expect(requiredScopesForServerSettingsPatch({ syncAgentFiles: true })).toEqual([
+      AuthSettingsWriteScope,
+      AuthFilesystemWriteScope,
+    ]);
+    expect(requiredScopesForServerSettingsPatch({ syncAgentFiles: false })).toEqual([
       AuthSettingsWriteScope,
     ]);
   });

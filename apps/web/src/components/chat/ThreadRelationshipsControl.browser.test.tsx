@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   projection: null as unknown,
   commandSucceeds: false,
   relatedShells: [] as unknown[],
-  remoteShells: new Map<string, { title: string }>(),
+  remoteShells: new Map<string, { title: string; source: { activeRunId: null } }>(),
   connectedEnvironment: null as EnvironmentId | null,
   family: null as OrchestrationV2ThreadFamily | null,
   familyQuery: {},
@@ -358,7 +358,10 @@ it("shows a queued follow-up to a linked-environment thread in that thread's one
     completedAt: completedAt === null ? null : DateTime.makeUnsafe(completedAt),
     updatedAt: DateTime.makeUnsafe(startedAt),
   });
-  state.remoteShells.set("linked/remote-thread", { title: "Remote work" });
+  state.remoteShells.set("linked/remote-thread", {
+    title: "Remote work",
+    source: { activeRunId: null },
+  });
   state.projection = {
     ...projection,
     subagents: [

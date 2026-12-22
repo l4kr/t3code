@@ -120,7 +120,7 @@ function releaseRequest(
           "previewRevision is the candidate the user tested. Publish exactly its tree, or stop and ask for a new preview.",
         ]
       : []),
-    'l4code learns the outcome from two records in each checkout, written only after success. First run git notes --ref=l4code/releases add -m \'{"result":"<full SHA>","checks":"<what was checked>","delivery":"<where it landed or was released>","open":"<how to open it>","stop":"<how to stop it>","held":["<revision left out>"]}\' <batchRevision>. open, stop and held are optional, and each field holds at most 320 characters and no secrets. Then fetch releaseRef and run git update-ref <receipt> <same full SHA>. A revision in held stays staged. Never edit the queue ref.',
+    'l4code learns the outcome from two records in each checkout, written only after success. First run git notes --ref=l4code/releases add -m \'{"result":"<full SHA>","checks":"<what was checked>","delivery":"<where it landed or was released>","landed":{"<fix revision>":"<commit on releaseRef>"},"open":"<how to open it>","stop":"<how to stop it>","held":["<revision left out>"]}\' <batchRevision>. landed names, for every fix that landed, the new commit that carries it, and several fixes can share one. Leave landed out of a preview. open, stop and held are optional, and each text field holds at most 320 characters and no secrets. Then fetch releaseRef and run git update-ref <receipt> <same full SHA>. A fix in held or missing from landed stays staged. Never edit the queue ref.',
     JSON.stringify(inputs),
   ].join("\n\n");
 }
@@ -229,7 +229,7 @@ export async function launchReleaseBatch(
         ...(part ? { part } : {}),
         mode,
         ...(mergeOnly ? { mergeOnly } : {}),
-        revisions: target.revisions,
+        revisions: target.fixes ?? target.revisions,
         target: mode === "preview" ? input.target.trim() : "",
         ...(target.preview && mode === "ship" ? { preview: target.preview } : {}),
       });

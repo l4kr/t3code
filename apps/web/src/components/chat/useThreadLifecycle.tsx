@@ -709,14 +709,15 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         }),
       );
     };
-  const toggleSettled = () => {
-    if (!activeThreadRef) return;
-    if (activeThreadSettled) {
+  const toggleSettled = (staged?: ScopedThreadRef) => {
+    const target = staged ?? activeThreadRef;
+    if (!target) return;
+    if (!staged && activeThreadSettled) {
       void handleUnsettleActiveThread();
       return;
     }
-    if (settleAndAdvance(activeThreadRef)) return;
-    void settleThread(activeThreadRef).then(
+    if (settleAndAdvance(target)) return;
+    void settleThread(target).then(
       toastThreadActionFailure(messages(msg("Failed to settle thread"))),
     );
   };

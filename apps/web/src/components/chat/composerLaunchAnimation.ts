@@ -960,7 +960,7 @@ export function launchComposerToRunningAnimation(options: ComposerLaunchOptions)
 
   if (initialTarget.kind !== "row" && typeof MutationObserver !== "undefined") {
     const observeRoot =
-      doc.querySelector<HTMLElement>(
+      initialTarget.element?.closest<HTMLElement>(
         '[data-workspace-rail], [data-testid="shelf-dock"], [data-app-sidebar]',
       ) ?? doc.body;
     observer = new MutationObserver(() => {

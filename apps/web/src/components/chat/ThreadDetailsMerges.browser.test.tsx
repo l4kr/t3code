@@ -835,7 +835,7 @@ it("marks a finished thread as staged, reads its worktree, and unstages it to ke
   {
     await using screen = await render(card(false));
     await screen.getByRole("button", { name: "Stage", exact: true }).click();
-    await expect.poll(() => onSettle.mock.calls.length).toBe(1);
+    await expect.poll(() => onSettle.mock.calls).toEqual([[{ environmentId, threadId }]]);
     expect(state.fetch.mock.calls.map((call) => call[0].input.action)).toEqual([
       { kind: "mark", threadId, title: "Clock" },
     ]);

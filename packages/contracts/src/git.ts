@@ -147,6 +147,7 @@ const ReleaseFix = Schema.Struct({
   count: PositiveInt,
   worktree: Schema.optional(TrimmedNonEmptyStringSchema),
   mark: Schema.optional(ReleaseObjectId),
+  branch: Schema.optional(NonBlankString),
 });
 const ReleaseEvidence = NonBlankString.check(Schema.isMaxLength(320));
 export const VcsReleaseProof = Schema.Struct({
@@ -158,6 +159,7 @@ export const VcsReleaseProof = Schema.Struct({
   open: Schema.optional(ReleaseEvidence),
   stop: Schema.optional(ReleaseEvidence),
   held: Schema.optional(Schema.Array(ReleaseObjectId)),
+  landed: Schema.optional(Schema.Record(ReleaseObjectId, ReleaseObjectId)),
 });
 const ReleasePart = Schema.Struct({ index: NonNegativeInt, total: PositiveInt });
 const ReleaseBatch = Schema.Struct({

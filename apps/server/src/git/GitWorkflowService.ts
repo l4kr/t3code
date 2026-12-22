@@ -35,7 +35,12 @@ import {
 } from "@t3tools/contracts";
 
 import { trimAsciiWhitespace } from "@t3tools/contracts";
-import { makeReleaseStatusReader, changeReleaseQueue, stagedWorktrees } from "./releaseQueue.ts";
+import {
+  makeReleaseStatusReader,
+  changeReleaseQueue,
+  stagedWorktrees,
+  WorktreeActivity,
+} from "./releaseQueue.ts";
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -247,6 +252,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const readReleaseStatus = makeReleaseStatusReader(git);
+  const isWorking = yield* WorktreeActivity;
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
   const checkoutRoot = (rootPath: string) =>
@@ -620,17 +626,21 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     ),
     // A bare project has no work tree to resolve; the driver checks the worktree belongs to `cwd`.
     removeWorktree: Effect.fn("GitWorkflowService.removeWorktree")(function* (input) {
-      const staged = yield* stagedWorktrees(git, input.cwd).pipe(Effect.orElseSucceed(() => []));
+      const refuse = (detail: string) =>
+        new GitCommandError({
+          operation: "GitWorkflowService.removeWorktree",
+          command: "git worktree remove",
+          cwd: input.cwd,
+          detail,
+        });
+      const unknown = () => refuse("Could not check whether this worktree is staged.");
+      if (!(yield* git.gitCommonDir(input.cwd))) return yield* unknown();
+      const staged = yield* stagedWorktrees(git, input.cwd).pipe(Effect.mapError(unknown));
       if (staged.length) {
         const target = yield* checkoutRoot(path.resolve(input.cwd, input.path));
         const held = yield* Effect.forEach(staged, checkoutRoot);
         if (held.some((worktree) => path.relative(target, worktree) === ""))
-          return yield* new GitCommandError({
-            operation: "GitWorkflowService.removeWorktree",
-            command: "git worktree remove",
-            cwd: input.cwd,
-            detail: "This worktree is staged. Unstage it first.",
-          });
+          return yield* refuse("This worktree is staged. Unstage it first.");
       }
       return yield* git.removeWorktree(input);
     }),
@@ -681,7 +691,13 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     releaseQueue: Effect.fn("GitWorkflowService.releaseQueue")(function* (input) {
       const handle = yield* ensureGitCommand("GitWorkflowService.releaseQueue", input.cwd);
       const cwd = handle.repository.rootPath;
-      return yield* withCheckoutLease(cwd, changeReleaseQueue(git, fileSystem, { ...input, cwd }));
+      const change = changeReleaseQueue(git, fileSystem, path, isWorking, { ...input, cwd });
+      if (input.action.kind !== "prepare") return yield* withCheckoutLease(cwd, change);
+      const folders = [cwd, ...(yield* stagedWorktrees(git, cwd))];
+      const roots = yield* Effect.forEach(folders, checkoutRoot);
+      return yield* [...new Set([...folders.map((folder) => path.resolve(folder)), ...roots])]
+        .toSorted()
+        .reduceRight((inner, folder) => withGitCheckoutLease(folder, inner), change);
     }),
     fetchProjectReleaseRefs: Effect.fn("GitWorkflowService.fetchProjectReleaseRefs")(
       function (cwd, options) {
