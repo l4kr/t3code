@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { type RefreshControl, Text, TextInput, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
+import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
@@ -102,6 +103,7 @@ export function ChoiceRow(props: {
   readonly description?: string;
   readonly selected: boolean;
   readonly disabled?: boolean;
+  readonly pending?: boolean;
   readonly onPress: () => void;
 }) {
   const theme = useTheme();
@@ -111,7 +113,11 @@ export function ChoiceRow(props: {
       {...(props.description === undefined ? {} : { description: props.description })}
       {...(props.disabled === undefined ? {} : { disabled: props.disabled })}
       trailing={
-        props.selected ? <Icon name="checkmark" size={17} color={theme.primaryText} /> : undefined
+        props.pending ? (
+          <ActivityIndicator />
+        ) : props.selected ? (
+          <Icon name="checkmark" size={17} color={theme.primaryText} />
+        ) : undefined
       }
     />
   );

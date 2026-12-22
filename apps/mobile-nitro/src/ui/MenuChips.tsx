@@ -13,6 +13,7 @@ import {
 import { Platform } from "nitro-ui-core";
 import { ListDataSource, List, type ListRenderers, Text, View } from "nitro-ui-renderer";
 
+import { ActivityIndicator } from "./ActivityIndicator.tsx";
 import { Icon } from "./Icon.tsx";
 import { MenuOverlay } from "./MenuButton.tsx";
 import type { FilterGroup } from "./NavigationBar.tsx";
@@ -30,6 +31,8 @@ const CHIP_LAYOUT = {
   paddingRight: 12,
   borderWidth: 1,
 };
+
+const BUSY_LAYOUT = { width: 14, height: 14 };
 
 const chipStyles = new WeakMap<Theme, ReturnType<typeof buildChipStyles>>();
 
@@ -129,6 +132,7 @@ export interface ChipButton {
   readonly active?: boolean;
   /** Optional leading SF Symbol; replaces the trailing chevron. */
   readonly icon?: string;
+  readonly busy?: boolean;
   /** Pressing removes what the chip shows, so it carries a cross where a picker has a chevron. */
   readonly dismisses?: boolean;
 }
@@ -138,8 +142,15 @@ export function ButtonChip(props: { readonly chip: ChipButton }) {
   const active = props.chip.active === true;
   const hasLeadingIcon = props.chip.icon !== undefined;
   return (
-    <Pressable onPress={props.chip.onPress} layout={CHIP_LAYOUT} style={chipStyle(theme, active)}>
-      {props.chip.icon ? (
+    <Pressable
+      onPress={props.chip.onPress}
+      disabled={props.chip.busy === true}
+      layout={CHIP_LAYOUT}
+      style={chipStyle(theme, active)}
+    >
+      {props.chip.busy ? (
+        <ActivityIndicator layout={BUSY_LAYOUT} />
+      ) : props.chip.icon ? (
         <Icon
           name={props.chip.icon}
           size={14}

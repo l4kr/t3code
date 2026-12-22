@@ -1,5 +1,5 @@
 import { attachedReleaseTarget } from "@t3tools/client-runtime/release-batch";
-import { ReleaseQueueSection } from "./ReleaseQueueSection.tsx";
+import { type OpenReleaseThread, ReleaseQueueSection } from "./ReleaseQueueSection.tsx";
 import { View } from "nitro-ui-renderer";
 import { SourceView } from "../../files/SourceView.tsx";
 import { Markdown } from "../../markdown/Markdown.tsx";
@@ -47,6 +47,7 @@ export function ThreadAttachments(props: {
   thread: EnvironmentThreadShell;
   worktreePath: string;
   openTerminal: (id: string) => void;
+  openThread: OpenReleaseThread;
   openGit: (section: ThreadRepositorySection) => void;
 }) {
   const m = useMessages();
@@ -197,6 +198,7 @@ export function ThreadAttachments(props: {
           thread={thread}
           {...release}
           canLaunch={props.canLaunch}
+          openThread={props.openThread}
         />
       ) : null}
     </>

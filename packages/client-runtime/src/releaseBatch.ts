@@ -387,15 +387,16 @@ export function releaseSelection(sources: readonly ReleaseSource[], included: re
   }));
 }
 
-export function initialReleaseDraft(source: ReleaseSource) {
+export function initialReleaseDraft() {
   return {
-    included: source.queue.staged.map((item) => releaseKey(source, item.revision)),
+    excluded: [] as string[],
     files: [] as string[],
     inspection: null as VcsReleaseQueueResult["inspection"],
     expected: null as string | null,
     extra: [] as ReleaseSource[],
     priority: [] as string[],
     busy: false,
+    pending: "",
     error: "",
     attach: false,
     preview: false,
@@ -417,6 +418,8 @@ type ReleaseRow = {
   subtitle?: string;
   selected?: boolean;
   disabled?: boolean;
+  pending?: boolean;
+  change?: { environmentId: EnvironmentId; cwd: string; revision: string };
   menu?: ReleaseRowAction[];
   onPress: () => void;
 };
@@ -460,6 +463,8 @@ export function releaseRows(input: {
   thread: EnvironmentThreadShell;
   status?: Parameters<typeof hasReleaseChanges>[0];
   canLaunch: boolean;
+  direct?: { inspect: string } | undefined;
+  describe?: ((cause: unknown) => string | null) | undefined;
   unreleased?: { targetRef: string; tag: string } | null | undefined;
   coordinator: EnvironmentThreadShell | null;
   projects: readonly {
@@ -506,36 +511,58 @@ export function releaseRows(input: {
   const change = (action: VcsReleaseQueueInput["action"]) =>
     input.change({ environmentId, cwd, revisions: [] }, action);
   const rows: ReleaseRow[] = [];
-  const execute = (fn: () => Promise<void>) => () => {
+  const execute = (pending: string, fn: () => Promise<void>) => () => {
     if (draft.busy) return;
-    update({ busy: true, error: "" });
+    update({ busy: true, pending, error: "" });
     void fn()
-      .catch((e: unknown) => update({ error: e instanceof Error ? e.message : copy.unavailable }))
-      .finally(() => update({ busy: false }));
+      .catch((e: unknown) =>
+        update({
+          error: input.describe?.(e) ?? (e instanceof Error ? e.message : copy.unavailable),
+        }),
+      )
+      .finally(() => update({ busy: false, pending: "" }));
+  };
+  const task = (row: Omit<ReleaseRow, "onPress" | "pending">, fn: () => Promise<void>) => {
+    const id = row.key ?? row.title + (row.subtitle ?? "");
+    rows.push({ ...row, pending: draft.pending === id, onPress: execute(id, fn) });
   };
   const toggle = (list: string[], item: string) =>
     list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
   const previous = queue.staged.find((item) => item.threadId === thread.id);
   const { inspection, files, expected } = draft;
   const sources = orderedReleaseSources([source, ...draft.extra], draft.priority);
-  const live = new Set(
-    sources.flatMap((repo) => repo.queue.staged.map((item) => releaseKey(repo, item.revision))),
+  const live = sources.flatMap((repo) =>
+    repo.queue.staged.map((item) => releaseKey(repo, item.revision)),
   );
-  const included = draft.included.filter((key) => live.has(key));
-  if (!inspection && hasReleaseChanges(input.status))
-    rows.push({
-      title: previous ? copy.replace : copy.stage,
-      onPress: execute(async () => {
-        const result = await change({ kind: "inspect" });
-        update({
-          inspection: result.inspection,
-          files: [...(result.inspection?.files ?? [])],
-          expected:
-            result.queue.staged.find((item) => item.threadId === thread.id)?.revision ?? null,
-        });
-      }),
+  const included = live.filter((key) => !draft.excluded.includes(key));
+  const inspect = async () => {
+    const result = await change({ kind: "inspect" });
+    return {
+      inspection: result.inspection,
+      files: [...(result.inspection?.files ?? [])],
+      expected: result.queue.staged.find((item) => item.threadId === thread.id)?.revision ?? null,
+    };
+  };
+  const stage = async (selection: Pick<ReleaseDraft, "inspection" | "files" | "expected">) => {
+    if (!selection.inspection || !selection.files.length) throw new Error(copy.noChanges);
+    await change({
+      kind: "stage",
+      ...selection.inspection,
+      threadId: thread.id,
+      title: thread.title || cwd,
+      files: selection.files,
+      expected: selection.expected,
     });
-  else if (inspection) {
+    update({ inspection: null });
+  };
+  if (!inspection && hasReleaseChanges(input.status)) {
+    const title = previous ? copy.replace : copy.stage;
+    const { direct } = input;
+    if (direct) {
+      task({ title, disabled: !!thread.source.activeRunId }, async () => stage(await inspect()));
+      task({ title: direct.inspect }, async () => update(await inspect()));
+    } else task({ title }, async () => update(await inspect()));
+  } else if (inspection) {
     for (const file of inspection.files)
       rows.push({
         key: "file" + file,
@@ -543,29 +570,13 @@ export function releaseRows(input: {
         selected: files.includes(file),
         onPress: () => update({ files: toggle(files, file) }),
       });
-    rows.push({
-      title: inspection.files.length ? (previous ? copy.replace : copy.stage) : copy.noChanges,
-      disabled: !files.length || expected !== (previous?.revision ?? null),
-      onPress: execute(async () => {
-        const result = await change({
-          kind: "stage",
-          ...inspection,
-          threadId: thread.id,
-          title: thread.title || cwd,
-          files,
-          expected,
-        });
-        const saved = result.queue.staged.find((item) => item.threadId === thread.id);
-        if (saved)
-          update({
-            inspection: null,
-            included: [
-              ...included.filter((key) => !expected || key !== releaseKey(source, expected)),
-              releaseKey(source, saved.revision),
-            ],
-          });
-      }),
-    });
+    task(
+      {
+        title: inspection.files.length ? (previous ? copy.replace : copy.stage) : copy.noChanges,
+        disabled: !files.length || expected !== (previous?.revision ?? null),
+      },
+      () => stage(draft),
+    );
   }
   for (const repo of sources) {
     if (repo !== sources[0])
@@ -578,16 +589,14 @@ export function releaseRows(input: {
       rows.push({
         title: copy.remove,
         subtitle: repo.environmentId + " · " + repo.cwd,
-        onPress: () =>
-          update({
-            extra: draft.extra.filter((x) => x !== repo),
-            included: withoutReleaseSource(included, repo),
-          }),
+        onPress: () => update({ extra: draft.extra.filter((x) => x !== repo) }),
       });
     for (const item of repo.queue.staged) {
       const key = releaseKey(repo, item.revision);
       rows.push({
         key: "fix" + key,
+        pending: draft.pending === "fix" + key,
+        change: { environmentId: repo.environmentId, cwd: repo.cwd, revision: item.revision },
         title: item.title,
         subtitle: repo.queue.staged
           .filter((fix) => item.dependencies?.includes(fix.revision))
@@ -595,7 +604,7 @@ export function releaseRows(input: {
           .join(" "),
         selected: included.includes(key),
         disabled: !!current,
-        onPress: () => update({ included: toggle(included, key) }),
+        onPress: () => update({ excluded: toggle(draft.excluded, key) }),
         menu: [
           {
             id: "open",
@@ -611,9 +620,8 @@ export function releaseRows(input: {
                   disabled:
                     !!current?.revisions.includes(item.revision) ||
                     queue.staged.some((fix) => fix.dependencies?.includes(item.revision)),
-                  onPress: execute(async () => {
+                  onPress: execute("fix" + key, async () => {
                     await change({ kind: "unstage", revision: item.revision });
-                    update({ included: included.filter((value) => value !== key) });
                   }),
                 },
               ]
@@ -630,25 +638,19 @@ export function releaseRows(input: {
     });
     const coordinator = input.coordinator;
     if (input.canLaunch && coordinator && !coordinator.source.activeRunId)
-      rows.push({
-        title: copy.retry,
-        onPress: execute(async () => {
-          await retryRelease({
-            thread: coordinator,
-            batch: current,
-            messageId: input.messageId(),
-            launch: input.launch,
-            read: () => input.read(environmentId, cwd),
-          });
-          open(coordinator.environmentId, coordinator.id, coordinator.title);
-        }),
+      task({ title: copy.retry }, async () => {
+        await retryRelease({
+          thread: coordinator,
+          batch: current,
+          messageId: input.messageId(),
+          launch: input.launch,
+          read: () => input.read(environmentId, cwd),
+        });
+        open(coordinator.environmentId, coordinator.id, coordinator.title);
       });
     if (!coordinator?.source.activeRunId)
-      rows.push({
-        title: copy.lock,
-        onPress: execute(async () => {
-          await change({ kind: "release", revision: current.revision });
-        }),
+      task({ title: copy.lock }, async () => {
+        await change({ kind: "release", revision: current.revision });
       });
   } else if (input.canLaunch && queue.staged.length) {
     const projects = input.projects.filter(
@@ -661,21 +663,13 @@ export function releaseRows(input: {
       rows.push({ title: copy.attach, onPress: () => update({ attach: !draft.attach }) });
     if (draft.attach)
       for (const p of projects)
-        rows.push({
-          title: p.title,
-          subtitle: p.environmentId + " · " + p.workspaceRoot,
-          onPress: execute(async () => {
-            const next = await input.read(p.environmentId, p.workspaceRoot);
-            if (!next) throw new Error(copy.unavailable);
-            if (!next.staged.length) throw new Error(copy.empty);
-            if (next.current) throw new Error(copy.active);
-            const added = { environmentId: p.environmentId, cwd: p.workspaceRoot, queue: next };
-            update({
-              attach: false,
-              extra: [...draft.extra, added],
-              included: [...included, ...initialReleaseDraft(added).included],
-            });
-          }),
+        task({ title: p.title, subtitle: p.environmentId + " · " + p.workspaceRoot }, async () => {
+          const next = await input.read(p.environmentId, p.workspaceRoot);
+          if (!next) throw new Error(copy.unavailable);
+          if (!next.staged.length) throw new Error(copy.empty);
+          if (next.current) throw new Error(copy.active);
+          const added = { environmentId: p.environmentId, cwd: p.workspaceRoot, queue: next };
+          update({ attach: false, extra: [...draft.extra, added] });
         });
     const related = featureRevisions(sources, environmentId, thread.id);
     if (
@@ -684,75 +678,71 @@ export function releaseRows(input: {
         repo.queue.staged.some((item) => !related.includes(releaseKey(repo, item.revision))),
       )
     )
-      rows.push({ title: copy.feature, onPress: () => update({ included: related }) });
+      rows.push({
+        title: copy.feature,
+        onPress: () => update({ excluded: live.filter((key) => !related.includes(key)) }),
+      });
     const targets = releaseSelection(sources, included);
     for (const action of ["preview", "shipPreview", "merge", "ship"] as const) {
       if (action === "shipPreview" && (!targets.length || targets.some((repo) => !repo.preview)))
         continue;
       const mode = action === "shipPreview" ? "ship" : action;
       const title = copy[action];
-      rows.push({
-        title,
-        disabled:
-          !targets.some((t) => t.queue === queue) ||
-          targets.some((repo) =>
-            repo.queue.staged.some(
-              (fix) =>
-                repo.revisions.includes(fix.revision) &&
-                fix.dependencies?.some((id) => !repo.revisions.includes(id)),
-            ),
-          ) ||
-          (mode === "preview" && draft.preview && !draft.target.trim()),
-        onPress: execute(async () => {
-          if (mode === "preview" && !draft.preview) {
-            update({ preview: true });
-            return;
-          }
-          const id = input.threadId();
-          await launchReleaseBatch({
-            targets:
-              action === "shipPreview"
-                ? targets
-                : targets.map(({ environmentId, cwd, revisions }) => ({
-                    environmentId,
-                    cwd,
-                    revisions,
-                  })),
-            thread,
-            id,
-            title,
-            workspaceRoot: input.workspaceRoot,
-            projectId: input.projectId ?? thread.projectId,
-            mode,
-            messageId: input.messageId(),
-            target: draft.target,
-            change: input.change,
-            launch: input.launch,
-          });
-          open(environmentId, id, title);
-        }),
+      const disabled =
+        !targets.some((t) => t.queue === queue) ||
+        targets.some((repo) =>
+          repo.queue.staged.some(
+            (fix) =>
+              repo.revisions.includes(fix.revision) &&
+              fix.dependencies?.some((id) => !repo.revisions.includes(id)),
+          ),
+        ) ||
+        (mode === "preview" && draft.preview && !draft.target.trim());
+      task({ key: action, title, disabled }, async () => {
+        if (mode === "preview" && !draft.preview) {
+          update({ preview: true });
+          return;
+        }
+        const id = input.threadId();
+        await launchReleaseBatch({
+          targets:
+            action === "shipPreview"
+              ? targets
+              : targets.map(({ environmentId, cwd, revisions }) => ({
+                  environmentId,
+                  cwd,
+                  revisions,
+                })),
+          thread,
+          id,
+          title,
+          workspaceRoot: input.workspaceRoot,
+          projectId: input.projectId ?? thread.projectId,
+          mode,
+          messageId: input.messageId(),
+          target: draft.target,
+          change: input.change,
+          launch: input.launch,
+        });
+        open(environmentId, id, title);
       });
     }
   }
   const { unreleased } = input;
   if (unreleased && input.canLaunch && !current && !queue.staged.length)
-    rows.push({
-      title: copy.ship,
-      subtitle: unreleased.tag,
-      onPress: execute(async () => {
-        const id = input.threadId();
-        await launchRelease({
-          ...unreleased,
-          thread,
-          id,
-          title: copy.ship,
-          workspaceRoot: input.workspaceRoot,
-          projectId: input.projectId ?? thread.projectId,
-          messageId: input.messageId(),
-          launch: input.launch,
-        });
-        open(environmentId, id, copy.ship);
-      }),
+    task({ title: copy.ship, subtitle: unreleased.tag }, async () => {
+      const id = input.threadId();
+      await launchRelease({
+        ...unreleased,
+        thread,
+        id,
+        title: copy.ship,
+        workspaceRoot: input.workspaceRoot,
+        projectId: input.projectId ?? thread.projectId,
+        messageId: input.messageId(),
+        launch: input.launch,
+      });
+      open(environmentId, id, copy.ship);
     });
   for (const item of queue.history.slice(0, 3)) {
     const title = item.mode === "preview" ? copy.preview : item.mergeOnly ? copy.merge : copy.ship;

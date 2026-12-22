@@ -28,7 +28,7 @@ import {
 import { useEnvironmentScope } from "../../../state/server.ts";
 import { ThreadAttachments } from "./ThreadAttachments.tsx";
 import { ProjectMergesSection, useProjectReleases } from "./ProjectMergesSection.tsx";
-import { ReleaseQueueSection } from "./ReleaseQueueSection.tsx";
+import { type OpenReleaseThread, ReleaseQueueSection } from "./ReleaseQueueSection.tsx";
 import { statusSummary } from "./useThreadGitMenu.ts";
 
 const ITEM_ICONS: Record<GitActionMenuItem["icon"], string> = {
@@ -55,6 +55,11 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
   const openFromInspector = (present: () => void) => {
     if (inspectorPane?.presentedInSheet) inspectorPane.closeAndRun(present);
     else present();
+  };
+  const openThread: OpenReleaseThread = (environmentId, threadId, title) => {
+    const params = { environmentId, threadId, title, subtitle: "" };
+    if (inspector) openFromInspector(() => navigation.push("Thread", params));
+    else navigation.replace("Thread", params);
   };
   const environmentId = inspector?.environmentId ?? routeParams.environmentId;
   const threadId = inspector?.threadId ?? routeParams.threadId;
@@ -218,6 +223,7 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
             cwd={target.cwd}
             workspaceRoot={target.workspaceRoot}
             canLaunch={git.canChangeBranch}
+            openThread={openThread}
             fallback={merges}
           />
         ) : (
@@ -230,6 +236,7 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
             key={JSON.stringify([environmentId, threadId, worktreePath])}
             thread={git.shell}
             worktreePath={worktreePath}
+            openThread={openThread}
             openGit={(section) =>
               openFromInspector(() =>
                 navigation.push("GitOverview", {

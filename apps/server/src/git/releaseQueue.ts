@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { GitVcsDriver, ExecuteGitInput } from "../vcs/GitVcsDriver.ts";
 
@@ -189,6 +190,30 @@ const reconcileReceipt = Effect.fn("ReleaseQueue.reconcileReceipt")(function* (
   };
 });
 
+const seedIndex = Effect.fn("ReleaseQueue.seedIndex")(function* (
+  run: ReturnType<typeof commands>,
+  fs: FileSystem.FileSystem,
+  head: string,
+  env: { GIT_INDEX_FILE: string },
+) {
+  const source = (yield* run([
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-path",
+    "index",
+  ])).trim();
+  const { mtime } = yield* fs.stat(source);
+  const at = Option.match(mtime, {
+    onNone: () => 0,
+    onSome: (time) => Math.floor((time.getTime() - 1) / 1000),
+  });
+  if (at <= 0) return false;
+  yield* fs.copyFile(source, env.GIT_INDEX_FILE);
+  yield* fs.utimes(env.GIT_INDEX_FILE, at, at);
+  yield* run(["read-tree", "--reset", head], { env });
+  return true;
+});
+
 export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
   git: GitVcsDriver["Service"],
   fs: FileSystem.FileSystem,
@@ -336,8 +361,12 @@ export const changeReleaseQueue = Effect.fn("ReleaseQueue.change")(function* (
       .makeTempDirectoryScoped({ prefix: "l4-release-" })
       .pipe(Effect.mapError(() => failure(cwd, "Could not create an isolated index.")));
     const env = { GIT_INDEX_FILE: dir + "/index" };
-    yield* run(["read-tree", head], { env });
-    yield* run(["add", "-A", "--", ":/"], { env });
+    const seeded = yield* seedIndex(run, fs, head, env).pipe(Effect.orElseSucceed(() => false));
+    if (!seeded) {
+      yield* fs.remove(env.GIT_INDEX_FILE, { force: true }).pipe(Effect.ignore);
+      yield* run(["read-tree", head], { env });
+    }
+    yield* run(["-c", "core.fsmonitor=false", "add", "-A", "--", ":/"], { env });
     const tree = (yield* run(["write-tree"], { env })).trim();
     const files = (yield* run(["diff", "--no-renames", "--name-only", "-z", base, tree, "--"]))
       .split("\0")

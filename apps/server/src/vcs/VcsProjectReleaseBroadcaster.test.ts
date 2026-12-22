@@ -292,6 +292,36 @@ it.layer(layerBroadcaster, { excludeTestServices: true })(
         ),
     );
 
+    it.effect("captures the checkout on disk whatever its own index holds", () =>
+      withRepos(({ worktree }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const service = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+          const write = (name: string, text: string) =>
+            fs.writeFileString(path.join(worktree, name), text);
+          yield* write("same.txt", "one");
+          yield* write(".gitignore", "*.local\n");
+          yield* runGit(worktree, ["add", "."]);
+          yield* runGit(worktree, ["commit", "-m", "base"]);
+          yield* write("same.txt", "two");
+          yield* runGit(worktree, ["add", "same.txt"]);
+          yield* write("same.txt", "six");
+          yield* write("private.local", "secret");
+          yield* runGit(worktree, ["add", "-f", "private.local"]);
+          yield* runGit(worktree, ["rm", "--cached", "init.txt"]);
+          yield* fs.remove(path.join(worktree, "release.sh"));
+          const { inspection } = yield* service.releaseQueue({
+            cwd: worktree,
+            action: { kind: "inspect" },
+          });
+          if (!inspection) return yield* Effect.die("Missing inspection");
+          expect(inspection.files).toEqual([".gitignore", "release.sh", "same.txt"]);
+          yield* runGit(worktree, ["diff", "--quiet", inspection.tree, "--", "same.txt"]);
+        }),
+      ),
+    );
+
     it.effect(
       "stages the dependent branch first without tying unrelated partial fixes to its shared head",
       () =>

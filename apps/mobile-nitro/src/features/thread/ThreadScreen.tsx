@@ -1,4 +1,4 @@
-import { hasReleaseChanges } from "@t3tools/client-runtime/release-batch";
+import { hasReleaseChanges, unreleasedWork } from "@t3tools/client-runtime/release-batch";
 import { openWorkspaceSheet } from "./WorkspaceSheet.tsx";
 import { askFromThread } from "../../../../mobile/src/features/threads/workspaceAsk.ts";
 import { projectEnvironment } from "../../state/projects.ts";
@@ -16,7 +16,7 @@ import {
 } from "../../../../mobile/src/features/threads/workspaceQueue.ts";
 import { MenuChips, type ChipButton } from "../../ui/MenuChips.tsx";
 import { markThreadUnread, settleThread } from "../home/threadListActions.ts";
-import { isResultUnread } from "@t3tools/client-runtime/state/thread-inbox";
+import { isResultUnread, isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
@@ -162,6 +162,7 @@ import { ChildThreadApprovals } from "./ChildThreadApprovals.tsx";
 import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Composer.tsx";
 import { useScreenSize, useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
+import { useProjectReleases } from "./git/ProjectMergesSection.tsx";
 import { useThreadGitMenu } from "./git/useThreadGitMenu.ts";
 import { useThreadTitleMenu } from "./useThreadTitleMenu.ts";
 import { LinkedThreadScreen } from "./LinkedThreadScreen.tsx";
@@ -1122,6 +1123,9 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   );
   const releaseStatus =
     releaseStatusResult === null ? null : AsyncResult.getOrElse(releaseStatusResult, () => null);
+  const releases = useProjectReleases(environmentId, canStage ? editorCwd : null);
+  const releaseQueue = releases?.releaseQueue;
+  const [staging, setStaging] = useState(false);
   const reviewLock = useRef(false);
   const deferred = useAtomValue(deferredReviewsAtom);
   // A result opened while unread stays in Ready until the user leaves it or it runs again.
@@ -1163,7 +1167,65 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           }),
       });
     const groups: ChipButton[] = [];
-    if (canOperate && !isAsk && reviewAvailable(shell)) {
+    const openGit = () =>
+      canUseInspector ? openInspectorMode("git") : navigation.push("GitOverview", threadRef);
+    const reviewing = canOperate && !isAsk && reviewAvailable(shell);
+    const advances = reviewing && held && !reviewDeferred(shell, deferred);
+    const stage = async (cwd: string) => {
+      if (staging) return;
+      setStaging(true);
+      const staged = await stageReview({
+        thread: shell,
+        cwd,
+        focused: () => navigation.isFocused(),
+        change: (command) =>
+          runAtomCommand(appAtomRegistry, vcsEnvironment.releaseQueue, command, {
+            reportFailure: false,
+          }),
+        failed: (cause) =>
+          void showAlert(
+            m(msg("Stage for release")),
+            errorDisplayMessage(cause, m) ?? m(msg("Release queue unavailable")),
+          ),
+        empty: () => void showAlert(m(msg("Stage for release")), m(msg("No changes"))),
+        confirm: shell.worktreePath
+          ? (proposal) => Promise.resolve(proposal.files)
+          : (proposal) => openStageSheet(proposal, advances),
+      }).finally(() => setStaging(false));
+      if (!staged) return;
+      if (advances)
+        await review().stage(
+          () => Promise.resolve(staged),
+          () => settleThread(shell),
+        );
+      else openGit();
+    };
+    if (
+      releaseQueue &&
+      editorCwd &&
+      !isAsk &&
+      !isThreadWorking(shell) &&
+      hasReleaseChanges(releaseStatus)
+    )
+      groups.push({
+        id: "stage",
+        label: advances ? m(msg("Stage & next")) : m(msg("Stage")),
+        icon: "plus",
+        busy: staging,
+        onPress: () => void stage(editorCwd),
+      });
+    if (
+      releaseQueue &&
+      !isAsk &&
+      (releaseQueue.staged.length > 0 || releaseQueue.current || unreleasedWork(releases))
+    )
+      groups.push({
+        id: "staged",
+        label: `${m(msg("Staged"))} ${releaseQueue.staged.length}`,
+        icon: "square.stack.3d.up",
+        onPress: openGit,
+      });
+    if (reviewing) {
       if (reviewDeferred(shell, deferred))
         groups.push({
           id: "restore",
@@ -1177,33 +1239,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
               }),
         });
       else if (held) {
-        if (canStage && editorCwd && hasReleaseChanges(releaseStatus))
-          groups.push({
-            id: "stage",
-            label: m(msg("Stage & next")),
-            icon: "square.stack",
-            onPress: () =>
-              void review().stage(
-                () =>
-                  stageReview({
-                    thread: shell,
-                    cwd: editorCwd,
-                    focused: () => navigation.isFocused(),
-                    change: (command) =>
-                      runAtomCommand(appAtomRegistry, vcsEnvironment.releaseQueue, command, {
-                        reportFailure: false,
-                      }),
-                    failed: (cause) =>
-                      void showAlert(
-                        m(msg("Stage for release")),
-                        errorDisplayMessage(cause, m) ?? m(msg("Release queue unavailable")),
-                      ),
-                    empty: () => void showAlert(m(msg("Stage for release")), m(msg("No changes"))),
-                    confirm: openStageSheet,
-                  }),
-                () => settleThread(shell),
-              ),
-          });
         if (send)
           groups.push({
             id: "reply",

@@ -7,11 +7,10 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { MessageId, ThreadId, type VcsReleaseQueue } from "@t3tools/contracts";
-import { type ReactNode, useState } from "react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { Fragment, type ReactNode, useState } from "react";
 import { msg } from "gt-i18n";
 import { AsyncResult } from "effect/reactivity";
-import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
-import type { DetailRoutes } from "../../../routes.ts";
 import { useMessages } from "../../../i18n/messages.ts";
 import { randomUUID } from "../../../platform/native.ts";
 import { appAtomRegistry } from "../../../state/registry.ts";
@@ -20,12 +19,21 @@ import {
   environmentThreadShells,
   threadEnvironment,
 } from "../../../state/threads.ts";
+import { reviewEnvironment } from "../../../state/review.ts";
 import { vcsEnvironment } from "../../../state/vcs.ts";
+import { ActivityIndicator } from "../../../ui/ActivityIndicator.tsx";
+import { showAlert } from "../../../ui/uikit.ts";
 import { GroupedSection, GroupedRow } from "../../../ui/Grouped.tsx";
 import { MenuOverlay } from "../../../ui/MenuButton.tsx";
 import { View } from "nitro-ui-renderer";
 import { ChoiceRow, FieldRow } from "../../settings/controls.tsx";
+export type OpenReleaseThread = (
+  environmentId: EnvironmentThreadShell["environmentId"],
+  threadId: ThreadId,
+  title: string,
+) => void;
 type Props = {
+  openThread: OpenReleaseThread;
   name?: string;
   projectId?: EnvironmentThreadShell["projectId"];
   thread: EnvironmentThreadShell;
@@ -46,7 +54,35 @@ export function ReleaseQueueSection(props: Props) {
     <QueueRows {...props} queue={releases.releaseQueue} unreleased={unreleasedWork(releases)} />
   ) : null;
 }
+function StagedFiles(props: NonNullable<ReturnType<typeof releaseRows>[number]["change"]>) {
+  const m = useMessages();
+  const preview = useAtomValue(
+    reviewEnvironment.diffPreview({
+      environmentId: props.environmentId,
+      input: { cwd: props.cwd, commitSha: props.revision, metadataOnly: true },
+    }),
+  );
+  const files = AsyncResult.getOrElse(preview, () => null)?.sources.find(
+    (source) => source.kind === "commit",
+  )?.files;
+  if (!files)
+    return (
+      <GroupedRow
+        title={preview._tag === "Failure" ? m(msg("File unavailable")) : m(msg("Loading…"))}
+        disabled
+      />
+    );
+  return files.map((file) => (
+    <GroupedRow
+      key={file.path}
+      title={file.path.split("/").at(-1) ?? file.path}
+      subtitle={file.path}
+      detail={`+${file.additions} −${file.deletions}`}
+    />
+  ));
+}
 function QueueRows({
+  openThread,
   thread,
   projectId,
   name,
@@ -58,10 +94,10 @@ function QueueRows({
   unreleased,
 }: Props & { queue: VcsReleaseQueue; unreleased: ReturnType<typeof unreleasedWork> }) {
   const m = useMessages();
-  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const source = { environmentId: thread.environmentId, cwd, queue };
   const projects = useAtomValue(environmentProjects.projectsAtom);
-  const [draft, setDraft] = useState(() => initialReleaseDraft(source));
+  const [draft, setDraft] = useState(initialReleaseDraft);
+  const [shown, setShown] = useState<string | null>(null);
   const current = queue.current;
   const coordinator = useAtomValue(
     environmentThreadShells.threadShellAtom({
@@ -83,7 +119,12 @@ function QueueRows({
     coordinator,
     projects,
     draft,
-    update: (patch) => setDraft((state) => ({ ...state, ...patch })),
+    direct: cwd === workspaceRoot ? undefined : { inspect: m(msg("Inspect files")) },
+    describe: (cause) => thrownErrorMessage(cause, m),
+    update: (patch) => {
+      setDraft((state) => ({ ...state, ...patch }));
+      if (patch.error) void showAlert(m(msg("Release queue")), patch.error);
+    },
     change: async (repo, action) => {
       const result = await runAtomCommand(appAtomRegistry, vcsEnvironment.releaseQueue, {
         environmentId: repo.environmentId,
@@ -103,8 +144,7 @@ function QueueRows({
     },
     threadId: () => ThreadId.make(randomUUID()),
     messageId: () => MessageId.make(randomUUID()),
-    open: (environmentId, threadId, title) =>
-      navigation.push("Thread", { environmentId, threadId, title, subtitle: cwd }),
+    open: openThread,
     copy: {
       retry: m(msg("Retry")),
       first: m(msg("Deploy first")),
@@ -132,8 +172,8 @@ function QueueRows({
   const title = (name ? name + " · " : "") + m(msg("Release queue")) + " · " + queue.staged.length;
   const placeholder = m(msg("Device, simulator or test URL"));
   const target = (value: string) => setDraft((state) => ({ ...state, target: value }));
-  return (
-    <GroupedSection title={title} footer={draft.error}>
+  const section = (
+    <GroupedSection title={title} {...(draft.error ? { footer: draft.error } : {})}>
       {draft.preview ? (
         <FieldRow placeholder={placeholder} defaultValue={draft.target} onChange={target} />
       ) : null}
@@ -145,34 +185,59 @@ function QueueRows({
             {...(row.subtitle ? { subtitle: row.subtitle } : {})}
             onPress={row.onPress}
             disabled={draft.busy || !!row.disabled}
+            {...(row.pending ? { accessory: <ActivityIndicator /> } : {})}
           />
         ) : (
-          <View key={row.key ?? row.title + row.subtitle}>
-            <ChoiceRow
-              title={row.title}
-              {...(row.subtitle ? { description: row.subtitle } : {})}
-              selected={row.selected}
-              onPress={row.onPress}
-              disabled={draft.busy || !!row.disabled}
-            />
-            {row.menu && !draft.busy ? (
-              <MenuOverlay
-                accessibilityTitle={row.title}
-                items={row.menu.map((action) => ({
-                  id: action.id,
-                  title: action.title,
-                  group: "",
-                  on: false,
-                  ...(action.destructive ? { destructive: true } : {}),
-                  ...(action.disabled ? { disabled: true } : {}),
-                }))}
-                onSelect={(id) => row.menu?.find((action) => action.id === id)?.onPress()}
-                onPress={row.disabled ? () => {} : row.onPress}
+          <Fragment key={row.key ?? row.title + row.subtitle}>
+            <View>
+              <ChoiceRow
+                pending={row.pending === true}
+                title={row.title}
+                {...(row.subtitle ? { description: row.subtitle } : {})}
+                selected={row.selected}
+                onPress={row.onPress}
+                disabled={draft.busy || !!row.disabled}
               />
-            ) : null}
-          </View>
+              {row.menu && !draft.busy ? (
+                <MenuOverlay
+                  accessibilityTitle={row.title}
+                  items={[
+                    {
+                      id: "files",
+                      title: m(msg("Files")),
+                      group: "",
+                      on: shown === row.change?.revision,
+                    },
+                    ...row.menu.map((action) => ({
+                      id: action.id,
+                      title: action.title,
+                      group: "",
+                      on: false,
+                      ...(action.destructive ? { destructive: true } : {}),
+                      ...(action.disabled ? { disabled: true } : {}),
+                    })),
+                  ]}
+                  onSelect={(id) => {
+                    const revision = row.change?.revision ?? null;
+                    if (id === "files") setShown(shown === revision ? null : revision);
+                    else row.menu?.find((action) => action.id === id)?.onPress();
+                  }}
+                  onPress={row.disabled ? () => {} : row.onPress}
+                />
+              ) : null}
+            </View>
+            {row.change && shown === row.change.revision ? <StagedFiles {...row.change} /> : null}
+          </Fragment>
         ),
       )}
     </GroupedSection>
+  );
+  return unreleased && fallback ? (
+    <View layout={{ gap: 24 }}>
+      {section}
+      {fallback}
+    </View>
+  ) : (
+    section
   );
 }

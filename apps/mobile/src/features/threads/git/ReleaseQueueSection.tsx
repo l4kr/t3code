@@ -47,7 +47,7 @@ export function ReleaseQueueSection({
   const openThread = useOpenLinkedThread();
   const source = { environmentId: thread.environmentId, cwd, queue };
   const projects = useAtomValue(environmentProjects.projectsAtom);
-  const [draft, setDraft] = useState(() => initialReleaseDraft(source));
+  const [draft, setDraft] = useState(initialReleaseDraft);
   const current = queue.current;
   const coordinator = useAtomValue(
     environmentThreadShells.threadShellAtom({

@@ -19,6 +19,8 @@ import {
   launchRelease,
   featureRevisions,
   releaseSelection,
+  releaseRows,
+  initialReleaseDraft,
 } from "./releaseBatch.ts";
 
 const host = EnvironmentId.make("home");
@@ -305,4 +307,96 @@ it("releases what is already on the main branch in its own thread", async () => 
   expect(turn.message.text).toContain("scripts/ship.json");
   expect(turn.message.text).toContain("scripts/after-release.sh");
   expect(turn.message.text).toContain("Never guess");
+});
+
+const copy = {
+  open: "Open",
+  stage: "Stage",
+  replace: "Replace",
+  noChanges: "No changes",
+  unstage: "Unstage",
+  remove: "Remove",
+  attach: "Attach",
+  preview: "Preview",
+  merge: "Merge",
+  ship: "Ship",
+  lock: "Lock",
+  active: "Active",
+  empty: "Empty",
+  retry: "Retry",
+  first: "First",
+  shipPreview: "Ship preview",
+  feature: "Feature",
+  unconfirmed: "Unconfirmed",
+  unavailable: "Unavailable",
+};
+function releasePane(change = vi.fn()) {
+  let draft = initialReleaseDraft();
+  const launch = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+  const open = vi.fn();
+  const rows = (staged: VcsReleaseQueue["staged"], direct?: { inspect: string }) =>
+    releaseRows({
+      source: { environmentId: host, cwd: "/work", queue: { staged, current: null, history: [] } },
+      workspaceRoot: "/repo",
+      thread: {
+        ...input.thread,
+        id: ThreadId.make("fix"),
+        title: "clock",
+        source: { activeRunId: null },
+      } as unknown as Parameters<typeof releaseRows>[0]["thread"],
+      canLaunch: true,
+      direct,
+      coordinator: null,
+      projects: [],
+      draft,
+      update: (patch) => {
+        draft = { ...draft, ...patch };
+      },
+      change,
+      launch,
+      open,
+      read: vi.fn(),
+      threadId: () => current.threadId,
+      messageId: () => input.messageId,
+      copy,
+    });
+  return { rows, launch, open, draft: () => draft };
+}
+
+it("offers merge and ship for work staged after the pane opened, and respects a cleared change", () => {
+  const pane = releasePane();
+  expect(pane.rows([]).some((row) => row.title === "Merge")).toBe(false);
+  const row = (title: string) => pane.rows(queue.staged).find((item) => item.title === title);
+  expect(row("clock")?.selected).toBe(true);
+  expect(row("Merge")?.disabled).toBe(false);
+  expect(row("Ship")?.disabled).toBe(false);
+  row("clock")?.onPress();
+  expect(row("clock")?.selected).toBe(false);
+  expect(row("Ship")?.disabled).toBe(true);
+});
+
+it("stages an owned checkout in one press, showing progress and reporting a failure", async () => {
+  const inspection = { head: "h", tree: "t", base: "b", files: ["a.ts", "b.ts"] };
+  const empty = { staged: [], current: null, history: [] };
+  const change = vi
+    .fn()
+    .mockResolvedValueOnce({ queue: empty, inspection })
+    .mockRejectedValueOnce(new Error("Moved"))
+    .mockResolvedValue({ queue: empty, inspection });
+  const pane = releasePane(change);
+  const stage = () => pane.rows([], { inspect: "Inspect" }).find((row) => row.title === "Stage");
+  stage()?.onPress();
+  expect(stage()?.pending).toBe(true);
+  await vi.waitFor(() => expect(pane.draft().busy).toBe(false));
+  expect(pane.draft().error).toBe("Moved");
+  stage()?.onPress();
+  await vi.waitFor(() => expect(pane.draft().busy).toBe(false));
+  expect(change).toHaveBeenLastCalledWith(expect.anything(), {
+    kind: "stage",
+    ...inspection,
+    threadId: ThreadId.make("fix"),
+    title: "clock",
+    expected: null,
+  });
+  expect(pane.draft()).toMatchObject({ error: "", inspection: null });
 });

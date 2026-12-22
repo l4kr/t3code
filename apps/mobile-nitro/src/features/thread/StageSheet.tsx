@@ -16,12 +16,12 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 
-type Session = { preview: StageProposal; finish: (choice: StageChoice) => void };
+type Session = { preview: StageProposal; advances: boolean; finish: (choice: StageChoice) => void };
 const current = Atom.make<Session | null>(null).pipe(Atom.keepAlive);
 let sheet: ViewController | undefined;
 let native: T3UIKit | undefined;
 
-export function openStageSheet(preview: StageProposal): Promise<StageChoice> {
+export function openStageSheet(preview: StageProposal, advances: boolean): Promise<StageChoice> {
   if (appAtomRegistry.get(current)) return Promise.resolve(null);
   const ui = (native ??= new T3UIKit());
   if (!sheet) {
@@ -43,7 +43,7 @@ export function openStageSheet(preview: StageProposal): Promise<StageChoice> {
       selected = choice;
       ui.dismissSheet();
     };
-    appAtomRegistry.set(current, { preview, finish });
+    appAtomRegistry.set(current, { preview, advances, finish });
     try {
       ui.presentSheet(
         controller,
@@ -65,12 +65,16 @@ function StageSheet() {
   const session = useAtomValue(current);
   return session ? <StageFiles {...session} /> : null;
 }
-function StageFiles({ preview, finish }: Session) {
+function StageFiles({ preview, advances, finish }: Session) {
   const m = useMessages();
   const theme = useTheme();
   const { included, toggle, all, toggleAll } = useStageFiles(preview.files);
   const several = preview.files.length > 1;
-  const action = preview.replacing ? m(msg("Replace staged change")) : m(msg("Stage & next"));
+  const action = preview.replacing
+    ? m(msg("Replace staged change"))
+    : advances
+      ? m(msg("Stage & next"))
+      : m(msg("Stage"));
   return (
     <View
       style={{ background: theme.screen }}
